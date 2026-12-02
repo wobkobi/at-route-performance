@@ -32,6 +32,15 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.58.3] - 2026-12-03
+
+### Fixed
+
+- The self-hosted site could not reach its database: on the server's IPv6-enabled app network,
+  Docker's host gateway resolved to an IPv6 address first, and the database connection failed there.
+  The site now reaches the database through the server's own LAN address, so the traffic still never
+  leaves the server
+
 ## [2.58.2] - 2026-12-03
 
 ### Changed
