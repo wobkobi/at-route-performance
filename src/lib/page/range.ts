@@ -28,6 +28,7 @@ import {
   ymKey,
 } from "@/lib/time/service-day";
 import { buildHref } from "@/lib/utils";
+import { redirect } from "next/navigation";
 
 /** The window a range page shows. */
 export type RangeWindow = "day" | "week" | "month";
@@ -161,8 +162,58 @@ export function dayRangeNav(
 }
 
 /**
+ * Whether a week or month period ends before the archive starts, so it holds no
+ * day that can have data. Clamping such a range to the floor would invert it.
+ * @param window - "week" or "month".
+ * @param period - The validated period (`YYYY-MM-DD` Monday or `YYYY-MM`).
+ * @returns True when the period's last day precedes {@link DATA_START_DAY}.
+ */
+export function periodBeforeDataStart(window: PeriodWindow, period: string): boolean {
+  const last = window === "week" ? shiftDays(period, 6) : monthLastDay(period);
+  return last < DATA_START_DAY;
+}
+
+/**
+ * The archive's first week or month as a `?period`, or null when that period
+ * still reaches today (the rolling week, the current month).
+ * @param window - "week" or "month".
+ * @param today - Today's service date (injectable for tests).
+ * @returns The period, or null for the window's default.
+ */
+export function firstPeriod(
+  window: PeriodWindow,
+  today: string = nzServiceDayString(),
+): string | null {
+  return rangeTabPeriods(DATA_START_DAY, today)[window];
+}
+
+/**
+ * Map a validated period that ends before the archive onto the first period,
+ * leaving every other value as it is. For callers that must answer rather than
+ * redirect, such as the share card.
+ * @param window - "week" or "month".
+ * @param period - The validated period, or null for the default.
+ * @param today - Today's service date (injectable for tests).
+ * @returns The period to show, or null for the window's default.
+ */
+export function clampPeriod(
+  window: PeriodWindow,
+  period: string | null,
+  today: string = nzServiceDayString(),
+): string | null {
+  return period !== null && periodBeforeDataStart(window, period)
+    ? firstPeriod(window, today)
+    : period;
+}
+
+/**
  * Resolve a week or month window: its range, label and period stepper. Links
  * carry only `window` and `period`; the controls add the page's other params.
+ * A `?period` that ends before the archive starts redirects to the first period,
+ * as `clampDayParam` does for `?day`, so an old link lands on real data with the
+ * URL saying so. The redirect carries only `window` and `period`: the helper
+ * sees no other params, and the filters on a link that old are the least of
+ * what it got wrong. Throws the redirect when it fires (Next navigation).
  * @param basePath - The page path the stepper links point at.
  * @param window - "week" or "month".
  * @param rawPeriod - The raw `?period` value.
@@ -181,6 +232,9 @@ export function periodRangeNav(
 ): { range: DateRange; period: string | null; nav: RangeNav } {
   const period =
     window === "month" ? resolveRequestedMonth(rawPeriod) : resolveRequestedDay(rawPeriod);
+  if (period !== null && periodBeforeDataStart(window, period)) {
+    redirect(buildHref(basePath, { window, period: firstPeriod(window, today) ?? undefined }));
+  }
   const { range, label } = resolveRange(window, period ?? undefined, anchor);
   /**
    * A link to another period of this window.

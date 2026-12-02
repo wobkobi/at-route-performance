@@ -4,9 +4,10 @@
 // rather than a generic site card. Pages point at it from generateMetadata
 // with the card's query built by lib/og.ts, which also parses it here.
 //
-// A card never fails: an unknown card, a bad query, a missing route or a
-// database error still returns a branded 200 card, because a failed og:image
-// shows nothing at all in a feed. Satori reads no CSS, so the brand fonts and
+// A card never fails: an unknown card or a bad query redirects to the canonical
+// URL of the card it parses to, and a missing route or a database error still
+// returns a branded 200 card, because a failed og:image shows nothing at all in
+// a feed. Satori reads no CSS, so the brand fonts and
 // logo are read from disk and handed in.
 
 import { logReadFailure } from "@/lib/db";
@@ -15,6 +16,7 @@ import {
   CARD_WIDTH,
   cardCacheControl,
   cardFilterLabel,
+  nonCanonicalCardRedirect,
   parseCardQuery,
 } from "@/lib/og";
 import { ImageResponse } from "next/og";
@@ -76,15 +78,27 @@ async function render(element: JSX.Element, cacheControl: string): Promise<Image
 
 /**
  * GET /api/og?card=home|route|trip|stop|shame|list&... - the card for a shared page.
+ * A query not in the canonical form pages link to gets a 308 to that form
+ * instead, so only canonical URLs render and the CDN holds one copy per card.
  * @param req - The request; its query names the card and the view.
- * @returns The PNG, always 200.
+ * @returns The PNG (200), or a permanent redirect to the canonical card URL.
  */
-export async function GET(req: NextRequest): Promise<ImageResponse> {
+export async function GET(req: NextRequest): Promise<Response> {
   // The query is read before any await. Under Cache Components the build
   // prerenders this handler: reading the request first stops that prerender
   // cleanly, while the file read in loadAssets could end it first, and a query
   // read after that throws and fails the build (only when the read was quick).
-  const card = parseCardQuery(req.nextUrl.searchParams);
+  const query = req.nextUrl.searchParams;
+  const canonical = nonCanonicalCardRedirect(query);
+  if (canonical !== null) {
+    // A relative Location: behind the tunnel the request's own origin is the
+    // container's, not the public host.
+    return new Response(null, {
+      status: 308,
+      headers: { Location: canonical, "Cache-Control": cardCacheControl(true) },
+    });
+  }
+  const card = parseCardQuery(query);
   const { logo } = await loadAssets();
   let home: HomeCardData | null = null;
   let subject: SubjectCardData | null = null;

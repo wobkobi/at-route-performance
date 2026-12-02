@@ -32,6 +32,26 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.59.5] - 2026-12-03
+
+### Fixed
+
+- The route diagram keeps every timetabled stop until the archive holds enough days to tell a stop
+  the route never serves from one it has not reached yet, so a new archive no longer drops real
+  stops from the diagram
+- The area filters on the Routes page draw on the completed days since the archive started, plus
+  today's running day while there are too few of them, so on the archive's first days they still
+  place routes in their areas
+- A week or month that ends before the archive starts redirects to the first one on record, rather
+  than showing an empty window
+- Shame streaks stop counting back at the archive's start, and the share card, the rank arrows and
+  the nightly warm-up skip windows that predate it, so the arrows no longer rank every route as new
+  against a part-empty previous window
+- The route stats endpoint clamps its window to the archive and to today and answers at most 31
+  days, and the route endpoints answer 404 for an id that could not be a route
+- A share-card URL not in the form pages link to redirects to that form, so only one copy of each
+  card is rendered and cached
+
 ## [2.59.4] - 2026-12-03
 
 ### Fixed
