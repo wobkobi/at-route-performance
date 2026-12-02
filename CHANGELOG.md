@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.55.5] - 2026-12-02
+
+### Changed
+
+- Patch and minor dependency updates (next 16.4.6, react 19.3.1, vitest 5.1.2, typescript-eslint
+  8.74, prettier 3.10 and others)
+
 ## [2.55.4] - 2026-10-20
 
 ### Removed
