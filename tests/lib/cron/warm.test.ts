@@ -5,26 +5,26 @@ import { describe, expect, it } from "vitest";
 
 describe("pageWarmPaths", () => {
   it("starts with the home page's week and month views", () => {
-    expect(pageWarmPaths("2026-09-30").slice(0, 2)).toEqual(["/?window=week", "/?window=month"]);
+    expect(pageWarmPaths("2026-12-22").slice(0, 2)).toEqual(["/?window=week", "/?window=month"]);
   });
 
   it("covers every day page on each of the last WARM_DAYS days, newest first", () => {
-    const paths = pageWarmPaths("2026-09-30").slice(PERIOD_PATHS.length);
+    const paths = pageWarmPaths("2026-12-22").slice(PERIOD_PATHS.length);
     expect(paths).toHaveLength(WARM_DAYS * DAY_PAGES.length);
-    expect(paths[0]).toBe("/?day=2026-09-30");
-    expect(paths.at(-1)).toBe("/compare?day=2026-09-24");
-    expect(paths).toContain("/shame/stop?day=2026-09-27");
+    expect(paths[0]).toBe("/?day=2026-12-22");
+    expect(paths.at(-1)).toBe("/compare?day=2026-12-16");
+    expect(paths).toContain("/shame/stop?day=2026-12-19");
     // Every page with a day stepper belongs here, and nothing without one.
-    expect(paths).toContain("/vehicles?day=2026-09-27");
-    expect(paths).toContain("/operators?day=2026-09-27");
+    expect(paths).toContain("/vehicles?day=2026-12-19");
+    expect(paths).toContain("/operators?day=2026-12-19");
     expect(paths.some((p) => p.startsWith("/days?") || p.startsWith("/live?"))).toBe(false);
   });
 
   it("stops at the archive's first day", () => {
-    const paths = pageWarmPaths("2026-09-12");
+    const paths = pageWarmPaths("2026-12-04");
     expect(paths).toHaveLength(PERIOD_PATHS.length + 2 * DAY_PAGES.length);
-    expect(paths.some((p) => p.endsWith("2026-09-10"))).toBe(false);
-    expect(paths).toContain("/routes?day=2026-09-11");
+    expect(paths.some((p) => p.endsWith("2026-12-02"))).toBe(false);
+    expect(paths).toContain("/routes?day=2026-12-03");
   });
 });
 

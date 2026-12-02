@@ -32,6 +32,30 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.59.2] - 2026-12-03
+
+### Fixed
+
+- The smoke test checks the archive's first day, first month and the day-before-the-archive redirect
+  against 3 December 2026 rather than 11 September, and skips the first-day checks on 3 December
+  itself, when that day is today and the site drops a `?day=` that names today.
+
+## [2.59.1] - 2026-12-03
+
+### Fixed
+
+- Records now start on 3 December 2026. Data collection was down from 9 November to 2 December, so
+  the history before the gap was removed rather than shown with a three-week hole in it; a backup is
+  kept off the site.
+
+## [2.59.0] - 2026-12-03
+
+### Added
+
+- Visits to the site are counted again, now by Cloudflare Web Analytics in place of Vercel's: the
+  beacon Cloudflare adds to each page was blocked by the site's content security policy, which now
+  allows it. It sets no cookies
+
 ## [2.58.4] - 2026-12-03
 
 ### Changed

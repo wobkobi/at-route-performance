@@ -19,7 +19,7 @@ import { nzServiceDayString } from "@/lib/time/service-day";
 
 /**
  * Redirect a `?day` outside `[DATA_START_DAY, today]` onto the nearest real
- * day, so a shared link to 8 September lands on 11 September with the URL saying
+ * day, so a shared link to 1 December lands on 3 December with the URL saying
  * so. Call it immediately BEFORE {@link dropTodayParam}, never after: a forward
  * clamp onto today drops `?day` here in one hop, where redirecting to
  * `?day=<today>` would cost a second hop on a path a shared link hits cold.

@@ -6,14 +6,16 @@ import path from "node:path";
 const isDev = process.env.NODE_ENV !== "production";
 
 // Fonts are bundled locally (next/font/local) and the map is Leaflet + CARTO basemap
-// tiles, so the only external origin needed is the CARTO tile CDN (loaded as images).
+// tiles (loaded as images). The other outside origin is Cloudflare Web Analytics:
+// Cloudflare injects its beacon script into pages it proxies, and the beacon
+// reports visits to cloudflareinsights.com. Production only, as dev is never proxied.
 const cspProd =
   "default-src 'self'; " +
-  "script-src 'self' 'unsafe-inline' blob:; " +
+  "script-src 'self' 'unsafe-inline' blob: https://static.cloudflareinsights.com; " +
   "style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob: https://*.basemaps.cartocdn.com; " +
   "font-src 'self' data:; " +
-  "connect-src 'self'; " +
+  "connect-src 'self' https://cloudflareinsights.com; " +
   "worker-src 'self' blob:; " +
   "manifest-src 'self'; " +
   "frame-ancestors 'none'; " +
