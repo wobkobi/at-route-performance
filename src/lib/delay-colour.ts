@@ -17,9 +17,10 @@ const FULL_AT_MIN = 8;
  * Floor so a near-on-time stop's hue stays clearly coloured (not washed to a pale,
  * grey-looking tint against the light surface/basemap). The fade then only spans
  * `[MIN_STRENGTH, 1]`, keeping every stop legibly coloured while a more-off stop
- * still reads as stronger.
+ * still reads as stronger. At 0.85 the faintest mark of each band still clears
+ * the 3:1 a graphic needs on white (late 4.40, early 3.93, on time 3.87).
  */
-const MIN_STRENGTH = 0.6;
+const MIN_STRENGTH = 0.85;
 
 /**
  * How strongly to paint a stop's colour (0..1) by how far off schedule it ran: a
@@ -47,21 +48,24 @@ export function delayBandToken(delaySec: number | null, mode: string): DelayBand
   return band === "late" ? "late" : band === "early" ? "early" : "ontime";
 }
 
-/** Each band's hue as RGB, for mixing towards the surface. */
+/**
+ * Each band's hue as RGB, for mixing towards the surface. Early takes the strong
+ * green: the brand green is 2.12:1 on white even at full strength.
+ */
 const HUE: Record<DelayBand, [number, number, number]> = {
   late: hexRgb(PALETTE.late),
-  early: hexRgb(PALETTE.early),
+  early: hexRgb(PALETTE["early-strong"]),
   ontime: hexRgb(PALETTE.ontime),
 };
 /** Page surface the hue fades towards. */
 const SURFACE = hexRgb(PALETTE.surface);
-/** Neutral colour for a stop with no data: the border grey. */
-const NO_DATA = `rgb(${hexRgb(PALETTE.border).join(", ")})`;
+/** Neutral colour for a stop with no data: muted, which holds 7.96:1 on white where the border grey is 1.37. */
+const NO_DATA = `rgb(${hexRgb(PALETTE.muted).join(", ")})`;
 
 /**
  * A faded colour for a stop: its band hue mixed towards the page surface by how
  * far off schedule it ran (more off = stronger), as a concrete `rgb(...)`. No
- * data reads as the neutral border. Shared by the diagram node ring and the map
+ * data reads as neutral muted. Shared by the diagram node ring and the map
  * markers so the two always agree.
  * @param delaySec - Signed deviation in seconds, or null.
  * @param mode - Route mode (drives the asymmetric on-time window).

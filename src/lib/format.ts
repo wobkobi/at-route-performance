@@ -209,14 +209,13 @@ export const OFF_SCHEDULE_TONE_CLASS: Record<OffScheduleTone, string> = {
 
 /**
  * Fill colour for a bar drawn beside an {@link offScheduleValue}. These are the
- * swatch colours a board's own colour key prints, not the text colours above:
- * `early` reads as the bright green in a swatch and needs the darker
- * `early-strong` only as type, so a bar taking its colour from the text map
- * would not match the key that explains it.
+ * swatch colours a board's own colour key prints, so a bar matches the key that
+ * explains it. `early` takes the darker `early-strong`: the brand green is
+ * 2.12:1 on white, short of the 3:1 a bar or swatch needs.
  */
 export const OFF_SCHEDULE_BAR_CLASS: Record<OffScheduleTone, string> = {
   ontime: "bg-at-ontime",
-  early: "bg-at-early",
+  early: "bg-at-early-strong",
   late: "bg-at-late",
   mixed: "bg-at-ink",
   none: "bg-at-border",

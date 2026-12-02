@@ -32,6 +32,24 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.59.8] - 2026-12-03
+
+### Fixed
+
+- Secondary text is darker, at 6.5:1 or better on every ground it sits on, and the site's greys
+  follow the 75%, 15%, 10% and 5% tints of Ocean from the AT brand guide
+- Early arrivals are drawn in the darker green everywhere a mark carries meaning (bar segments, key
+  dots, rings and the stop colours on maps and diagrams), since the brand green is 2.1:1 on white;
+  the faintest stop colour now clears 3:1, and a stop with no data is drawn muted rather than in the
+  near-invisible border grey
+- The route strip's stop links are one tab stop that the arrow keys, Home and End move along, so a
+  60-stop route no longer takes 60 presses of Tab to get past
+- Popover panels keep Tab inside them until closed, tooltips stay open while the mouse is over them
+  and close on Escape, and the split bar's notes do the same
+- The date picker's calendar moves by arrow keys, Home, End and Page Up or Down on one tab stop, in
+  the Day, Week and Month views alike
+- The stop and route maps are named for what they show
+
 ## [2.59.7] - 2026-12-03
 
 ### Changed

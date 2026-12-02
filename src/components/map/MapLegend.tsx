@@ -27,7 +27,7 @@ export function StopDotKey({
   const items: SwatchKeyItem[] = [
     { swatch: <DotSwatch className="bg-at-ontime" />, label: "On time" },
     { swatch: <DotSwatch className="bg-at-late" />, label: "Late" },
-    { swatch: <DotSwatch className="bg-at-early" />, label: "Early" },
+    { swatch: <DotSwatch className="bg-at-early-strong" />, label: "Early" },
   ];
   if (noReading) {
     items.push({
@@ -36,7 +36,7 @@ export function StopDotKey({
           className={
             lone
               ? "border-2 border-at-ink bg-at-surface"
-              : "size-2 border border-at-border bg-at-surface"
+              : "size-2 border border-at-muted bg-at-surface"
           }
         />
       ),

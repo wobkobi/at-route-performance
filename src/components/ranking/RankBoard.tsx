@@ -104,7 +104,7 @@ function DelayColourKey(): JSX.Element {
   const keys = [
     { swatch: "bg-at-ontime", label: "On time" },
     { swatch: "bg-at-late", label: "Late" },
-    { swatch: "bg-at-early", label: "Early" },
+    { swatch: "bg-at-early-strong", label: "Early" },
     { swatch: "bg-at-ink", label: "Mixed" },
   ];
   return (

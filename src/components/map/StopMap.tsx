@@ -110,10 +110,34 @@ const ARROW_STOP_CLEARANCE_PX = 16;
 /** AT palette colours resolved once from CSS custom properties: each reading band's, then the rest. */
 interface MapColours extends Record<ReadingBand, string> {
   ink: string;
-  border: string;
+  /** A readingless stop's ring: muted holds 7.96:1 on white, where the border grey is 1.37. */
+  muted: string;
   surface: string;
   /** Off-route readings (AT Commercial orange). */
   offRoute: string;
+}
+
+/**
+ * The map's accessible name, from what the page drew it for: one stop, one
+ * trip (a picked trip or a vehicle on its trip), or a whole route.
+ * @param props - The map's props.
+ * @param props.stops - The stops drawn.
+ * @param props.filterTripId - The trip the live vehicles are narrowed to, if any.
+ * @param props.focusVehicle - The vehicle the page is about, if any.
+ * @returns The label.
+ */
+function mapLabel({
+  stops,
+  filterTripId,
+  focusVehicle,
+}: {
+  stops: MapStop[];
+  filterTripId?: string;
+  focusVehicle?: FocusVehicle;
+}): string {
+  if (stops.length === 1) return "Map of the stop";
+  if (filterTripId || focusVehicle) return "Map of the trip and its stops";
+  return "Map of the route and its stops";
 }
 
 /**
@@ -124,7 +148,7 @@ function readColours(): MapColours {
   return {
     ...bandColours(),
     ink: cssVar("--color-at-ink") || PALETTE.ink,
-    border: cssVar("--color-at-border") || PALETTE.border,
+    muted: cssVar("--color-at-muted") || PALETTE.muted,
     surface: cssVar("--color-at-surface") || PALETTE.surface,
     offRoute: cssVar("--color-at-commercial") || PALETTE.commercial,
   };
@@ -413,7 +437,7 @@ function drawStopLayer(
           }
         : {
             radius: 4,
-            color: colours.border,
+            color: colours.muted,
             fillColor: colours.surface,
             fillOpacity: 1,
             weight: 1.5,
@@ -571,7 +595,7 @@ export default function StopMap({
       if (dead || !divRef.current) return;
 
       const colours = readColours();
-      const map = createBaseMap(L, divRef.current);
+      const map = createBaseMap(L, divRef.current, mapLabel(latestRef.current));
 
       const state: MapState = {
         L,

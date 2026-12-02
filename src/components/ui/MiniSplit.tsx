@@ -31,7 +31,7 @@ export function MiniSplit({
     <div className={cn("flex h-1.5 w-full overflow-hidden bg-at-bg", className)} aria-hidden>
       <div className="bg-at-ontime" style={{ width: `${shares.on_time_pct}%` }} />
       <div className="bg-at-late" style={{ width: `${shares.late_pct}%` }} />
-      <div className="bg-at-early" style={{ width: `${shares.early_pct}%` }} />
+      <div className="bg-at-early-strong" style={{ width: `${shares.early_pct}%` }} />
     </div>
   );
 }
