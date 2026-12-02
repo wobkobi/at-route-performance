@@ -15,12 +15,10 @@ import { NextResponse } from "next/server";
 export async function GET(): Promise<NextResponse> {
   try {
     return NextResponse.json(await getDirectoryRoutes(), {
-      // The rows change on the daily GTFS sync, but the lineage trim inside
-      // `getDirectoryRoutes` turns on `routeHasTraffic`, which holds for 600s and
-      // flips within ten minutes of a successor's first train. This must not
-      // outlast that: a longer s-maxage puts the staleness the data layer was
-      // careful to avoid straight back in front of the reader, and at the CRL
-      // cutover that means listing a retired line beside the one replacing it.
+      // The rows and the lineage trim change only on the daily GTFS sync. A
+      // short shared cache keeps a sync (the CRL cutover above all) in front of
+      // readers within ten minutes, rather than a retired line lingering beside
+      // the one replacing it.
       headers: { "Cache-Control": "public, max-age=0, s-maxage=600" },
     });
   } catch (err) {

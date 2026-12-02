@@ -32,6 +32,21 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.59.4] - 2026-12-03
+
+### Fixed
+
+- The lines that replaced the retired train lines in the CRL rename are listed in the route
+  directory whether or not they have carried traffic yet, and a retired line's page sends readers to
+  its successor straight away
+- The route directory lists the routes in AT's current timetable, read off the newest sync, rather
+  than every route seen in the last two days; this applies to the directory only
+- Route slug lookups are answered from the in-memory route table, so a junk or full-id URL no longer
+  creates a cache entry of its own
+- A stop search that finds nothing is not cached, so a stop added by a sync shows up at once
+- The list of busiest routes is not held for a day when it comes back empty, so one bad read no
+  longer leaves the route pages without prerendered entries until the next day
+
 ## [2.59.3] - 2026-12-03
 
 ### Fixed

@@ -22,10 +22,20 @@ export interface StopMatch {
 const SCAN_LIMIT = 80;
 
 /**
+ * Thrown inside a search's Data Cache entry when it finds nothing. A throw
+ * stores nothing, so text that matches no stop - most of what a typing rider or
+ * a crawler sends - leaves no day-long entry behind per string.
+ */
+class NoStopMatchesError extends Error {
+  override name = "NoStopMatchesError";
+}
+
+/**
  * Stops whose name contains `q` (any case) or whose AT stop code is `q`,
  * folded to one row per station. Codes are what riders read off the pole, so an
  * exact code comes first. Cached for a day: stop names change with the GTFS
- * sync, not by the hour.
+ * sync, not by the hour. Only a search that finds something is cached (see
+ * {@link NoStopMatchesError}); one that finds nothing reads again each time.
  *
  * Two kinds of row need folding beyond what {@link stationId} does alone. A
  * station's own parent row ("Waitemata Train Station", code 133) carries no
@@ -40,59 +50,70 @@ const SCAN_LIMIT = 80;
 export async function searchStops(q: string, limit = 12): Promise<StopMatch[]> {
   const text = q.trim();
   if (text.length < 2) return [];
-  return unstable_cache(
-    async () => {
-      const rows = await prisma.stop.findMany({
-        where: {
-          OR: [{ code: text }, { name: { contains: text, mode: "insensitive" } }],
-        },
-        select: { id: true, name: true, code: true, parentStation: true, platformCode: true },
-        take: SCAN_LIMIT,
-      });
-      const loose = rows.filter((r) => !r.parentStation).map((r) => r.id);
-      const parents = new Set(
-        loose.length === 0
-          ? []
-          : (
-              await prisma.stop.findMany({
-                where: { parentStation: { in: loose } },
-                select: { parentStation: true },
-                distinct: ["parentStation"],
-              })
-            ).map((p) => p.parentStation),
-      );
-      const byId = new Map<string, StopMatch & { exact: boolean }>();
-      for (const r of rows) {
-        const parts = { parentStation: r.parentStation, platformCode: r.platformCode };
-        const id = parents.has(r.id) ? `${STATION_PREFIX}${r.id}` : stationId(r.id, r.name, parts);
-        const station = id !== r.id;
-        const prev = byId.get(id);
-        const exact = r.code === text;
-        if (prev) {
-          prev.exact ||= exact;
-          continue;
-        }
-        byId.set(id, {
-          id,
-          name: station ? stationName(r.name, parts) : r.name,
-          code: station ? null : r.code,
-          exact,
+  try {
+    return await unstable_cache(
+      async () => {
+        const rows = await prisma.stop.findMany({
+          where: {
+            OR: [{ code: text }, { name: { contains: text, mode: "insensitive" } }],
+          },
+          select: { id: true, name: true, code: true, parentStation: true, platformCode: true },
+          take: SCAN_LIMIT,
         });
-      }
-      const keyedNames = new Set(
-        [...byId.values()]
-          .filter((m) => m.id.startsWith(STATION_PREFIX) && !isLegacyStationId(m.id))
-          .map((m) => m.name.toLowerCase()),
-      );
-      return [...byId.values()]
-        .filter((m) => !isLegacyStationId(m.id) || !keyedNames.has(m.name.toLowerCase()))
-        .sort((a, b) => Number(b.exact) - Number(a.exact) || a.name.localeCompare(b.name, "en-NZ"))
-        .slice(0, limit)
-        .map((m) => ({ id: m.id, name: m.name, code: m.code }));
-    },
-    ["stop-search-v2", text.toLowerCase(), String(limit)],
-    { revalidate: DAY_REVALIDATE },
-  )();
+        const loose = rows.filter((r) => !r.parentStation).map((r) => r.id);
+        const parents = new Set(
+          loose.length === 0
+            ? []
+            : (
+                await prisma.stop.findMany({
+                  where: { parentStation: { in: loose } },
+                  select: { parentStation: true },
+                  distinct: ["parentStation"],
+                })
+              ).map((p) => p.parentStation),
+        );
+        const byId = new Map<string, StopMatch & { exact: boolean }>();
+        for (const r of rows) {
+          const parts = { parentStation: r.parentStation, platformCode: r.platformCode };
+          const id = parents.has(r.id)
+            ? `${STATION_PREFIX}${r.id}`
+            : stationId(r.id, r.name, parts);
+          const station = id !== r.id;
+          const prev = byId.get(id);
+          const exact = r.code === text;
+          if (prev) {
+            prev.exact ||= exact;
+            continue;
+          }
+          byId.set(id, {
+            id,
+            name: station ? stationName(r.name, parts) : r.name,
+            code: station ? null : r.code,
+            exact,
+          });
+        }
+        const keyedNames = new Set(
+          [...byId.values()]
+            .filter((m) => m.id.startsWith(STATION_PREFIX) && !isLegacyStationId(m.id))
+            .map((m) => m.name.toLowerCase()),
+        );
+        const matches = [...byId.values()]
+          .filter((m) => !isLegacyStationId(m.id) || !keyedNames.has(m.name.toLowerCase()))
+          .sort(
+            (a, b) => Number(b.exact) - Number(a.exact) || a.name.localeCompare(b.name, "en-NZ"),
+          )
+          .slice(0, limit)
+          .map((m) => ({ id: m.id, name: m.name, code: m.code }));
+        if (matches.length === 0) throw new NoStopMatchesError();
+        return matches;
+      },
+      ["stop-search-v2", text.toLowerCase(), String(limit)],
+      { revalidate: DAY_REVALIDATE },
+    )();
+  } catch (err) {
+    if (err instanceof NoStopMatchesError) return [];
+    throw err;
+  }
 }
 
 /** One row of the stop directory. */

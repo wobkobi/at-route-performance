@@ -102,27 +102,18 @@ describe("directoryLineageRows", () => {
     { routeId: "NX1-201" },
   ];
 
-  it("lists the retired lines and hides the successors before their first train", () => {
-    expect(directoryLineageRows(rows, new Set()).map((r) => r.routeId)).toEqual([
+  it("lists every successor and hides each retired line whose successor is listed", () => {
+    expect(directoryLineageRows(rows).map((r) => r.routeId)).toEqual([
+      "S-C-201",
+      "E-W-201",
+      "NX1-201",
+    ]);
+  });
+
+  it("keeps a retired line whose successor is not in the list", () => {
+    const partial = rows.filter((r) => r.routeId !== "S-C-201");
+    expect(directoryLineageRows(partial).map((r) => r.routeId)).toEqual([
       "STH-201",
-      "EAST-201",
-      "WEST-201",
-      "NX1-201",
-    ]);
-  });
-
-  it("swaps a retired line for its successor once the successor is running", () => {
-    expect(directoryLineageRows(rows, new Set(["S-C"])).map((r) => r.routeId)).toEqual([
-      "S-C-201",
-      "EAST-201",
-      "WEST-201",
-      "NX1-201",
-    ]);
-  });
-
-  it("hides both merged lines once the merged successor is running", () => {
-    expect(directoryLineageRows(rows, new Set(["S-C", "E-W"])).map((r) => r.routeId)).toEqual([
-      "S-C-201",
       "E-W-201",
       "NX1-201",
     ]);

@@ -6,7 +6,7 @@
 // that never receives another event and start the replacement from zero. Reads
 // aggregate a line together with its predecessors, cross-route boards fold a
 // retired line's rows into its successor's, and a retired slug's URL redirects
-// once the successor is running.
+// to its successor.
 import { pushTo } from "@/lib/collections";
 import { routeSlug, routeVersion } from "@/lib/route/slug";
 import { byEvents, weightedMean } from "@/lib/stats";
@@ -49,8 +49,7 @@ export function successorSlug(slug: string): string | null {
 }
 
 /**
- * Every post-CRL line slug, for callers that check the successors' state up
- * front (the directory asks which of them has carried traffic yet).
+ * Every post-CRL line slug, for callers that check the successors' state up front.
  * @returns The successor slugs.
  */
 export function allSuccessorSlugs(): string[] {
@@ -58,25 +57,19 @@ export function allSuccessorSlugs(): string[] {
 }
 
 /**
- * Keep exactly one of a retired line and its successor in a route directory.
- * AT publishes the successor's Route row in static GTFS days before the first
- * train runs, so listing every current row would offer an empty line ahead of
- * the cutover; and once the successor is running the retired line's URL
- * redirects, so listing it would offer a link that bounces. Every other row
- * passes through.
+ * Keep a retired line out of a route directory that also lists its successor:
+ * the retired line's URL redirects to the successor, so listing both would
+ * offer a link that bounces. The successor is always listed, and every other
+ * row passes through. The pure set check needs no traffic read, so the answer
+ * cannot flip back if the successor goes a week without a recorded arrival.
  * @param rows - Directory rows carrying full route ids.
- * @param running - Successor slugs that have carried traffic.
  * @returns The rows to list, in the input order.
  */
-export function directoryLineageRows<T extends { routeId: string }>(
-  rows: readonly T[],
-  running: ReadonlySet<string>,
-): T[] {
+export function directoryLineageRows<T extends { routeId: string }>(rows: readonly T[]): T[] {
+  const listed = new Set(rows.map((row) => routeSlug(row.routeId)));
   return rows.filter((row) => {
-    const slug = routeSlug(row.routeId);
-    if (predecessorSlugs(slug).length > 0) return running.has(slug);
-    const successor = successorSlug(slug);
-    return successor === null || !running.has(successor);
+    const successor = successorSlug(routeSlug(row.routeId));
+    return successor === null || !listed.has(successor);
   });
 }
 
