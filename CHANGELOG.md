@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.57.0] - 2026-12-02
+
+### Added
+
+- When the site runs behind Cloudflare, each new build clears this site's cached pages the first
+  time it starts, so visitors never get pages left over from the previous build. Only this site's
+  hostname is cleared, never the whole domain, and a plain restart clears nothing
+
 ## [2.56.0] - 2026-12-02
 
 ### Added
