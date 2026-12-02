@@ -5,7 +5,7 @@
 // Usage:
 //   npx tsx --env-file-if-exists=.env.local scripts/backfill-aggregate.ts --from=2026-06-22 --to=2026-06-24
 //   npx tsx --env-file-if-exists=.env.local scripts/backfill-aggregate.ts --days=7   # last 7 completed days
-//   npx tsx --env-file-if-exists=.env.local scripts/backfill-aggregate.ts --url=https://my-app.vercel.app --days=3
+//   npx tsx --env-file-if-exists=.env.local scripts/backfill-aggregate.ts --url=https://at.example.com --days=3
 //
 // CRON_SECRET comes from .env.local through the flag, or from the environment. The --url flag
 // overrides the default http://localhost:3000.

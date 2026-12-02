@@ -8,9 +8,6 @@
 // database error still returns a branded 200 card, because a failed og:image
 // shows nothing at all in a feed. Satori reads no CSS, so the brand fonts and
 // logo are read from disk and handed in.
-//
-// No maxDuration or runtime here: any route-level config splits this route into
-// its own function bundle, each carrying its own copy of the Prisma engine.
 
 import { logReadFailure } from "@/lib/db";
 import {

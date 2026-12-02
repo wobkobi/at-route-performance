@@ -75,8 +75,8 @@ jobs:
   # Builds, starts the standalone server and visits every public page with
   # Puppeteer against the real database. Runs only when the DATABASE_URL secret
   # is set: Dependabot pull requests and forks get no secrets, so every step is
-  # skipped there rather than failed. The database is reachable from public
-  # cloud (production connects to it from Vercel), so a hosted runner can too.
+  # skipped there rather than failed. The database is reachable from the public
+  # internet, so a hosted runner can connect to it.
   # AT_API_KEY is optional; pages render without live AT data.
   smoke:
     runs-on: ubuntu-latest

@@ -72,7 +72,7 @@ describe("purgeCdnOnNewBuild", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("does nothing without credentials, as on Vercel", async () => {
+  it("does nothing without credentials, as in local development", async () => {
     delete process.env.CF_API_TOKEN;
     expect(await purgeCdnOnNewBuild(dir)).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();

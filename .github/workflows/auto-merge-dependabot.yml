@@ -80,10 +80,9 @@ jobs:
               }
 
               // Queue the squash merge instead of merging immediately. GitHub runs
-              // it once every required check passes (CodeQL / Vercel / type-check),
-              // so this does not race the still-pending Vercel deployment - an
-              // immediate merge here returns 405 "Required status check Vercel is
-              // pending" and fails the job.
+              // it once every required check on main passes, so this does not race
+              // the still-running checks - an immediate merge here is refused with
+              // a 405 while a required check is pending, which fails the job.
               //
               // No review is submitted: main requires zero approving reviews, and
               // GITHUB_TOKEN may only approve when the repo enables "Allow GitHub

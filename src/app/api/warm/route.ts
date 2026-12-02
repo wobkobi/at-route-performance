@@ -6,9 +6,9 @@
 // week and month views and every day page at each of the last seven completed
 // days, rendered after the 202 so each page fills exactly the keys it reads.
 // Scheduled just after the 4am service-day change, when yesterday has only just
-// ended and the week and month have moved on. Entries are written by the
-// deployment that runs this, so pointing cron-job.org at production warms the
-// production cache. Not an ingest: it writes no data and records no IngestRun.
+// ended and the week and month have moved on. Entries land in the Data Cache
+// of the server that answers, which for the scheduler's request is the site
+// itself. Not an ingest: it writes no data and records no IngestRun.
 
 import { readFailed } from "@/lib/api-error";
 import { requireCronAuth } from "@/lib/cron/auth";
@@ -22,10 +22,6 @@ import {
 import { nzServiceDayString, shiftDays } from "@/lib/time/service-day";
 import { after, NextResponse } from "next/server";
 
-// No maxDuration here: the project default is already 300s, and any
-// route-level value splits this route into its own function bundle, each
-// carrying its own ~40MB copy of the Prisma engine.
-
 /**
  * Page renders in flight at once. Each cold render runs several day-sized
  * aggregations, so this is kept low enough that the warm never stacks them up
@@ -36,9 +32,10 @@ const PAGE_CONCURRENCY = 3;
 /**
  * Render each warmed page once, so its data reads land in the Data Cache under
  * the keys a reader's request will look up. Invoked via `after` so the 202 is
- * sent first: the external scheduler drops a request at 30s. A failed page is
- * logged and skipped, never retried, since the next reader fills it anyway.
- * @param origin - The deployment's own origin, taken from the cron request.
+ * sent first: the scheduler stops waiting at 150s, and a cold run of every
+ * page can take longer. A failed page is logged and skipped, never retried,
+ * since the next reader fills it anyway.
+ * @param origin - The site's own origin, taken from the cron request.
  * @param yesterday - The most recently completed service date (`YYYY-MM-DD`).
  */
 async function warmPages(origin: string, yesterday: string): Promise<void> {

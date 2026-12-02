@@ -1,8 +1,8 @@
 // src/lib/feed/ingest-lease.ts
 // A lease that keeps two realtime polls from writing at the same time. A poll on
 // a slow database can run past the two-minute cadence; the next poll then writes
-// alongside it, both slow further, and polls pile up until each one is killed at
-// the function limit without recording a run. With the lease, a poll that finds
+// alongside it, both slow further, and polls pile up until each one runs out its
+// write budget without recording a run. With the lease, a poll that finds
 // another still running skips instead.
 import { prisma } from "@/lib/db";
 
@@ -10,9 +10,13 @@ import { prisma } from "@/lib/db";
 const LEASE_ID = "ingest-lease-at";
 
 /**
- * How long a claim holds. Just under Vercel's 300-second function limit: a run
- * the platform kills never releases its claim, so the claim has to lapse by
- * itself before the poll after next.
+ * How long a claim holds. A poll releases its claim when it finishes, so this
+ * only decides the fate of one nobody releases: the container restarted or was
+ * killed (out of memory, say) mid-poll, or the release could not reach the
+ * database. A poll stops writing at its 80s budget (`POLL_BUDGET_MS`) and ends
+ * soon after, so a claim still live minutes on belongs to a run that is gone.
+ * On the two-minute cadence an orphaned claim costs two polls: those 2 and 4
+ * minutes after it are refused, and the one at 6 minutes takes it over.
  */
 export const LEASE_MS = 290_000;
 
