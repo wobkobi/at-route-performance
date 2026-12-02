@@ -14,10 +14,12 @@ services:
     # On the NAS, db.wobkobi.com resolves to the public IP, and the driver
     # reconnects to the host name the replica set reports (db.wobkobi.com:27019),
     # so without this every query would go out through the router and back.
-    # host-gateway is the host itself, where at-mongodb publishes 27019 on all
-    # interfaces; the name stays, so the TLS certificate still matches.
+    # 10.0.0.53 is the NAS's static LAN address, where at-mongodb publishes 27019;
+    # the name stays, so the TLS certificate still matches. Not host-gateway: on
+    # an IPv6-enabled network Docker resolves it to the IPv6 gateway first, and
+    # Prisma's engine (which ignores Node's DNS order) fails the TLS handshake there.
     extra_hosts:
-      - "db.wobkobi.com:host-gateway"
+      - "db.wobkobi.com:10.0.0.53"
     # The tunnel app reaches the site here.
     ports:
       - "3010:3000"
