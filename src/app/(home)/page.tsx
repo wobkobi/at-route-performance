@@ -17,6 +17,7 @@ import { DelayFilter } from "@/components/filter/DelayFilter";
 import { ModeFilter } from "@/components/filter/ModeFilter";
 import { ModeUsageFilter } from "@/components/filter/ModeUsageFilter";
 import { SchoolBusToggle } from "@/components/filter/SchoolBusToggle";
+import { SiteSearch } from "@/components/layout/SiteSearch";
 import { LoadingBlock } from "@/components/Loading";
 import { FleetSummary } from "@/components/ranking/FleetSummary";
 import {
@@ -162,6 +163,7 @@ export async function generateMetadata({
     if (serviceDate !== today) card.day = serviceDate;
   }
   return pageMetadata({
+    path: "/",
     description: SITE_DESCRIPTION,
     card: { title: homeCardTitle(card), path: homeCardPath(sp) },
   });
@@ -245,6 +247,9 @@ async function PeriodHome({
     <main className="space-y-6">
       <section className="space-y-5">
         <PageHeader size="hero" title={overviewHeading(nav, period)} />
+        {/* A commuter's own route or stop is the commonest question, so the
+            way to it sits under the heading rather than three pages in. */}
+        <SiteSearch size="hero" className="max-w-xl" />
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-at-border py-3">
           <RangeControls basePath="/" nav={nav} />
@@ -466,6 +471,9 @@ export default async function Home({
     <main className="space-y-6">
       <section className="space-y-5">
         <PageHeader size="hero" title={overviewHeading(nav, null)} />
+        {/* A commuter's own route or stop is the commonest question, so the
+            way to it sits under the heading rather than three pages in. */}
+        <SiteSearch size="hero" className="max-w-xl" />
 
         {/* Every control the page has, on one rule-bounded row. Stacked - window
             tabs, then the day stepper, then the mode chips, then the school

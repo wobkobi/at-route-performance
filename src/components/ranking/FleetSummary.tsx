@@ -49,6 +49,13 @@ export interface FleetSummaryProps {
 
 const LABEL_CLASS = "at-eyebrow text-at-muted";
 
+/** The verdict scale as one line of prose, highest rung first: "Great 80%+, ..., Shit under 55%". */
+const VERDICT_SCALE_LINE = VERDICT_BANDS.map((b, i) =>
+  b.floor === 0
+    ? `${b.label} under ${VERDICT_BANDS[i - 1]?.floor ?? 0}%`
+    : `${b.label} ${b.floor}%+`,
+).join(", ");
+
 /**
  * The scale itself, listed under the on-time popover's footnote so the word
  * on the page is explained where the share behind it is.
@@ -155,6 +162,14 @@ function VerdictPanel({
             )}
           >
             {LEAN_PHRASE[lean]}
+          </p>
+        )}
+        {/* The scale in one line, so the word is explained without opening the
+            popover, which lists it again with the share behind it. Left off
+            when there is no word to explain. */}
+        {band && (
+          <p className="mt-2 text-xs text-at-muted">
+            The word is read off the on-time share: {VERDICT_SCALE_LINE}.
           </p>
         )}
       </div>
@@ -268,12 +283,12 @@ export function FleetSummary({
           {/* One name with /cancellations, which counts the same flagged trips.
               The count is of AT's flags, not of trips that failed to run, so the
               note is part of the figure rather than a footnote to it. */}
-          <div className={LABEL_CLASS}>Flagged cancelled</div>
+          <div className={LABEL_CLASS}>Flagged as cancelled</div>
           <div className={cn(valueClass, data.cancelled ? "text-at-late" : undefined)}>
             {data.cancelled === null ? UNKNOWN_VALUE : formatCount(data.cancelled)}
             <SchoolAdded n={schoolAdded?.cancelled} />
           </div>
-          <div className="text-xs text-at-muted">Reinstated trips included</div>
+          <div className="text-xs text-at-muted">Includes trips that ran anyway</div>
         </div>
         {/* The bordered strip sits over the Routes page's own "N of M routes"
             count, which says the same number. */}

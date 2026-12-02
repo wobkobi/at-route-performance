@@ -70,6 +70,7 @@ import { Suspense, type JSX } from "react";
 export const instant = false;
 
 export const metadata: Metadata = pageMetadata({
+  path: "/days",
   title: "Day by day",
   description:
     "How each day of the week or month went on Auckland's buses, trains and ferries, one verdict per day.",
@@ -456,7 +457,7 @@ async function DaysBody({
               Arrivals
             </SortHeader>
             <SortHeader {...head("cancelled")} className="hidden sm:table-cell">
-              Flagged cancelled
+              Flagged as cancelled
             </SortHeader>
             {showPunctual && (
               <SortHeader {...head("punctual")} className="hidden sm:table-cell">

@@ -2,22 +2,30 @@
 // src/components/layout/SiteNav.tsx
 // Primary site navigation links, highlighting the current section.
 
+import { ChevronDown } from "@/components/icons";
+import { SiteSearchButton } from "@/components/layout/SiteSearch";
 import { cn } from "@/lib/cn";
 import { isNavActive, NAV_GROUPS, navHref } from "@/lib/page/site-nav";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, type JSX } from "react";
+import { Suspense, useState, type JSX } from "react";
 
 /**
  * The nav links, in their groups. Each carries the current day, window and mode
  * filter (see lib/page/site-nav.ts), so moving between sections keeps the period
- * being looked at.
+ * being looked at. On a phone only the primary tabs and the current section's
+ * show until More is pressed; the rest stay in the markup, hidden, so the list
+ * is the same one from `sm` up.
  * @param props - Component props.
  * @param props.params - The current query params, or empty before they are read.
  * @returns The links.
  */
 function NavLinks({ params }: { params: URLSearchParams }): JSX.Element {
   const pathname = usePathname();
+  // Held as the path More was opened on, so following any link folds it again
+  // without an effect to reset it.
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const moreOpen = openOn === pathname;
   return (
     <>
       {NAV_GROUPS.map((group, i) => (
@@ -44,6 +52,7 @@ function NavLinks({ params }: { params: URLSearchParams }): JSX.Element {
             const className = cn(
               "inline-flex tap-h shrink-0 items-center px-2 py-1 text-xs font-semibold transition-colors sm:px-3 sm:text-sm",
               active ? "bg-at-shore text-white" : "text-at-ink hover:bg-at-shore-pale",
+              !s.primary && !active && !moreOpen && "max-sm:hidden",
             );
             return pathname === s.href ? (
               <span key={s.href} aria-current="page" className={className}>
@@ -64,6 +73,15 @@ function NavLinks({ params }: { params: URLSearchParams }): JSX.Element {
           })}
         </div>
       ))}
+      <button
+        type="button"
+        onClick={() => setOpenOn(moreOpen ? null : pathname)}
+        aria-expanded={moreOpen}
+        className="inline-flex tap-h shrink-0 items-center gap-1 px-2 py-1 text-xs font-semibold text-at-ink hover:bg-at-shore-pale sm:hidden"
+      >
+        {moreOpen ? "Fewer" : "More"}
+        <ChevronDown className={cn("size-4", moreOpen && "rotate-180")} />
+      </button>
     </>
   );
 }
@@ -93,6 +111,10 @@ export function SiteNav(): JSX.Element {
       <Suspense fallback={<NavLinks params={new URLSearchParams()} />}>
         <NavLinksWithParams />
       </Suspense>
+      {/* A phone has its own Search button on the logo row (see the root layout). */}
+      <div className="max-sm:hidden lg:border-l lg:border-at-border lg:pl-3">
+        <SiteSearchButton />
+      </div>
     </nav>
   );
 }

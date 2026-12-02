@@ -18,6 +18,7 @@ import { cn } from "@/lib/cn";
 import {
   bestColumns,
   COMPARE_SEARCH_LIMIT,
+  directoryCandidate,
   MAX_COMPARE,
   parseCompareIds,
   parseCompareKind,
@@ -29,6 +30,7 @@ import {
 import {
   getBusiestRouteSlugs,
   getCancelledByRoute,
+  getDirectoryRoutes,
   getEarliestDataDay,
   getLatestEventDate,
   getRankings,
@@ -36,6 +38,7 @@ import {
   revalidateFor,
   searchStops,
 } from "@/lib/data";
+import { readFallback } from "@/lib/db";
 import { formatCount, formatDuration, formatPct, UNKNOWN_VALUE } from "@/lib/format";
 import { pageMetadata } from "@/lib/og";
 import { routeHref, stopHref } from "@/lib/page/hrefs";
@@ -64,6 +67,7 @@ import type { JSX } from "react";
 export const instant = false;
 
 export const metadata: Metadata = pageMetadata({
+  path: "/compare",
   title: "Compare",
   description:
     "Line up Auckland routes or stops side by side: on time, early, late, average off schedule and cancellations.",
@@ -195,7 +199,7 @@ function MiniSplit({ figures }: { figures: CompareFigures | null }): JSX.Element
     <div className="mt-2 flex h-1.5 w-full overflow-hidden bg-at-bg" aria-hidden>
       <div className="bg-at-ontime" style={{ width: `${figures.on_time_pct}%` }} />
       <div className="bg-at-late" style={{ width: `${figures.late_pct}%` }} />
-      <div className="bg-at-early" style={{ width: `${figures.early_pct}%` }} />
+      <div className="bg-at-early-strong" style={{ width: `${figures.early_pct}%` }} />
     </div>
   );
 }
@@ -254,14 +258,18 @@ export default async function ComparePage({
   let columns: CompareColumn[] = [];
   let missing: string[] = [];
   let routeOptions: CompareCandidate[] = [];
+  let idleRoutes: CompareCandidate[] = [];
   let stopMatches: CompareCandidate[] = [];
   let suggestions: CompareCandidate[] = [];
 
   if (kind === "routes") {
-    const [rows, cancelled, busiest] = await Promise.all([
+    const [rows, cancelled, busiest, published] = await Promise.all([
       getRankings(range, revalidate),
       getCancelledByRoute(range, { mode: null, schools: "include" }, revalidate),
       ids.length < MAX_COMPARE ? getBusiestRouteSlugs(12) : Promise.resolve([]),
+      ids.length < MAX_COMPARE
+        ? getDirectoryRoutes().catch(readFallback("directory-routes", []))
+        : Promise.resolve([]),
     ]);
     const bySlug = new Map(rows.map((r) => [routeSlug(r.routeId).toLowerCase(), r]));
     const routeParams = routeLinkParams(window, serviceDate, period, today);
@@ -294,6 +302,11 @@ export default async function ComparePage({
       ids.length < MAX_COMPARE
         ? [...rows].sort((a, b) => b.events - a.events).map(routeCandidate)
         : [];
+    // The routes with nothing in the window, so a search for one says why it
+    // cannot be added rather than finding nothing.
+    idleRoutes = published
+      .filter((r) => !bySlug.has(routeSlug(r.routeId).toLowerCase()))
+      .map(directoryCandidate);
     suggestions = busiest
       .filter((s) => !chosen.has(s.toLowerCase()))
       .flatMap((s) => {
@@ -462,6 +475,7 @@ export default async function ComparePage({
             view={view}
             q={q}
             routes={routeOptions}
+            idleRoutes={idleRoutes}
             stopMatches={stopMatches}
             suggestions={suggestions}
             phrase={phrase}

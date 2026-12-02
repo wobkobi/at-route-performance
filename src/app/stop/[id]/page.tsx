@@ -11,7 +11,6 @@
 
 import { AlertBanner } from "@/components/AlertBanner";
 import { DayNav } from "@/components/date/DayNav";
-import { ChevronLeft } from "@/components/icons";
 import { LoadingBlock } from "@/components/Loading";
 import { StopDotKey } from "@/components/map/MapLegend";
 import StopMapWrapper from "@/components/map/StopMapWrapper";
@@ -19,7 +18,7 @@ import { PunctualityStat, StatCell, type PunctualityBreakdown } from "@/componen
 import { RankBoard } from "@/components/ranking/RankBoard";
 import { StopSchedule } from "@/components/StopSchedule";
 import { CELL_CLASS, DataTable, ROW_CLASS } from "@/components/ui/DataTable";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { NoRecords } from "@/components/ui/EmptyState";
 import { OffScheduleValue } from "@/components/ui/OffScheduleValue";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -76,6 +75,8 @@ interface StopSearchParams {
   day?: string;
   /** `all` asks the departures board for the whole service day. */
   sched?: string;
+  /** A route slug to narrow the departures board to. */
+  sroute?: string;
 }
 
 /**
@@ -122,6 +123,7 @@ export async function generateMetadata({
   const card = parseStopCard(id, sp);
   const description = `On-time performance at ${name} ${MEASURED_AGAINST}`;
   return pageMetadata({
+    path: stopHref(id),
     title: name,
     description,
     card: { title: `${name}${cardWhenSuffix(card)}`, path: cardPath(card) },
@@ -193,19 +195,6 @@ export default async function StopPage({
 
   return (
     <main className="space-y-4">
-      {/* The worst-stops board is the only page on the site that lists stops, so
-          it is the one way up from here. Without it a reader who arrived from a
-          shame board or a route's stop table had the top bar and nothing else, and
-          the top bar has no stops in it. Not "back to": a reader may equally have
-          come from a route page or a shared link. */}
-      <Link
-        href={buildHref("/shame/stop", { day: linkDay })}
-        className="at-link inline-flex items-center gap-1 text-sm"
-      >
-        <ChevronLeft className="h-3.5 w-3.5" />
-        The worst stops {windowPhrase(nav, null)}
-      </Link>
-
       <PageHeader
         // What the figures below cover: one pole, or every pole of a place
         // averaged together. A grouped page says how many, because its single
@@ -262,12 +251,22 @@ export default async function StopPage({
             ))}
           </p>
         )}
-        <p className="mt-1 text-sm">
+        {/* The ways on from a stop: most readers arrive from a search or a
+            route and want the timetable, so it is a jump rather than a scroll
+            past the map. The worst-stops board stays as the one page that lists
+            other stops. */}
+        <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <a href="#departures" className="at-link">
+            Departures
+          </a>
           <Link
             href={buildHref("/compare", { kind: "stops", ids: id, day: linkDay })}
             className="at-link"
           >
             Compare with other stops
+          </Link>
+          <Link href={buildHref("/shame/stop", { day: linkDay })} className="at-link">
+            Worst stops {windowPhrase(nav, null)}
           </Link>
         </p>
       </PageHeader>
@@ -307,9 +306,15 @@ export default async function StopPage({
             returns no summary row only when nothing matched, so this names which
             it is rather than leaving the strip to be read either way. */}
         {summary === null && (
-          <EmptyState inset className="border-t border-at-border px-4 py-3">
+          <NoRecords
+            inset
+            range={shown.range}
+            nav={nav}
+            todayHref={stopPath}
+            className="border-t border-at-border px-4 py-3"
+          >
             No arrivals recorded at this stop on this day, so there is nothing to average.
-          </EmptyState>
+          </NoRecords>
         )}
       </Panel>
 
@@ -323,8 +328,19 @@ export default async function StopPage({
 
       {/* The map shares a row with the worst-routes board on a wide screen: one
           stop's dot in a full-width strip is mostly empty street. The map takes
-          the board's height. */}
+          the board's height. The board comes first, so a phone reaches the
+          routes calling here before a screenful of map. */}
       <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
+        <RankBoard
+          title="Worst routes here"
+          headingLevel="h2"
+          accentClass="text-at-ink"
+          rows={routes}
+          metric="delay"
+          caption={ON_TIME_CAPTION}
+          routeParams={routeLinkParams("day", linkDay, null)}
+        />
+
         <Panel pad="sm" className="lg:flex lg:flex-col">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <SectionHeading>Where it is</SectionHeading>
@@ -350,16 +366,6 @@ export default async function StopPage({
             the day shown.
           </p>
         </Panel>
-
-        <RankBoard
-          title="Worst routes here"
-          headingLevel="h2"
-          accentClass="text-at-ink"
-          rows={routes}
-          metric="delay"
-          caption={ON_TIME_CAPTION}
-          routeParams={routeLinkParams("day", linkDay, null)}
-        />
       </div>
 
       <Suspense fallback={<LoadingBlock label="Loading the departures" />}>
@@ -370,6 +376,8 @@ export default async function StopPage({
           nowHref={buildHref(stopPath, { ...sp, sched: undefined })}
           allHref={buildHref(stopPath, { ...sp, sched: "all" })}
           routeParams={routeLinkParams("day", linkDay, null)}
+          routeFilter={/^[A-Za-z0-9-]{1,30}$/.test(sp.sroute ?? "") ? sp.sroute! : null}
+          routeFilterHref={(slug) => buildHref(stopPath, { ...sp, sroute: slug ?? undefined })}
         />
       </Suspense>
     </main>
@@ -440,7 +448,15 @@ function PlatformTable({
           {rows.map((p) => {
             return (
               <tr key={p.stop_id} className={ROW_CLASS}>
-                <th scope="row" className={cn(CELL_CLASS, "text-left font-semibold tabular-nums")}>
+                {/* Kept on one line: "Stop D" or "Platform 2" broken in two reads
+                    as two labels, and the table scrolls sideways on a phone anyway. */}
+                <th
+                  scope="row"
+                  className={cn(
+                    CELL_CLASS,
+                    "text-left font-semibold whitespace-nowrap tabular-nums",
+                  )}
+                >
                   <Link href={stopHref(p.stop_id, { day: linkDay })} className="at-link">
                     {p.label}
                   </Link>
@@ -521,6 +537,8 @@ function PlatformTable({
  * @param root0.nowHref - This page without the whole-day param.
  * @param root0.allHref - This page with it.
  * @param root0.routeParams - Params each route link carries.
+ * @param root0.routeFilter - The route slug the board is narrowed to, or null.
+ * @param root0.routeFilterHref - This page narrowed to a route, or to every route.
  * @returns The departures board.
  */
 async function StopScheduleSection({
@@ -530,6 +548,8 @@ async function StopScheduleSection({
   nowHref,
   allHref,
   routeParams,
+  routeFilter,
+  routeFilterHref,
 }: {
   scheduleStopId: string;
   serviceDate: string;
@@ -537,6 +557,8 @@ async function StopScheduleSection({
   nowHref: string;
   allHref: string;
   routeParams: LinkQuery;
+  routeFilter: string | null;
+  routeFilterHref: (slug: string | null) => string;
 }): Promise<JSX.Element> {
   const result = await getStopDepartures(scheduleStopId, serviceDate);
   const departures = result.status === "ok" ? result.departures : [];
@@ -555,6 +577,8 @@ async function StopScheduleSection({
       nowHref={nowHref}
       allHref={allHref}
       routeParams={routeParams}
+      routeFilter={routeFilter}
+      routeFilterHref={routeFilterHref}
     />
   );
 }

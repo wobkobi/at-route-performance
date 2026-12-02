@@ -14,7 +14,7 @@ import type { StopDepartures } from "@/lib/feed/at-stop-trips";
 import { UNKNOWN_VALUE } from "@/lib/format";
 import type { Mode } from "@/lib/mode";
 import { type LinkQuery, routeHref, tripHref } from "@/lib/page/hrefs";
-import { routeSlug } from "@/lib/route/slug";
+import { compareRouteNumbers, routeSlug } from "@/lib/route/slug";
 import { departuresFromNow } from "@/lib/stop/departure-board";
 import { formatGtfsTime } from "@/lib/time/format";
 import {
@@ -48,6 +48,10 @@ export interface StopScheduleProps {
   allHref: string;
   /** Params each route link carries, from `routeLinkParams`, so a route opens on the same day. */
   routeParams?: LinkQuery;
+  /** The route slug the reader narrowed the list to, or null for every route. */
+  routeFilter?: string | null;
+  /** This page narrowed to one route (by slug), or to every route for null. */
+  routeFilterHref?: (slug: string | null) => string;
 }
 
 /**
@@ -55,9 +59,15 @@ export interface StopScheduleProps {
  * @param result - The lookup's outcome.
  * @param serviceDate - The service date being shown.
  * @param shown - How many departures the current view draws.
+ * @param routeName - The route the list is narrowed to, or null for every route.
  * @returns The notice, or null when there are departures to draw instead.
  */
-function noticeFor(result: StopDepartures, serviceDate: string, shown: number): string | null {
+function noticeFor(
+  result: StopDepartures,
+  serviceDate: string,
+  shown: number,
+  routeName: string | null,
+): string | null {
   if (result.status === "unavailable") {
     return "Could not reach AT's timetable just now.";
   }
@@ -73,7 +83,11 @@ function noticeFor(result: StopDepartures, serviceDate: string, shown: number): 
   }
   // The day has departures but none of them are ahead of the reader. Said as a
   // fact about the rest of today, with the whole-day chip still beside it.
-  if (shown === 0) return "Nothing more is scheduled here today.";
+  if (shown === 0) {
+    return routeName
+      ? `Nothing more is scheduled here today on route ${routeName}.`
+      : "Nothing more is scheduled here today.";
+  }
   return null;
 }
 
@@ -91,6 +105,8 @@ function noticeFor(result: StopDepartures, serviceDate: string, shown: number): 
  * @param props.nowHref - This page without the whole-day param.
  * @param props.allHref - This page with it.
  * @param props.routeParams - Params each route link carries.
+ * @param props.routeFilter - The route slug the list is narrowed to, or null.
+ * @param props.routeFilterHref - This page narrowed to a route, or to every route.
  * @returns The schedule table, or a notice in place of it.
  */
 export function StopSchedule({
@@ -103,17 +119,27 @@ export function StopSchedule({
   nowHref,
   allHref,
   routeParams,
+  routeFilter = null,
+  routeFilterHref,
 }: StopScheduleProps): JSX.Element {
   const isToday = nowSeconds !== null;
   const heading = isToday ? "Today's schedule" : `Schedule for ${serviceDayLabel(serviceDate)}`;
-  const all = result.status === "ok" ? result.departures : [];
+  const every = result.status === "ok" ? result.departures : [];
+  // The routes calling here, by number, for the route chips: a busy station's
+  // whole day runs to hundreds of rows, and a rider wants one route's.
+  const routes = [...new Map(every.map((d) => [routeSlug(d.routeId), d.routeId])).entries()]
+    .map(([slug, routeId]) => ({ slug, name: routeNames.get(routeId) ?? slug }))
+    .sort((a, b) => compareRouteNumbers(a.name, b.name));
+  // A slug no departure carries is dropped rather than emptying the list.
+  const picked = routes.find((r) => r.slug === routeFilter) ?? null;
+  const all = picked ? every.filter((d) => routeSlug(d.routeId) === picked.slug) : every;
   // A day that is over or has not started has no "now" to count from, so the
   // whole day is the only view of it and there is nothing to offer a chip for.
   const showingAll = showAll || nowSeconds === null;
   // Counted even while the whole day is shown, because the other chip names it.
   const fromNow = nowSeconds === null ? all : departuresFromNow(all, nowSeconds);
   const departures = showingAll ? all : fromNow;
-  const notice = noticeFor(result, serviceDate, departures.length);
+  const notice = noticeFor(result, serviceDate, departures.length, picked?.name ?? null);
   // In today's whole-day view, the row where what is still to come begins: the
   // list gets a "Now" line there and the rows above it are dimmed, so the day's
   // gone departures do not read as the next ones. -1 when there is no split.
@@ -125,7 +151,7 @@ export function StopSchedule({
   );
 
   return (
-    <section className="space-y-3">
+    <section id="departures" className="scroll-mt-24 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SectionHeading>{heading}</SectionHeading>
         {nowSeconds !== null && all.length > 0 && (
@@ -142,6 +168,18 @@ export function StopSchedule({
           </ChipGroup>
         )}
       </div>
+      {routeFilterHref && routes.length > 1 && (
+        <ChipGroup label="Route">
+          <ChipLink href={routeFilterHref(null)} active={picked === null}>
+            All routes
+          </ChipLink>
+          {routes.map((r) => (
+            <ChipLink key={r.slug} href={routeFilterHref(r.slug)} active={picked?.slug === r.slug}>
+              {r.name}
+            </ChipLink>
+          ))}
+        </ChipGroup>
+      )}
       {notice !== null ? (
         <EmptyState>{notice}</EmptyState>
       ) : (

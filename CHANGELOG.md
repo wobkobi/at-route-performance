@@ -32,6 +32,33 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.0] - 2026-12-03
+
+### Added
+
+- A "Find a route or stop" search sits on the home page and the 404 page and behind a Search button
+  in the header; it finds every route AT publishes, including ones with no data in the window, and
+  stops as you type
+- On a phone the nav shows Overview, Live, Routes and Shame, with the rest behind a More button, so
+  the tabs fit one row
+- The route page has a Month view beside Day and Week
+- An empty day, week or month says why and offers a way on: when records only started recently it
+  says so, and it links to what is running now and, on a past day, to today so far
+- The stop page can narrow its departures to one route with a row of route chips, and links straight
+  to its departures
+- The live map takes a route number and narrows the map to that route's vehicles and line (also from
+  `/live?route=`), and on a touch screen it pans with two fingers so a page scroll no longer drags
+  the map
+- The Routes, Operators and Compare pages list the routes and operators with no data in the window
+  last, rather than leaving them out, so a search still finds them
+- Clearer wording: "Flagged as cancelled" with "Includes trips that ran anyway", a "Late or early"
+  filter, "On a trip now" on the vehicles page, and the verdict scale written out under the fleet
+  verdict
+- On a phone the header search, the route table's dividers, the operators table and the stop page
+  fit the screen without overflowing
+- Before today has enough arrivals to show, the day stepper's note links to the live page, the way
+  to what is happening today
+
 ## [2.59.8] - 2026-12-03
 
 ### Fixed
