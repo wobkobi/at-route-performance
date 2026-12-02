@@ -74,7 +74,7 @@ export function createBaseMap(L: typeof Leaflet, el: HTMLElement): Leaflet.Map {
     inertia: !still,
   });
   wheelZoomOnHover(map);
-  L.tileLayer(cartoTileUrl(window.location.host, process.env.NEXT_PUBLIC_CARTO_API_KEY), {
+  L.tileLayer(cartoTileUrl(window.location.host, process.env.CARTO_API_KEY), {
     maxZoom: 19,
     subdomains: "abcd",
     attribution: "© OpenStreetMap contributors © CARTO",

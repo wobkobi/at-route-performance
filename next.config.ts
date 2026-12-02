@@ -79,6 +79,13 @@ const nextConfig: NextConfig = {
    * next major, so the steppers need checking against it before then.
    */
   partialPrefetching: false,
+  /**
+   * Inlined into the client bundle at build time, where the map's tile URL needs
+   * it. Passed through here rather than named NEXT_PUBLIC_ so the env name stays
+   * plain; either way the key ships to the browser, which is why CARTO restricts
+   * it by host.
+   */
+  env: { CARTO_API_KEY: process.env.CARTO_API_KEY ?? "" },
   // Drop the X-Powered-By: Next.js header so responses don't advertise the framework/version.
   poweredByHeader: false,
   output: "standalone",

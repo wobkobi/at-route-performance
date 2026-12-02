@@ -26,12 +26,12 @@ FROM base AS build
 # only on the running container: SITE_URL names the origin in the sitemap,
 # robots.txt and share cards; the CARTO key ships in the client bundle.
 ARG SITE_URL
-ARG NEXT_PUBLIC_CARTO_API_KEY
+ARG CARTO_API_KEY
 # The commit, as Next's deployment ID: a browser holding one build that meets a
 # response from another (a prefetch the CDN cached before a deploy) reloads the
 # page instead of mixing the two.
 ARG DEPLOYMENT_ID
-ENV SITE_URL=${SITE_URL} NEXT_PUBLIC_CARTO_API_KEY=${NEXT_PUBLIC_CARTO_API_KEY}   NEXT_DEPLOYMENT_ID=${DEPLOYMENT_ID}
+ENV SITE_URL=${SITE_URL} CARTO_API_KEY=${CARTO_API_KEY} NEXT_DEPLOYMENT_ID=${DEPLOYMENT_ID}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
