@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.57.1] - 2026-12-02
+
+### Fixed
+
+- A held batch the server could not read for a moment (a permissions or disk error) was treated as
+  already gone and deleted, losing its arrivals. Only a batch that is really missing is dropped now;
+  any other read failure leaves it for the next poll to retry
+
 ## [2.57.0] - 2026-12-02
 
 ### Added

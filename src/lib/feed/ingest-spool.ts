@@ -219,7 +219,12 @@ function dirStore(dir: string): SpoolStore {
      * @returns The gzipped body, or null when it is gone.
      */
     async read(pathname) {
-      return readFile(file(pathname)).catch(() => null);
+      return readFile(file(pathname)).catch((err: NodeJS.ErrnoException) => {
+        // Only a missing file is "gone"; drainSpool deletes a batch it reads as gone,
+        // so any other failure (permissions, I/O) must throw and leave it for a retry.
+        if (err.code === "ENOENT") return null;
+        throw err;
+      });
     },
     /**
      * Delete a batch file; one already gone is not an error.

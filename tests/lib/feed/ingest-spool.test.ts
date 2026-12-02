@@ -21,7 +21,7 @@ import {
   type SpooledWrite,
 } from "@/lib/feed/ingest-spool";
 import { gzipSync } from "fflate";
-import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -522,6 +522,19 @@ describe("with SPOOL_DIR set", () => {
     process.env.SPOOL_DIR = path.join(dir, "missing");
     const out = await drainSpool(vi.fn());
     expect(out).toMatchObject({ replayed: 0, dropped: 0, pending: false });
+  });
+
+  it("keeps a batch it cannot read, rather than taking it as gone", async () => {
+    // A directory with a batch name: readFile fails with EISDIR, standing in for
+    // a permissions or I/O error. Only a missing file may be dropped.
+    await mkdir(path.join(dir, "0001-abcd.json.gz"));
+    const replay = vi.fn();
+
+    const out = await drainSpool(replay);
+
+    expect(replay).not.toHaveBeenCalled();
+    expect(out).toMatchObject({ dropped: 0, stoppedEarly: true, pending: true });
+    expect(await readdir(dir)).toEqual(["0001-abcd.json.gz"]);
   });
 
   it("drops a batch older than a day by its file time", async () => {
