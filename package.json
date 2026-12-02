@@ -1,6 +1,6 @@
 {
   "name": "at-route-performance",
-  "version": "2.58.1",
+  "version": "2.58.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -51,9 +51,6 @@
   ],
   "dependencies": {
     "@prisma/client": "6.19.3",
-    "@vercel/analytics": "^2.0.1",
-    "@vercel/blob": "^2.9.0",
-    "@vercel/speed-insights": "^2.1.1",
     "clsx": "^2.1.1",
     "fflate": "^0.8.3",
     "leaflet": "^1.9.4",

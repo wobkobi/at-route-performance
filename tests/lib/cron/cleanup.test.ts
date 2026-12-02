@@ -151,10 +151,8 @@ describe("parseCleanupParams", () => {
   });
 
   it("refuses retention below the floor even with ?force=1", () => {
-    // The 26 September regression: RETENTION_DAYS lost its value, the code read
-    // 14, and a ten-year archive was one cron run from gone. Preview and
-    // production share one database, so a preview deploy was a second door into
-    // the same archive.
+    // A misread RETENTION_DAYS of 14 would be one cron run from deleting a
+    // ten-year archive, so the floor holds whatever the query or the env says.
     for (const qs of ["?retentionDays=14", "?retentionDays=14&force=1"]) {
       const refused = parseCleanupParams(url(qs), "3652");
       expect(refused.ok).toBe(false);

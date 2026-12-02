@@ -37,8 +37,8 @@ const DB_PROBE_TIMEOUT_MS = 5_000;
  * to 2,167ms at four, while every response stayed a 200 - so a monitor watching
  * only up/down cannot see the knee, and a threshold on `ms` can.
  *
- * What this still cannot see: each instance has its own connection pool, so the
- * answer describes the instance that served the probe rather than the fleet.
+ * The site runs as one server process with one client, so the pool probed is
+ * the one every page render draws from.
  *
  * The bound matters: an unreachable server otherwise holds the request open for
  * the driver's own server-selection timeout, about thirty seconds, so a monitor

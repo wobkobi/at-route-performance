@@ -3,9 +3,7 @@
 // shells and prefetches go out with `s-maxage=31536000`, and Cloudflare keys them
 // on the URL alone - the `_rsc` hash carries no build identity - so without a
 // purge the edge would keep serving the previous build's shells for a year.
-// Vercel's CDN is scoped to each deployment, which is why this only exists for
-// the self-hosted container. No-op unless CF_ZONE_ID, CF_API_TOKEN and SITE_URL
-// are set.
+// No-op unless CF_ZONE_ID, CF_API_TOKEN and SITE_URL are set.
 //
 // The purge is by hostname, never the whole zone: wobkobi.com also fronts
 // Jellyfin and other sites, whose caches a deploy of this one must not empty.

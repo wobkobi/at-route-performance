@@ -1,14 +1,14 @@
 // tests/lib/feed/ingest-spool.test.ts
 // Unit tests for the outage spool: what gets held, what gets replayed, the two
 // ways a batch leaves the spool without being replayed (too old, unreadable), and
-// when the spool is worth listing at all, since each listing is a billed blob
-// operation. The blob store is mocked and the directory store writes to a temp
-// dir; nothing here touches Vercel.
+// when the spool is worth listing at all, since the spool is empty except after
+// an outage. Each test gets a fresh temp directory as SPOOL_DIR.
 import type { RecordedRun } from "@/lib/feed/ingest-run";
 import {
   beforeDeadline,
   drainSpool,
   LATE,
+  MAX_DRAIN_PER_RUN,
   newPollHold,
   noteOutage,
   POLL_BUDGET_MS,
@@ -26,75 +26,51 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const blob = vi.hoisted(() => ({
-  put: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-  list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-  get: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-  del: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
-}));
-
-vi.mock("@vercel/blob", () => blob);
-
 const WRITES: SpooledWrite[] = [
   { kind: "arrivals", docs: [{ tripId: "t1" }, { tripId: "t2" }] },
   { kind: "insert", collection: "TripDelay", docs: [{ tripId: "t1" }] },
 ];
 
+let dir: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), "spool-"));
+  process.env.SPOOL_DIR = dir;
+});
+
+afterEach(async () => {
+  delete process.env.SPOOL_DIR;
+  await rm(dir, { recursive: true, force: true });
+});
+
 /**
- * A listing entry as the drain reads it.
- * @param pathname - The blob's pathname.
- * @param ageMs - How long ago it was uploaded.
- * @returns The entry.
+ * Place a batch file in the spool directory, gzipped as the spool writes it.
+ * @param name - The file name; the drain sorts by it, so it sets replay order.
+ * @param body - The batch's writes, or raw text to stand in for a corrupt batch.
+ * @param ageMs - How long ago the file was last modified.
  */
-function entry(pathname: string, ageMs = 0): { pathname: string; uploadedAt: Date } {
-  return { pathname, uploadedAt: new Date(Date.now() - ageMs) };
+async function placeBatch(name: string, body: SpooledWrite[] | string, ageMs = 0): Promise<void> {
+  const text = typeof body === "string" ? body : JSON.stringify(body);
+  const file = path.join(dir, name);
+  await writeFile(file, gzipSync(new TextEncoder().encode(text)));
+  if (ageMs > 0) {
+    const at = new Date(Date.now() - ageMs);
+    await utimes(file, at, at);
+  }
 }
 
 /**
- * A stored batch, gzipped as the spool writes it.
- * @param writes - The batch's writes.
- * @returns A stand-in for the blob `get` result.
+ * A one-write batch tagged so a test can tell which batch a replay received.
+ * @param tag - Trip id carried by the batch's single arrival.
+ * @returns The batch.
  */
-function stored(writes: SpooledWrite[]): {
-  statusCode: 200;
-  stream: ReadableStream<Uint8Array>;
-} {
-  const body = gzipSync(new TextEncoder().encode(JSON.stringify(writes)));
-  return {
-    statusCode: 200,
-    stream: new Response(Buffer.from(body)).body as ReadableStream<Uint8Array>,
-  };
+function tagged(tag: string): SpooledWrite[] {
+  return [{ kind: "arrivals", docs: [{ tripId: tag }] }];
 }
-
-beforeEach(() => {
-  for (const fn of Object.values(blob)) fn.mockReset();
-  process.env.BLOB_READ_WRITE_TOKEN = "test-token";
-});
-
-afterEach(() => {
-  delete process.env.BLOB_READ_WRITE_TOKEN;
-});
-
-describe("authentication", () => {
-  it("counts a store id with an OIDC token, not just a read-write token", () => {
-    // The SDK accepts either, so a check that knew only about the token would
-    // read a working store as no store and lose an outage's data quietly.
-    delete process.env.BLOB_READ_WRITE_TOKEN;
-    process.env.BLOB_STORE_ID = "store_test";
-    process.env.VERCEL_OIDC_TOKEN = "oidc-test";
-    expect(spoolEnabled()).toBe(true);
-
-    delete process.env.VERCEL_OIDC_TOKEN;
-    expect(spoolEnabled()).toBe(false);
-    delete process.env.BLOB_STORE_ID;
-  });
-});
 
 describe("without a store configured", () => {
   beforeEach(() => {
-    delete process.env.BLOB_READ_WRITE_TOKEN;
-    delete process.env.BLOB_STORE_ID;
-    delete process.env.VERCEL_OIDC_TOKEN;
+    delete process.env.SPOOL_DIR;
   });
 
   it("is off, and every call is a no-op", async () => {
@@ -108,9 +84,8 @@ describe("without a store configured", () => {
       stoppedEarly: false,
       pending: false,
     });
-    expect(blob.put).not.toHaveBeenCalled();
-    expect(blob.list).not.toHaveBeenCalled();
     expect(replay).not.toHaveBeenCalled();
+    expect(await readdir(dir)).toEqual([]);
   });
 
   it("never asks for a drain, whatever the run stamps say", () => {
@@ -122,30 +97,42 @@ describe("without a store configured", () => {
 });
 
 describe("spoolWrites", () => {
-  it("stores a batch privately, under a name no other poll can take", async () => {
-    blob.put.mockResolvedValue({});
-    await expect(spoolWrites(WRITES)).resolves.toBe(true);
-    const [pathname, , options] = blob.put.mock.calls[0] as [
-      string,
-      unknown,
-      { access: string; addRandomSuffix: boolean },
-    ];
-    expect(pathname.startsWith("ingest-spool/")).toBe(true);
-    // The data is not secret, but a spool has no reason to be world-readable.
-    expect(options.access).toBe("private");
-    // A put to a name already taken overwrites it, and polls overlap.
-    expect(options.addRandomSuffix).toBe(true);
+  it("stores each batch under a name no other poll can take", async () => {
+    expect(await spoolWrites(WRITES)).toBe(true);
+    expect(await spoolWrites(WRITES)).toBe(true);
+    // Two polls in the same millisecond still get a file each: a write to a name
+    // already taken would overwrite it, and polls overlap.
+    const files = await readdir(dir);
+    expect(files).toHaveLength(2);
+    expect(new Set(files).size).toBe(2);
+    expect(files.every((f) => f.endsWith(".json.gz"))).toBe(true);
+  });
+
+  it("creates the directory on first write", async () => {
+    const nested = path.join(dir, "missing");
+    process.env.SPOOL_DIR = nested;
+    expect(await spoolWrites(WRITES)).toBe(true);
+    expect(await readdir(nested)).toHaveLength(1);
   });
 
   it("holds nothing when there is nothing to hold", async () => {
     await expect(spoolWrites([])).resolves.toBe(false);
-    expect(blob.put).not.toHaveBeenCalled();
+    expect(await readdir(dir)).toEqual([]);
   });
 
   it("reports a failed store rather than throwing", async () => {
-    // Throwing here would turn one lost poll into a failed run.
-    blob.put.mockRejectedValue(new Error("blob store unavailable"));
-    await expect(spoolWrites(WRITES)).resolves.toBe(false);
+    // Throwing here would turn one lost poll into a failed run. A regular file
+    // where the directory should be makes the write fail.
+    const blocker = path.join(dir, "not-a-dir");
+    await writeFile(blocker, "");
+    process.env.SPOOL_DIR = blocker;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(spoolWrites(WRITES)).resolves.toBe(false);
+      expect(error).toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
   });
 });
 
@@ -176,8 +163,9 @@ describe("writeOrHold", () => {
   });
 
   it("holds a write still running at the deadline, and marks the poll down", async () => {
-    // A slow database never throws: the write just hangs until Vercel kills the
-    // poll, so the deadline is the only thing that can get its rows to the spool.
+    // A slow database never throws: the write just hangs, and the scheduler
+    // giving up on the request does not stop the handler, so the deadline is the
+    // only thing that can get its rows to the spool.
     const hold: PollHold = { writes: [], down: false, deadline: Date.now() + 20 };
     /**
      * A write against a database too slow to answer.
@@ -197,8 +185,8 @@ describe("writeOrHold", () => {
   });
 
   it("holds every later write without trying it once the poll is down", async () => {
-    // Each try against a stopped mongod waits out a 30s server selection; a poll
-    // that kept trying was killed at the 300s limit before it reached the spool.
+    // Each try against a stopped mongod waits out a 30s server selection, so a
+    // poll that kept trying would run past its slot before reaching the spool.
     const hold = downHold([ARRIVALS]);
     const attempt = vi.fn(() => Promise.resolve(1));
     await expect(writeOrHold(attempt, TRIPS, hold)).resolves.toBe(0);
@@ -214,7 +202,7 @@ describe("writeOrHold", () => {
   });
 
   it("holds nothing without a store, so the rows are lost loudly", async () => {
-    delete process.env.BLOB_READ_WRITE_TOKEN;
+    delete process.env.SPOOL_DIR;
     const hold = downHold();
     await expect(writeOrHold(() => Promise.reject(UNREACHABLE), ARRIVALS, hold)).rejects.toBe(
       UNREACHABLE,
@@ -238,8 +226,8 @@ describe("within", () => {
   });
 
   it("swallows a rejection that arrives after time ran out", async () => {
-    // Left unhandled, the late rejection would crash the function instance the
-    // next poll runs on; vitest fails the test on one, so passing proves it.
+    // Left unhandled, the late rejection would crash the process the next poll
+    // runs on; vitest fails the test on one, so passing proves it.
     /**
      * A call that fails only after the caller stopped waiting.
      * @returns A promise that rejects after 30ms.
@@ -283,12 +271,10 @@ describe("noteOutage", () => {
 
 describe("drainSpool", () => {
   it("replays oldest first and deletes what landed", async () => {
-    blob.list.mockResolvedValue({
-      blobs: [entry("ingest-spool/b.gz"), entry("ingest-spool/a.gz")],
-    });
-    // A fresh stream per call: a ReadableStream can only be read once.
-    blob.get.mockImplementation(() => Promise.resolve(stored(WRITES)));
-    blob.del.mockResolvedValue(undefined);
+    // Written newest first, so the order replayed comes from the store's sorted
+    // listing rather than the order the files were written.
+    await placeBatch("b.json.gz", tagged("b"));
+    await placeBatch("a.json.gz", tagged("a"));
     const replay = vi.fn<(w: SpooledWrite[]) => Promise<number>>().mockResolvedValue(3);
 
     const result = await drainSpool(replay);
@@ -300,19 +286,13 @@ describe("drainSpool", () => {
       stoppedEarly: false,
       pending: false,
     });
-    // Sorted by pathname, which leads with the timestamp, so a.gz goes first.
-    expect(blob.get.mock.calls.map((c) => c[0])).toEqual([
-      "ingest-spool/a.gz",
-      "ingest-spool/b.gz",
-    ]);
-    expect(blob.del).toHaveBeenCalledTimes(2);
+    // Sorted by name, which leads with the timestamp, so a goes first.
+    expect(replay.mock.calls.map(([w]) => w)).toEqual([tagged("a"), tagged("b")]);
+    expect(await readdir(dir)).toEqual([]);
   });
 
   it("passes the stored writes through unchanged", async () => {
-    blob.list.mockResolvedValue({ blobs: [entry("ingest-spool/a.gz")] });
-    // A fresh stream per call: a ReadableStream can only be read once.
-    blob.get.mockImplementation(() => Promise.resolve(stored(WRITES)));
-    blob.del.mockResolvedValue(undefined);
+    expect(await spoolWrites(WRITES)).toBe(true);
     const replay = vi.fn<(w: SpooledWrite[]) => Promise<number>>().mockResolvedValue(1);
 
     await drainSpool(replay);
@@ -320,21 +300,32 @@ describe("drainSpool", () => {
     expect(replay).toHaveBeenCalledWith(WRITES);
   });
 
+  it("replays only batch files, leaving anything else in the directory alone", async () => {
+    await spoolWrites(WRITES);
+    await writeFile(path.join(dir, "notes.txt"), "not a batch");
+    await writeFile(path.join(dir, "0001.json.gz.tmp"), "half written");
+    const replay = vi.fn((w: SpooledWrite[]) => Promise.resolve(w.length));
+
+    const out = await drainSpool(replay);
+
+    expect(replay).toHaveBeenCalledTimes(1);
+    expect(out).toMatchObject({ replayed: 1, rows: 2, dropped: 0, pending: false });
+    expect((await readdir(dir)).sort()).toEqual(["0001.json.gz.tmp", "notes.txt"]);
+  });
+
   it("stops at the first refused batch and leaves it in place", async () => {
     // The database being down is why the batch exists; the next one would fail
     // the same way, and a batch deleted after a failed replay is data lost.
-    blob.list.mockResolvedValue({
-      blobs: [entry("ingest-spool/a.gz"), entry("ingest-spool/b.gz"), entry("ingest-spool/c.gz")],
-    });
-    // A fresh stream per call: a ReadableStream can only be read once.
-    blob.get.mockImplementation(() => Promise.resolve(stored(WRITES)));
-    blob.del.mockResolvedValue(undefined);
+    await placeBatch("a.json.gz", tagged("a"));
+    await placeBatch("b.json.gz", tagged("b"));
+    await placeBatch("c.json.gz", tagged("c"));
     const replay = vi
       .fn<(w: SpooledWrite[]) => Promise<number>>()
       .mockResolvedValueOnce(2)
       .mockRejectedValue(new Error("Can't reach database server at `nas.local:27019`"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    const result = await drainSpool(replay);
+    const result = await drainSpool(replay).finally(() => error.mockRestore());
 
     expect(result.replayed).toBe(1);
     expect(result.rows).toBe(2);
@@ -344,14 +335,13 @@ describe("drainSpool", () => {
     expect(result.pending).toBe(true);
     expect(replay).toHaveBeenCalledTimes(2);
     // Only the batch that actually landed is gone.
-    expect(blob.del).toHaveBeenCalledTimes(1);
-    expect(blob.del).toHaveBeenCalledWith("ingest-spool/a.gz");
+    expect((await readdir(dir)).sort()).toEqual(["b.json.gz", "c.json.gz"]);
   });
 
   it("drops a batch too old to be worth replaying, without reading it", async () => {
+    // A valid batch, so only the file-time check can explain it not replaying.
     const twoDays = 2 * 24 * 60 * 60 * 1000;
-    blob.list.mockResolvedValue({ blobs: [entry("ingest-spool/old.gz", twoDays)] });
-    blob.del.mockResolvedValue(undefined);
+    await placeBatch("old.json.gz", tagged("old"), twoDays);
     const replay = vi.fn<(w: SpooledWrite[]) => Promise<number>>();
 
     const result = await drainSpool(replay);
@@ -363,19 +353,12 @@ describe("drainSpool", () => {
       stoppedEarly: false,
       pending: false,
     });
-    expect(blob.get).not.toHaveBeenCalled();
     expect(replay).not.toHaveBeenCalled();
-    expect(blob.del).toHaveBeenCalledWith("ingest-spool/old.gz");
+    expect(await readdir(dir)).toEqual([]);
   });
 
   it("drops an unreadable batch instead of retrying it forever", async () => {
-    blob.list.mockResolvedValue({ blobs: [entry("ingest-spool/bad.gz")] });
-    const junk = gzipSync(new TextEncoder().encode("not json"));
-    blob.get.mockResolvedValue({
-      statusCode: 200,
-      stream: new Response(Buffer.from(junk)).body as ReadableStream<Uint8Array>,
-    });
-    blob.del.mockResolvedValue(undefined);
+    await placeBatch("bad.json.gz", "not json");
     const replay = vi.fn<(w: SpooledWrite[]) => Promise<number>>();
 
     const result = await drainSpool(replay);
@@ -383,37 +366,45 @@ describe("drainSpool", () => {
     expect(result.dropped).toBe(1);
     expect(result.stoppedEarly).toBe(false);
     expect(replay).not.toHaveBeenCalled();
-    expect(blob.del).toHaveBeenCalledWith("ingest-spool/bad.gz");
+    expect(await readdir(dir)).toEqual([]);
   });
 
-  it("drops a batch the store answered without a body", async () => {
-    // Only a 200 carries a stream. Nothing here sends a conditional request, so
-    // a 304 should not arrive - but reading one as an empty body would fail to
-    // unzip, which is not a parse error, so the drain would stall on that batch
-    // every run from then on. Counting it unreadable clears it instead.
-    blob.list.mockResolvedValue({ blobs: [entry("ingest-spool/unchanged.gz")] });
-    blob.get.mockResolvedValue({ statusCode: 304, stream: null });
-    blob.del.mockResolvedValue(undefined);
-    const replay = vi.fn<(w: SpooledWrite[]) => Promise<number>>();
+  it("keeps a batch it cannot read, rather than taking it as gone", async () => {
+    // A directory with a batch name: readFile fails with EISDIR, standing in for
+    // a permissions or I/O error. Only a missing file may be dropped.
+    await mkdir(path.join(dir, "0001-abcd.json.gz"));
+    const replay = vi.fn();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    const result = await drainSpool(replay);
+    const out = await drainSpool(replay).finally(() => error.mockRestore());
 
-    expect(result).toEqual({
+    expect(replay).not.toHaveBeenCalled();
+    expect(out).toMatchObject({ dropped: 0, stoppedEarly: true, pending: true });
+    expect(await readdir(dir)).toEqual(["0001-abcd.json.gz"]);
+  });
+
+  it("drains nothing from a directory that does not exist yet", async () => {
+    process.env.SPOOL_DIR = path.join(dir, "missing");
+    const out = await drainSpool(vi.fn());
+    expect(out).toEqual({
       replayed: 0,
       rows: 0,
-      dropped: 1,
+      dropped: 0,
       stoppedEarly: false,
       pending: false,
     });
-    expect(replay).not.toHaveBeenCalled();
-    expect(blob.del).toHaveBeenCalledWith("ingest-spool/unchanged.gz");
   });
 
   it("gives up quietly when the spool itself cannot be listed", async () => {
-    blob.list.mockRejectedValue(new Error("blob store unavailable"));
+    // A regular file where the directory should be makes readdir fail with
+    // ENOTDIR, which unlike a missing directory is not an empty spool.
+    const blocker = path.join(dir, "not-a-dir");
+    await writeFile(blocker, "");
+    process.env.SPOOL_DIR = blocker;
     const replay = vi.fn<(w: SpooledWrite[]) => Promise<number>>();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    await expect(drainSpool(replay)).resolves.toEqual({
+    await expect(drainSpool(replay).finally(() => error.mockRestore())).resolves.toEqual({
       replayed: 0,
       rows: 0,
       dropped: 0,
@@ -425,26 +416,25 @@ describe("drainSpool", () => {
   });
 
   it("reports more waiting when the listing came back full", async () => {
-    // The listing is capped, so a full page cannot rule out a ninth batch behind
-    // it. Saying so is what stops a drain stalling after a long outage.
-    blob.list.mockResolvedValue({
-      blobs: Array.from({ length: 8 }, (_, i) => entry(`ingest-spool/${i}.gz`)),
-    });
-    blob.get.mockImplementation(() => Promise.resolve(stored(WRITES)));
-    blob.del.mockResolvedValue(undefined);
+    // The listing is capped, so a full page cannot rule out a batch behind it.
+    // Saying so is what stops a drain stalling after a long outage.
+    for (let i = 0; i <= MAX_DRAIN_PER_RUN; i++) {
+      await placeBatch(`${String(i).padStart(2, "0")}.json.gz`, tagged(String(i)));
+    }
     const replay = vi.fn<(w: SpooledWrite[]) => Promise<number>>().mockResolvedValue(1);
 
     const result = await drainSpool(replay);
 
-    expect(result.replayed).toBe(8);
+    expect(result.replayed).toBe(MAX_DRAIN_PER_RUN);
     expect(result.stoppedEarly).toBe(false);
     expect(result.pending).toBe(true);
+    expect(await readdir(dir)).toEqual([`${String(MAX_DRAIN_PER_RUN).padStart(2, "0")}.json.gz`]);
   });
 });
 
 describe("spoolMayHold", () => {
-  // Every run that asks costs a blob listing, and the spool is empty except after
-  // an outage, so the default answer has to be no.
+  // Every run that asks costs a directory listing, and the spool is empty except
+  // after an outage, so the default answer has to be no.
   const NOW = Date.parse("2026-09-25T10:00:00Z");
 
   /**
@@ -479,76 +469,5 @@ describe("spoolMayHold", () => {
 
   it("says yes when nothing has been recorded at all", () => {
     expect(spoolMayHold(null, NOW)).toBe(true);
-  });
-});
-
-describe("with SPOOL_DIR set", () => {
-  let dir: string;
-
-  beforeEach(async () => {
-    dir = await mkdtemp(path.join(tmpdir(), "spool-"));
-    process.env.SPOOL_DIR = dir;
-  });
-
-  afterEach(async () => {
-    delete process.env.SPOOL_DIR;
-    await rm(dir, { recursive: true, force: true });
-  });
-
-  it("holds batches on disk instead of in Blob", async () => {
-    expect(await spoolWrites(WRITES)).toBe(true);
-    expect(await spoolWrites(WRITES)).toBe(true);
-    // Two polls in the same millisecond still get a file each.
-    const files = await readdir(dir);
-    expect(files).toHaveLength(2);
-    expect(files.every((f) => f.endsWith(".json.gz"))).toBe(true);
-    expect(blob.put).not.toHaveBeenCalled();
-  });
-
-  it("replays and deletes what it held, leaving other files alone", async () => {
-    await spoolWrites(WRITES);
-    await writeFile(path.join(dir, "notes.txt"), "not a batch");
-    const replay = vi.fn((w: SpooledWrite[]) => Promise.resolve(w.length));
-
-    const out = await drainSpool(replay);
-
-    expect(replay).toHaveBeenCalledWith(WRITES);
-    expect(out).toMatchObject({ replayed: 1, rows: 2, dropped: 0, pending: false });
-    expect(await readdir(dir)).toEqual(["notes.txt"]);
-    expect(blob.list).not.toHaveBeenCalled();
-  });
-
-  it("drains nothing from a directory that does not exist yet", async () => {
-    process.env.SPOOL_DIR = path.join(dir, "missing");
-    const out = await drainSpool(vi.fn());
-    expect(out).toMatchObject({ replayed: 0, dropped: 0, pending: false });
-  });
-
-  it("keeps a batch it cannot read, rather than taking it as gone", async () => {
-    // A directory with a batch name: readFile fails with EISDIR, standing in for
-    // a permissions or I/O error. Only a missing file may be dropped.
-    await mkdir(path.join(dir, "0001-abcd.json.gz"));
-    const replay = vi.fn();
-
-    const out = await drainSpool(replay);
-
-    expect(replay).not.toHaveBeenCalled();
-    expect(out).toMatchObject({ dropped: 0, stoppedEarly: true, pending: true });
-    expect(await readdir(dir)).toEqual(["0001-abcd.json.gz"]);
-  });
-
-  it("drops a batch older than a day by its file time", async () => {
-    await spoolWrites(WRITES);
-    const [name] = await readdir(dir);
-    if (!name) throw new Error("nothing spooled");
-    const old = new Date(Date.now() - 2 * 86_400_000);
-    await utimes(path.join(dir, name), old, old);
-    const replay = vi.fn();
-
-    const out = await drainSpool(replay);
-
-    expect(replay).not.toHaveBeenCalled();
-    expect(out.dropped).toBe(1);
-    expect(await readdir(dir)).toEqual([]);
   });
 });

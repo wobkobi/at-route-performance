@@ -69,8 +69,8 @@ const PREVIEW_PATHS = ["/api/og"];
 export default function robots(): MetadataRoute.Robots {
   const origin = siteOrigin();
 
-  // A preview deployment answers on its own public URL, so letting it be indexed
-  // would put a throwaway build in search results beside the real site.
+  // Only the published image is built with SITE_URL; any other build that ends
+  // up reachable (a local `next start`, a test server) stays out of the index.
   if (!isProductionDeployment()) {
     return { rules: { userAgent: "*", disallow: "/" } };
   }

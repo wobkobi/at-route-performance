@@ -1,8 +1,8 @@
 // scripts/scheduler.ts
-// The self-hosted stand-in for cron-job.org: POSTs each ingest endpoint on its
-// schedule, in Auckland local time, with the CRON_SECRET bearer. Runs as its own
-// container from the app image (`node scheduler.ts`, Node strips the types) and
-// talks to the app over the compose network, so the ingest never leaves the NAS.
+// The ingest scheduler: POSTs each ingest endpoint on its schedule, in Auckland
+// local time, with the CRON_SECRET bearer. Runs as its own container from the
+// app image (`node scheduler.ts`, Node strips the types) and talks to the app
+// over the compose network, so the ingest never leaves the NAS.
 // Node builtins only: the runtime image has no node_modules for it to import.
 //
 // Env: APP_URL (default http://website:3000), CRON_SECRET (required).
@@ -25,8 +25,9 @@ export interface Job {
 }
 
 /**
- * The schedule from docs/cron-setup.md. The daily jobs are listed in the order
- * they must run: cleanup deletes what the aggregate reads, so it has to follow it.
+ * The schedule, documented in docs/cron-setup.md. The daily jobs are listed in
+ * the order they must run: cleanup deletes what the aggregate reads, so it has
+ * to follow it.
  */
 export const JOBS: readonly Job[] = [
   { path: "/api/ingest/at", every: 2 },

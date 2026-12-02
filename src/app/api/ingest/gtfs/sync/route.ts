@@ -4,9 +4,9 @@
 // version matches the last stored one, so the daily schedule does no redundant
 // upserts; the new version is only recorded after both syncs succeed, leaving the
 // gate open for a retry if either fails. ?force=1 bypasses the gate for a manual
-// re-sync. When the gate passes, responds 202 before the sync runs (it can
-// exceed the external scheduler's 30s request timeout); the outcome is recorded
-// in IngestRun and the function logs.
+// re-sync. When the gate passes, responds 202 before the sync runs, so the
+// scheduler's request returns at once however long the sync takes; the outcome
+// is recorded in IngestRun and the server log.
 
 import { apiError } from "@/lib/api-error";
 import { requireCronAuth } from "@/lib/cron/auth";
@@ -16,10 +16,6 @@ import { getSetting, setSetting } from "@/lib/feed/gtfs-settings";
 import { syncRoutes, syncStops } from "@/lib/feed/ingest";
 import { recordIngestRun } from "@/lib/feed/ingest-run";
 import { after, NextResponse } from "next/server";
-
-// No maxDuration here: the project default is already 300s, and any
-// route-level value splits this route into its own function bundle, each
-// carrying its own ~40MB copy of the Prisma engine.
 
 /**
  * Run the routes + stops sync and record the outcome. Invoked via `after` so
@@ -73,7 +69,7 @@ async function runGtfsSync(startTime: number, version: string | null): Promise<v
 
 /**
  * Orchestrator: sync GTFS static data (routes + stops) in-process.
- * Scheduled daily by the external scheduler (see docs/cron-setup.md). The
+ * Scheduled daily by the scheduler (see docs/cron-setup.md). The
  * version gate answers synchronously; a real sync acknowledges with 202 and
  * runs after the response.
  * @param request - Incoming request; requires the CRON_SECRET bearer token.

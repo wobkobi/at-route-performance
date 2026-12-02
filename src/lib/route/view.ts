@@ -7,8 +7,8 @@
 // the full line already covers are dropped, and directions that share terminals
 // (or are a prefix/suffix extension of one another) are folded together so the
 // diagram shows branches rather than duplicate panels. The static shape depends
-// only on the schedule, so it is held in the Data Cache for a day (shared by every
-// instance) with an in-process copy in front; only the day's delay colouring is
+// only on the schedule, so it is held in the Data Cache for a day (on disk, so it
+// survives a restart) with an in-process copy in front; only the day's delay colouring is
 // recomputed per request.
 import { pushTo } from "@/lib/collections";
 import { getRecentStopIds, routeIdsForSlug } from "@/lib/data";
@@ -547,9 +547,9 @@ async function loadRouteShape(
  * Build the route map (stops + per-variant path lines) and the line-diagram
  * inputs from the schedule pattern, colouring stops by the supplied per-stop
  * stats. The static shape (stop positions, merged directions, road geometry)
- * comes from {@link loadRouteShape}, held for a day in the Data Cache that every
- * instance shares, so AT and the stop and shape queries run about once per route
- * per day rather than once per cold instance. Only the per-day delay colouring is
+ * comes from {@link loadRouteShape}, held for a day in the Data Cache, which lives
+ * on disk and survives a restart, so AT and the stop and shape queries run about
+ * once per route per day rather than once per process start. Only the per-day delay colouring is
  * applied fresh on each request.
  *
  * Train platforms are collapsed to one station (see {@link stationId}), which
