@@ -65,3 +65,6 @@ public/everything/
 # Claude
 .claude/
 .superpowers/
+
+# Local-only deployment notes (names the NAS layout)
+docs/self-host.md
