@@ -32,6 +32,12 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.2] - 2026-12-03
+
+### Fixed
+
+- The share-card canonical-URL test decodes every encoded colon in the path, not only the first
+
 ## [2.60.1] - 2026-12-03
 
 ### Changed
