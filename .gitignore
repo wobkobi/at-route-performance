@@ -16,13 +16,9 @@ logs/
 *.log
 npm-debug.log*
 
-# Env files. `vercel env pull` writes .env.local, and can write .env.preview
-# and .env.production, so the glob is deliberately wide.
+# Env files. The glob is deliberately wide so no environment's file slips in.
 .env*
 !.env.example
-
-# Vercel
-.vercel/
 
 # TypeScript
 *.tsbuildinfo
@@ -65,3 +61,6 @@ public/everything/
 # Claude
 .claude/
 .superpowers/
+
+# Local-only deployment notes (names the NAS layout)
+docs/self-host.md

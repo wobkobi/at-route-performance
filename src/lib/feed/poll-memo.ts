@@ -1,13 +1,14 @@
 // src/lib/feed/poll-memo.ts
 // What the previous realtime poll on this instance wrote, so the next poll can
 // skip writes that would change nothing. The upserts are where a poll spends its
-// billed Active CPU - about half a millisecond per row - and from one poll to the
+// CPU - about half a millisecond per row - and from one poll to the
 // next much of the feed repeats itself: a bus held at a stop, or between stops,
 // reports the same prediction again.
 //
 // The memo is only trusted while this instance ran the newest recorded poll.
-// Fluid sends a poll to whichever instance is free, and a poll on another one may
-// have written different values since; skipping here would leave those in place.
+// Any other process pointed at the same database (a dev server, say) can run a
+// poll, and may have written different values since; skipping here would leave
+// those in place.
 // A spool replay is the same hazard - it re-issues older writes over the rows -
 // so a poll that drained anything starts from an empty memo too.
 

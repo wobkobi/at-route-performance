@@ -32,6 +32,64 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.58.2] - 2026-12-03
+
+### Changed
+
+- Removed Vercel: the Analytics and Speed Insights scripts, the Blob outage-spool store (the spool
+  now uses SPOOL_DIR only), vercel.json, the VERCEL_* origin and map-key fallbacks, and the smoke
+  test's deployment-protection bypass. Dropping @vercel/blob also removes the zod 4.1.11 copy behind
+  a memory-exhaustion advisory.
+
+## [2.58.1] - 2026-12-02
+
+### Changed
+
+- Removed the post-deploy smoke workflow: it ran on Vercel deployment events, which the self-hosted
+  image never sends.
+
+## [2.58.0] - 2026-12-02
+
+### Added
+
+- The site can now run on its own server in place of Vercel: a Docker image published by GitHub
+  Actions, a compose file for a TrueNAS app, and a scheduler container that calls the ingest jobs on
+  Auckland time in place of cron-job.org. When daylight saving starts, the jobs in the skipped hour
+  run an hour later in the same order, and after a restart the scheduler catches up a missed job
+  while keeping the gaps between them. The public address comes from SITE_URL, which also turns
+  crawling on
+
+## [2.57.1] - 2026-12-02
+
+### Fixed
+
+- A held batch the server could not read for a moment (a permissions or disk error) was treated as
+  already gone and deleted, losing its arrivals. Only a batch that is really missing is dropped now;
+  any other read failure leaves it for the next poll to retry
+
+## [2.57.0] - 2026-12-02
+
+### Added
+
+- When the site runs behind Cloudflare, each new build clears this site's cached pages the first
+  time it starts, so visitors never get pages left over from the previous build. Only this site's
+  hostname is cleared, never the whole domain, and a plain restart clears nothing
+
+## [2.56.0] - 2026-12-02
+
+### Added
+
+- When the site runs on its own server, a poll that cannot reach the database now holds its writes
+  in a folder on that server instead of in Vercel Blob, and replays them once the database answers.
+  The held writes survive a restart
+
+## [2.55.5] - 2026-12-02
+
+### Changed
+
+- Patch and minor dependency updates (next 16.4.6, react 19.3.1, vitest 5.1.2, typescript-eslint
+  8.74, prettier 3.10 and others)
+
 ## [2.55.4] - 2026-10-20
 
 ### Removed

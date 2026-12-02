@@ -1,0 +1,14 @@
+.git
+.github
+.next
+.claude
+node_modules
+coverage
+docs
+tests
+*.log
+*.tsbuildinfo
+.env*
+restamp-*.json
+Dockerfile
+docker/compose.yaml

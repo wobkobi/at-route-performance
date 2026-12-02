@@ -15,12 +15,11 @@ const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
  * `provider = "mongodb"` datasource Prisma hands pooling to the driver, which
  * would ignore them.
  *
- * The default pool is 100 sockets **per instance**. Fluid spawns an instance
- * per burst of concurrency, so a prefetch storm across a dozen instances can
- * point four figures of connections at a self-hosted NAS over the public
- * internet, and the pool clears rather than queues (`P2010`). Ten is ample for
- * the handful of concurrent renders an instance actually serves, and bounds the
- * fleet to something the NAS can hold. `waitQueueTimeoutMS` is the backstop:
+ * The driver's default pool is 100 sockets. The site runs as one server
+ * process with one client, so this bound is its whole connection budget against
+ * the NAS: ten covers the handful of renders that run at once, and a prefetch
+ * storm queues for a socket rather than opening a hundred against one small
+ * database. `waitQueueTimeoutMS` is the backstop:
  * without it a saturated pool waits forever and the render hangs, where a
  * bounded wait fails cleanly and {@link readFallback} makes it alertable.
  */

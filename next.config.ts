@@ -85,12 +85,12 @@ const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: false },
 
   /**
-   * Keep Prisma's unused runtimes out of every function bundle. The trace takes
-   * `@prisma/client/runtime` whole, so each function carried the wasm, edge,
+   * Keep Prisma's unused runtimes out of the standalone output. The trace takes
+   * `@prisma/client/runtime` whole, so the output would carry the wasm, edge,
    * browser, binary and react-native engines beside the Node library engine it
-   * loads: about 56 MB of a 95 MB trace. Vercel counts every retained
-   * deployment's functions against the plan's function storage, so the saving
-   * repeats per function per deployment.
+   * loads: about 56 MB of a 95 MB trace. The Dockerfile copies
+   * `.next/standalone` into the runtime image as it is, so whatever the trace
+   * keeps ships in every image.
    *
    * The key is `"*"`, not the docs' `"/*"`: the shared `next-server` trace is
    * matched against the bare name `next-server`, which `"/*"` misses.

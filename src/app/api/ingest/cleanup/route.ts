@@ -6,10 +6,9 @@
 // Refusals split by whether they need the database. A missing or broken
 // RETENTION_DAYS answers 500 (the configuration), a bad query or a retention
 // under the floor 400, and neither records anything. The share and
-// cutoff-advance guards need counts, and the request is already acknowledged
-// with 202 by then - a full day's delete can outrun the external scheduler's
-// 30s timeout - so those refusals land on IngestRun with success: false, which
-// is the only field anything alerts on.
+// cutoff-advance guards need counts, so they run after the 202, where the
+// scheduler no longer waits on them. Those refusals land on IngestRun with
+// success: false, which is the only field anything alerts on.
 
 import { apiError } from "@/lib/api-error";
 import { requireCronAuth } from "@/lib/cron/auth";
