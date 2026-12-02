@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.58.1] - 2026-12-02
+
+### Changed
+
+- Removed the post-deploy smoke workflow: it ran on Vercel deployment events, which the self-hosted
+  image never sends.
+
 ## [2.58.0] - 2026-12-02
 
 ### Added
