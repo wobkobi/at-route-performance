@@ -32,6 +32,17 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.58.0] - 2026-12-02
+
+### Added
+
+- The site can now run on its own server in place of Vercel: a Docker image published by GitHub
+  Actions, a compose file for a TrueNAS app, and a scheduler container that calls the ingest jobs on
+  Auckland time in place of cron-job.org. When daylight saving starts, the jobs in the skipped hour
+  run an hour later in the same order, and after a restart the scheduler catches up a missed job
+  while keeping the gaps between them. The public address comes from SITE_URL, which also turns
+  crawling on
+
 ## [2.57.1] - 2026-12-02
 
 ### Fixed

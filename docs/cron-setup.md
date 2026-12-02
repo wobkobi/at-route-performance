@@ -1,5 +1,8 @@
 # Scheduled ingest (cron-job.org)
 
+> Self-hosted, the `scheduler` service in `docker/compose.yaml` (`scripts/scheduler.ts`) runs this
+> same table instead of cron-job.org. The schedule and the notes below apply to both.
+
 The ingest endpoints are triggered by an external scheduler instead of Vercel Cron (the Hobby plan
 caps cron jobs at 2/day, and this project needs four — one of them every couple of minutes).
 [cron-job.org](https://cron-job.org/) (free) calls the endpoints over HTTPS on a schedule.
