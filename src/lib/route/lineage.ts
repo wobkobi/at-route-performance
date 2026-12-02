@@ -1,22 +1,14 @@
 // src/lib/route/lineage.ts
-// Links each City Rail Link train line back to the lines it replaces on
-// 13 September 2026, so the rename does not fork the archive. Route ids change
-// wholesale at the cutover ("STH-201" stops appearing in the feed and "S-C-201"
-// starts), which would otherwise strand years of DailyRouteSummary under a slug
-// that never receives another event and start the replacement from zero. Reads
-// aggregate a line together with its predecessors, cross-route boards fold a
-// retired line's rows into its successor's, and a retired slug's URL redirects
-// to its successor.
-import { pushTo } from "@/lib/collections";
-import { routeSlug, routeVersion } from "@/lib/route/slug";
-import { byEvents, weightedMean } from "@/lib/stats";
-import type { RouteRow } from "@/types/api";
+// The City Rail Link train lines that replaced the retired ones, so an old link
+// to a retired line (/route/STH) redirects to the line that runs in its place.
+// next.config.ts redirects the exact retired slugs with the same pairs; this
+// table catches the rest (any case, any query).
 
-/** One line's succession across the CRL cutover. */
+/** One retired line set and the line that runs in its place. */
 interface LineSuccession {
-  /** The post-CRL slug. AT publishes the ids as "S-C-201", "E-W-201", "O-W-201". */
+  /** The current slug. AT publishes the ids as "S-C-201", "E-W-201", "O-W-201". */
   readonly to: string;
-  /** Slugs retired at the cutover, whose history belongs to the new line. */
+  /** Retired slugs whose links move to it. */
   readonly from: readonly string[];
 }
 
@@ -28,17 +20,6 @@ const CRL_SUCCESSION: readonly LineSuccession[] = [
 ];
 
 /**
- * The retired slugs whose performance history belongs to a line.
- * @param slug - A route slug (any case).
- * @returns Predecessor slugs, or an empty array for every non-rail route.
- */
-export function predecessorSlugs(slug: string): string[] {
-  const key = slug.toUpperCase();
-  const match = CRL_SUCCESSION.find((s) => s.to === key);
-  return match ? [...match.from] : [];
-}
-
-/**
  * The slug a retired line's URL moves to.
  * @param slug - A route slug (any case).
  * @returns The successor slug, or null when the line is not retired by the CRL.
@@ -46,103 +27,4 @@ export function predecessorSlugs(slug: string): string[] {
 export function successorSlug(slug: string): string | null {
   const key = slug.toUpperCase();
   return CRL_SUCCESSION.find((s) => s.from.includes(key))?.to ?? null;
-}
-
-/**
- * Every post-CRL line slug, for callers that check the successors' state up front.
- * @returns The successor slugs.
- */
-export function allSuccessorSlugs(): string[] {
-  return CRL_SUCCESSION.map((s) => s.to);
-}
-
-/**
- * Keep a retired line out of a route directory that also lists its successor:
- * the retired line's URL redirects to the successor, so listing both would
- * offer a link that bounces. The successor is always listed, and every other
- * row passes through. The pure set check needs no traffic read, so the answer
- * cannot flip back if the successor goes a week without a recorded arrival.
- * @param rows - Directory rows carrying full route ids.
- * @returns The rows to list, in the input order.
- */
-export function directoryLineageRows<T extends { routeId: string }>(rows: readonly T[]): T[] {
-  const listed = new Set(rows.map((row) => routeSlug(row.routeId)));
-  return rows.filter((row) => {
-    const successor = successorSlug(routeSlug(row.routeId));
-    return successor === null || !listed.has(successor);
-  });
-}
-
-/** The averaged fields of a ranking row, each event-weighted when rows merge. */
-const WEIGHTED_FIELDS = [
-  "avg_delay_sec",
-  "avg_abs_delay_sec",
-  "on_time_pct",
-  "early_pct",
-  "late_pct",
-] as const;
-
-/**
- * Event-weighted mean of one averaged field across the rows being merged.
- * Rows without a value contribute nothing; the result is `undefined` when no
- * row carries the field at all (the optional `early_pct`/`late_pct` are absent
- * on the top-routes rows), `null` when every row that has it holds null, and
- * otherwise rounded to one decimal like the pipelines that produce the rows.
- * @param rows - The rows being merged.
- * @param field - The averaged field to combine.
- * @returns The combined value.
- */
-function mergedMean(
-  rows: readonly RouteRow[],
-  field: (typeof WEIGHTED_FIELDS)[number],
-): number | null | undefined {
-  if (rows.every((row) => row[field] === undefined)) return undefined;
-  return weightedMean(rows, (row) => row[field], byEvents);
-}
-
-/**
- * Merge ranking rows that belong to one line. Two cases produce more than one
- * row per line: a feed-version republish inside the window ("501-217" and
- * "501-218" both run in a week that spans a schedule change), and the CRL
- * cutover, where a retired line's rows join its successor's once the successor
- * has rows of its own in the window. A retired line with no successor row is
- * left alone, so nothing changes before the cutover. Events are summed and the
- * averages and percentages are event-weighted; the surviving row keeps the id,
- * name, mode and colour of the successor's (or the newest) version. Rows of
- * unrelated routes pass through untouched, and the first-seen order is kept.
- * @param rows - Per-route rows keyed by full route id.
- * @returns One row per line.
- */
-export function foldLineageRows(rows: readonly RouteRow[]): RouteRow[] {
-  const slugsPresent = new Set(rows.map((row) => routeSlug(row.routeId)));
-  const groups = new Map<string, RouteRow[]>();
-  for (const row of rows) {
-    const slug = routeSlug(row.routeId);
-    const successor = successorSlug(slug);
-    const key = successor !== null && slugsPresent.has(successor) ? successor : slug;
-    pushTo(groups, key, row);
-  }
-
-  return [...groups].map(([key, group]) => {
-    const [only] = group;
-    if (group.length === 1 && only) return only;
-    // The line's own newest version names the merged row: a predecessor's
-    // version number never outranks it because the key matches only the
-    // successor's rows.
-    const head = group.reduce((best, row) =>
-      routeSlug(row.routeId) === key &&
-      (routeSlug(best.routeId) !== key || routeVersion(row.routeId) > routeVersion(best.routeId))
-        ? row
-        : best,
-    );
-    const merged: RouteRow = {
-      ...head,
-      events: group.reduce((n, row) => n + row.events, 0),
-    };
-    for (const field of WEIGHTED_FIELDS) {
-      const value = mergedMean(group, field);
-      if (value !== undefined) merged[field] = value;
-    }
-    return merged;
-  });
 }

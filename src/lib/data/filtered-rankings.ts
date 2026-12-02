@@ -29,7 +29,7 @@ import {
   type RankingFilters,
 } from "@/lib/ranking-filters";
 import { applyRoutePenalties } from "@/lib/rider-wait";
-import { foldLineageRows } from "@/lib/route/lineage";
+import { foldVersionRows } from "@/lib/route/version-rows";
 import { schoolAllows, type SchoolFilter } from "@/lib/school-bus";
 import { datesOfType, type DayType } from "@/lib/time/day-type";
 import { NZ_TZ } from "@/lib/time/nz-tz";
@@ -216,7 +216,7 @@ function filteredDates(range: DateRange, days: DayType | null): string[] {
  * @param hours - The part of the day, or null for all of it.
  * @param days - The day type, or null for every day.
  * @param revalidate - Cache TTL for a day still under way, in seconds.
- * @returns Per-route rows, one per line.
+ * @returns Per-route rows, one per route.
  */
 async function queryFilteredRankings(
   range: DateRange,
@@ -227,13 +227,13 @@ async function queryFilteredRankings(
   const dates = filteredDates(range, days);
   if (!hours) {
     const sets = await Promise.all(dates.map((d) => getRankings(nzServiceDayRange(d), revalidate)));
-    return foldLineageRows(sets.flat());
+    return foldVersionRows(sets.flat());
   }
   const [penalties, ...sets] = await Promise.all([
     getRiderWaitOfDates(dates, hours),
     ...dates.map((d) => hourRowsOfDay(d, hours, revalidate)),
   ]);
-  return applyRoutePenalties(foldLineageRows(sets.flat()), penalties);
+  return applyRoutePenalties(foldVersionRows(sets.flat()), penalties);
 }
 
 /**

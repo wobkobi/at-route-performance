@@ -32,6 +32,15 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.1] - 2026-12-03
+
+### Changed
+
+- The CRL train lines keep only the redirects from their old URLs (/route/STH to /route/S-C,
+  /route/EAST and /route/WEST to /route/E-W, /route/ONE to /route/O-W); route reads, rankings, trip
+  punctuality and the directory no longer fold a retired line into its successor, since the archive
+  holds no data from before the rename
+
 ## [2.60.0] - 2026-12-03
 
 ### Added

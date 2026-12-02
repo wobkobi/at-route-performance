@@ -1,12 +1,12 @@
 // src/lib/data/routes.ts
-// Route identity: slugs to ids, lineage-aware id sets, the CRL successor gate and the directory.
+// Route identity: slugs to ids, the redirects for retired CRL lines and the directory.
 import { groupBy } from "@/lib/collections";
 import { aggregateRows } from "@/lib/data/raw";
 import { DAY_REVALIDATE, HOUR_REVALIDATE, TEN_MINUTE_REVALIDATE } from "@/lib/data/revalidate";
 import { prisma } from "@/lib/db";
 import { memCache, unstable_cache } from "@/lib/mem-cache";
 import type { Mode } from "@/lib/mode";
-import { directoryLineageRows, predecessorSlugs, successorSlug } from "@/lib/route/lineage";
+import { successorSlug } from "@/lib/route/lineage";
 import { routeDisplayName, routeSlug, routeVersion, type RouteDisplay } from "@/lib/route/slug";
 import { MS_PER_DAY } from "@/lib/time/service-day";
 
@@ -48,62 +48,17 @@ async function routeIdsMatching(slug: string): Promise<string[]> {
 }
 
 /**
- * A route's own ids across feed-version republishes, newest first, without the
- * ids of any line it replaced. Falls back to the input when nothing matches, so
- * a full id still works and callers can always read `[0]`.
- * @param slug - A version-stripped route slug (or a full route id).
- * @returns The route's own ids, newest version first (or `[slug]` when none).
- */
-export async function ownRouteIds(slug: string): Promise<string[]> {
-  const ids = await routeIdsMatching(slug);
-  return ids.length > 0 ? ids : [slug];
-}
-
-/**
- * A route's own ids (see {@link ownRouteIds}) followed by the ids of any line it
- * replaced (see {@link predecessorSlugs}). Lets route queries aggregate over all
- * versions (so history doesn't fragment when AT bumps the suffix) and across the
- * CRL rename (so a renamed line keeps its archive), and resolve a slug URL to a
- * concrete id.
- *
- * The requested slug's own ids always come first: callers read `[0]` as the
- * newest id for schedule and metadata lookups, which must never resolve to a
- * retired line.
+ * Every id of one route across feed-version republishes, newest version first.
+ * Lets route queries aggregate over all versions, so history does not fragment
+ * when AT bumps the suffix, and resolves a slug URL to a concrete id. Falls back
+ * to the input when nothing matches, so a full id still works and callers can
+ * always read `[0]` as the newest id.
  * @param slug - A version-stripped route slug (or a full route id).
  * @returns Matching route ids, newest version first (or `[slug]` when none).
  */
 export async function routeIdsForSlug(slug: string): Promise<string[]> {
-  const [own, ...predecessors] = await Promise.all([
-    ownRouteIds(slug),
-    ...predecessorSlugs(slug).map(routeIdsMatching),
-  ]);
-  return [...own, ...predecessors.flat()];
-}
-
-/** How far back {@link routeHasTraffic} looks for an arrival on a line's own ids. */
-const TRAFFIC_LOOKBACK_MS = 7 * MS_PER_DAY;
-
-/**
- * Whether a route has recorded any arrival on its own ids in the last week. A
- * single indexed point read (`routeId, scheduledAt`), cached for ten minutes so
- * the answer flips within that long of a line's first train.
- * @param slug - A version-stripped route slug.
- * @returns True once an arrival event exists for the route in the lookback.
- */
-export async function routeHasTraffic(slug: string): Promise<boolean> {
-  return unstable_cache(
-    async () => {
-      const ids = await ownRouteIds(slug);
-      const since = new Date(Date.now() - TRAFFIC_LOOKBACK_MS);
-      const hit = await prisma.arrivalEvent.findFirst({
-        where: { routeId: { in: ids }, scheduledAt: { gte: since } },
-        select: { id: true },
-      });
-      return hit !== null;
-    },
-    ["route-has-traffic", slug],
-    { revalidate: TEN_MINUTE_REVALIDATE },
-  )();
+  const ids = await routeIdsMatching(slug);
+  return ids.length > 0 ? ids : [slug];
 }
 
 /**
@@ -133,9 +88,8 @@ export async function findCanonicalRouteSlug(slug: string): Promise<string | nul
  * The live slug a retired train line's URL should move to. Retired lines keep
  * their Route row forever (the GTFS sync only upserts), so a stale link resolves
  * rather than 404s - this is what turns it into a redirect instead. Redirects
- * whenever the successor's row exists: the CRL cutover is past, and a traffic
- * gate would send the URL back to the retired page in any week the successor
- * went without a recorded arrival (an ingest outage).
+ * whenever the successor's row exists, with no traffic check, so an ingest outage
+ * cannot send the URL back to the retired page.
  * @param slug - A canonical route slug.
  * @returns The successor's canonical slug, or null when the line was not retired.
  */
@@ -160,8 +114,8 @@ export interface DirectoryRoute extends RouteDisplay {
  *
  * The filter fits only questions about what runs today. Slug resolution, the
  * route table, names and operators deliberately read every row: a route's
- * history spans its retired feed versions and the CRL lines it replaced, and
- * their ids still need names, modes and working URLs.
+ * retired feed versions and the retired CRL lines still need names, modes and
+ * working URLs.
  * @param newest - The newest `lastSeenAt` on any Route row, or null when none has one.
  * @returns A Prisma `where` matching the current rows.
  */
@@ -174,10 +128,8 @@ export function currentRouteWhere(newest: Date | null): { lastSeenAt?: Date } {
  *
  * Retired routes keep their row - they hold years of retained summaries, and
  * their URLs still redirect - so listing every row would show lines that no
- * longer run (see {@link currentRouteWhere}). Should the feed carry a retired
- * line and its successor at once, the retired one is dropped (see
- * {@link directoryLineageRows}); that check reads only the rows themselves, so
- * the whole answer sits in the hourly cache.
+ * longer run. The directory lists exactly the rows {@link currentRouteWhere}
+ * matches, so the whole answer sits in the hourly cache.
  * @returns Current routes, ordered by short name.
  */
 export async function getDirectoryRoutes(): Promise<DirectoryRoute[]> {
@@ -193,7 +145,7 @@ export async function getDirectoryRoutes(): Promise<DirectoryRoute[]> {
         select: { id: true, shortName: true, longName: true, mode: true, colour: true },
         orderBy: { shortName: "asc" },
       });
-      return directoryLineageRows(routes.map(({ id, ...route }) => ({ routeId: id, ...route })));
+      return routes.map(({ id, ...route }) => ({ routeId: id, ...route }));
     },
     ["directory-routes"],
     { revalidate: HOUR_REVALIDATE },

@@ -59,8 +59,6 @@ export {
   getRouteModeMap,
   getRouteNames,
   getRouteOperators,
-  ownRouteIds,
-  routeHasTraffic,
   routeIdsForSlug,
 } from "@/lib/data/routes";
 export type { DirectoryRoute } from "@/lib/data/routes";

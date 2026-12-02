@@ -18,8 +18,7 @@ describe("GET /api/routes", () => {
   });
 
   it("keeps the shared cache short enough to show a sync within ten minutes", async () => {
-    // At the CRL cutover a longer s-maxage would list a retired line beside the
-    // one replacing it.
+    // A longer s-maxage would list a retired route beside the one replacing it.
     mockedDirectory.mockResolvedValue([]);
     const res = await GET();
 

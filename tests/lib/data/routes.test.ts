@@ -8,7 +8,6 @@ import {
   findSuccessorRouteSlug,
   getBusiestRouteSlugs,
   getDirectoryRoutes,
-  ownRouteIds,
   routeIdsForSlug,
 } from "@/lib/data/routes";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,7 +50,7 @@ vi.mock("@/lib/mem-cache", () => ({
   unstable_cache: <T>(fn: () => Promise<T>): (() => Promise<T>) => fn,
 }));
 
-/** The table: two versions of 70, one of S-C and the line it replaced, and one of 700. */
+/** The table: two versions of 70, one of S-C and the retired line it replaced, and one of 700. */
 const TABLE = ["70-201", "STH-201", "70-203", "S-C-203", "700-202"].map((id) => ({ id }));
 
 beforeEach(() => {
@@ -65,34 +64,32 @@ beforeEach(() => {
   );
 });
 
-describe("ownRouteIds", () => {
+describe("routeIdsForSlug", () => {
   it("gives a slug's ids newest version first, without a longer slug sharing its prefix", async () => {
-    expect(await ownRouteIds("70")).toEqual(["70-203", "70-201"]);
+    expect(await routeIdsForSlug("70")).toEqual(["70-203", "70-201"]);
   });
 
   it("reads one table for every slug rather than one query per slug", async () => {
-    await Promise.all([ownRouteIds("70"), ownRouteIds("700"), ownRouteIds("S-C")]);
+    await Promise.all([routeIdsForSlug("70"), routeIdsForSlug("700"), routeIdsForSlug("S-C")]);
     expect(findMany).toHaveBeenCalledTimes(1);
     expect(findMany).toHaveBeenCalledWith({ select: { id: true } });
   });
 
   it("hands each caller its own copy of the table's list", async () => {
-    const first = await ownRouteIds("70");
+    const first = await routeIdsForSlug("70");
     first.push("junk");
-    expect(await ownRouteIds("70")).toEqual(["70-203", "70-201"]);
+    expect(await routeIdsForSlug("70")).toEqual(["70-203", "70-201"]);
   });
 
   it("answers a slug the table does not hold from the table alone, falling back to the input", async () => {
-    expect(await ownRouteIds("70-203")).toEqual(["70-203"]);
-    expect(await ownRouteIds("no-such-route")).toEqual(["no-such-route"]);
+    expect(await routeIdsForSlug("70-203")).toEqual(["70-203"]);
+    expect(await routeIdsForSlug("no-such-route")).toEqual(["no-such-route"]);
     expect(findMany).toHaveBeenCalledTimes(1);
     expect(findMany).toHaveBeenCalledWith({ select: { id: true } });
   });
-});
 
-describe("routeIdsForSlug", () => {
-  it("puts the line's own ids before those of the line it replaced", async () => {
-    expect(await routeIdsForSlug("S-C")).toEqual(["S-C-203", "STH-201"]);
+  it("keeps a retired line's ids off its successor", async () => {
+    expect(await routeIdsForSlug("S-C")).toEqual(["S-C-203"]);
   });
 });
 
@@ -140,7 +137,7 @@ describe("currentRouteWhere", () => {
 });
 
 describe("getDirectoryRoutes", () => {
-  it("lists only the rows the newest sync stamped, retired lines dropped for their successors", async () => {
+  it("lists only the rows the newest sync stamped, as the query returns them", async () => {
     const newest = new Date("2026-12-02T15:00:00Z");
     findFirst.mockResolvedValue({ lastSeenAt: newest });
     findMany.mockResolvedValue(
@@ -153,7 +150,7 @@ describe("getDirectoryRoutes", () => {
       })),
     );
     const rows = await getDirectoryRoutes();
-    expect(rows.map((r) => r.routeId)).toEqual(["S-C-203", "70-203"]);
+    expect(rows.map((r) => r.routeId)).toEqual(["S-C-203", "STH-201", "70-203"]);
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { lastSeenAt: newest } }),
     );

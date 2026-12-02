@@ -37,7 +37,6 @@ import {
   type RangeNav,
 } from "@/lib/page/range";
 import { parseExplorerFilters, type ExplorerRoute } from "@/lib/route/explorer";
-import { successorSlug } from "@/lib/route/lineage";
 import { routeSlug } from "@/lib/route/slug";
 import { isSchoolBus } from "@/lib/school-bus";
 import { clampDayParam, dropTodayParam } from "@/lib/time/day-url";
@@ -134,14 +133,8 @@ export default async function RoutesPage({
     getDirectoryRoutes().catch(readFallback("directory-routes", [])),
   ]);
   const rowSlugs = new Set(rows.map((r) => routeSlug(r.routeId)));
-  // The rows fold a retired train line into its successor (see foldLineageRows),
-  // so its cancellations follow it there.
   const cancelledBySlug = new Map<string, number>();
-  for (const c of cancelledRoutes) {
-    const successor = successorSlug(c.slug);
-    const slug = !rowSlugs.has(c.slug) && successor && rowSlugs.has(successor) ? successor : c.slug;
-    addTo(cancelledBySlug, slug, c.cancelled);
-  }
+  for (const c of cancelledRoutes) addTo(cancelledBySlug, c.slug, c.cancelled);
   /**
    * An explorer row from a route row plus what the filters need.
    * @param r - The route row.
@@ -163,7 +156,7 @@ export default async function RoutesPage({
   // realtime feed, or one cancelled all day) still belongs on the list, with no
   // punctuality figures, so the cancellation totals add up.
   const cancelOnly: RouteRow[] = cancelledRoutes
-    .filter((c) => !rowSlugs.has(c.slug) && !rowSlugs.has(successorSlug(c.slug) ?? ""))
+    .filter((c) => !rowSlugs.has(c.slug))
     .map((c) => ({
       routeId: c.slug,
       shortName: c.shortName,
