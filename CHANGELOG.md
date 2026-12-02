@@ -32,6 +32,21 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.59.7] - 2026-12-03
+
+### Changed
+
+- The Gotham Narrow fonts load as woff2 files cut to the Latin ranges the site uses (macrons
+  included), about a sixth of the size of the OTFs, and only the body weight is preloaded; the
+  unused Light weight is no longer loaded at all
+- Maps open their connections to the tile servers while the map code is still loading, and take
+  standard-resolution tiles on a phone-width screen, about a quarter of the bytes of the sharper
+  ones
+- Maps are named regions for screen readers, so a keyboard user landing on one hears what it shows
+- The network lines the live map draws are cached in the browser for a day as well as on the CDN
+- Pages name their own canonical URL, so a link with extra query parameters is not indexed as a page
+  of its own
+
 ## [2.59.6] - 2026-12-03
 
 ### Security

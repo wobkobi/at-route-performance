@@ -102,6 +102,7 @@ export async function generateMetadata({
   const description =
     "The most off-schedule trip of each hour or day on Auckland's buses, trains and ferries.";
   return pageMetadata({
+    path: BASE,
     title: hours ? rankedTitle(hours) : shameHeading("trip", view),
     description,
     card: hours ? { title: rankedTitle(hours), path: cardPath(card) } : listShareCard(card),

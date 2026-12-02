@@ -66,6 +66,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const card = parseListCard("cancellations", (await searchParams) ?? {});
   return pageMetadata({
+    path: "/cancellations",
     title: "Cancellations",
     description: DESCRIPTION,
     card: listShareCard(card),
