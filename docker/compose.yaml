@@ -48,7 +48,7 @@ services:
       start_period: 15s
       retries: 3
 
-  # Replaces cron-job.org: POSTs the ingest endpoints on schedule, in Auckland
+  # The ingest scheduler: POSTs the ingest endpoints on schedule, in Auckland
   # time, over this app's own network. Reads CRON_SECRET from the same .env.
   scheduler:
     image: ghcr.io/wobkobi/at-route-performance:latest

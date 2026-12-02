@@ -11,14 +11,6 @@
 //   npx tsx scripts/smoke-test.ts --port=3001
 //   npx tsx scripts/smoke-test.ts --base-url=http://127.0.0.1:3000   # a server already running
 //
-// Against a Vercel deployment behind Deployment Protection, set
-// VERCEL_AUTOMATION_BYPASS_SECRET (the project's "Protection Bypass for
-// Automation" secret). It is sent as the bypass header only to the deployment's
-// own origin, never to a third-party host such as the map tiles, and it is also
-// stored as a session cookie before any page is measured so that requests the
-// browser starts on its own carry it too. The one request that carries no
-// cookies, a web manifest, is ignored if it loops through SSO.
-//
 // Exit codes:
 //   0  all pages loaded without errors
 //   1  one or more pages had console errors or failed to load
@@ -177,16 +169,8 @@ const DOC_WARN_BYTES = 1_000_000;
 /** Per-page navigation timeout (heavy pages render slowly on a cold cache). */
 const NAV_TIMEOUT_MS = 60_000;
 
-/** Resource URL substrings expected to 404 locally (Vercel-only, missing favicon). */
-const IGNORE_404_URLS = ["/_vercel/insights/", "/_vercel/speed-insights/", "/favicon.ico"];
-
-/**
- * Console-error substrings ignored on every page. Vercel injects its preview
- * toolbar script into preview deployments and the site's CSP blocks it, which
- * Chrome reports as a console error: that is the CSP working, and production
- * never carries the script.
- */
-const IGNORE_CONSOLE_GLOBAL = ["vercel.live/"];
+/** Resource URL substrings expected to 404 (the missing favicon). */
+const IGNORE_404_URLS = ["/favicon.ico"];
 
 /**
  * Chrome echoes every 4xx/5xx sub-resource as a console error starting with
@@ -201,67 +185,6 @@ const STATUS_ECHO_PREFIX = "Failed to load resource: the server responded with a
 const FETCH_TIMEOUT_MS = 30_000;
 
 /* ---------------------------------------------------------------- helpers */
-
-/**
- * Headers for the direct fetches this script makes to the target: Vercel's
- * protection-bypass header when the secret is set, so a deployment behind SSO
- * answers rather than redirecting to the login. Every direct fetch goes to the
- * target's own origin, so the secret never leaves it. Empty for a local server.
- * @returns The headers.
- */
-function requestHeaders(): Record<string, string> {
-  const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-  return secret ? { "x-vercel-protection-bypass": secret } : {};
-}
-
-/**
- * Whether a request URL shares an origin (scheme, host, port) with the target.
- * @param requestUrl - The outgoing request URL.
- * @param origin - The target origin to match.
- * @returns True when the origins match; false for an unparsable URL.
- */
-function isSameOrigin(requestUrl: string, origin: string): boolean {
-  try {
-    return new URL(requestUrl).origin === origin;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Store Vercel's Deployment Protection bypass as a session cookie. The
- * per-request header in {@link checkPage} covers the requests the interceptor
- * sees; a request the browser starts on its own (a favicon, a prefetch) can
- * miss interception, and the cookie covers those as long as they carry
- * cookies. Loading the site once with the bypass as query parameters plus
- * `x-vercel-set-bypass-cookie` sets the `_vercel_jwt` cookie for the session.
- * A web manifest is the exception: browsers fetch `<link rel="manifest">`
- * without cookies, so on a protected deployment it bounces between the site and
- * SSO whatever is primed, and the page check ignores that one redirect loop.
- * A no-op without the secret (a local server).
- * @param browser - Puppeteer browser instance.
- * @param baseUrl - The target's base URL.
- */
-async function primeBypassCookie(browser: Browser, baseUrl: string): Promise<void> {
-  const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-  if (!secret) return;
-  const page = await browser.newPage();
-  try {
-    const query = `x-vercel-protection-bypass=${encodeURIComponent(secret)}&x-vercel-set-bypass-cookie=true`;
-    await page.goto(`${baseUrl}/?${query}`, {
-      waitUntil: "domcontentloaded",
-      timeout: NAV_TIMEOUT_MS,
-    });
-    const primed = (await browser.cookies()).some((c) => c.name === "_vercel_jwt");
-    console.log(
-      primed
-        ? "  Deployment Protection bypass cookie set.\n"
-        : "  (no bypass cookie returned; Deployment Protection may be off)\n",
-    );
-  } finally {
-    await page.close();
-  }
-}
 
 /**
  * Note a dynamic sample that could not be found, so a run that visits fewer
@@ -347,7 +270,6 @@ function discoverPages(): PageSpec[] {
 async function firstLink(baseUrl: string, path: string, pattern: RegExp): Promise<string | null> {
   try {
     const res = await fetch(`${baseUrl}${path}`, {
-      headers: requestHeaders(),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     return (await res.text()).match(pattern)?.[0] ?? null;
@@ -376,7 +298,6 @@ async function dynamicPages(baseUrl: string): Promise<PageSpec[]> {
   else warnMissingSample("trip link on the NX1 board");
   try {
     const res = await fetch(`${baseUrl}/api/routes`, {
-      headers: requestHeaders(),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     const routes = (await res.json()) as { routeId: string; mode: string }[];
@@ -415,9 +336,8 @@ async function checkApis(baseUrl: string): Promise<PageResult[]> {
     let ttfbMs: number | null = null;
     try {
       const res = await fetch(`${baseUrl}${check.path}`, {
-        headers: requestHeaders(),
-        // A protected deployment answers a redirect to SSO; following it would
-        // parse the login page and hide the real status behind a JSON error.
+        // An endpoint should answer directly; following a redirect would parse
+        // whatever page it lands on and hide the real status behind a JSON error.
         redirect: "manual",
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
@@ -551,7 +471,6 @@ async function waitForServer(baseUrl: string, timeoutMs = 90_000): Promise<void>
     try {
       const res = await fetch(baseUrl, {
         signal: AbortSignal.timeout(15_000),
-        headers: requestHeaders(),
       });
       if (res.status < 500) {
         console.log(`> Server ready at ${baseUrl}\n`);
@@ -590,22 +509,6 @@ async function checkPage(browser: Browser, baseUrl: string, spec: PageSpec): Pro
     // possibly still in flight. The next page asks for the same prefetch URLs, waits on the cache
     // entries the closed page left locked, and `networkidle2` sits out the 30 s until they abort.
     await page.setCacheEnabled(false);
-    const origin = new URL(baseUrl).origin;
-    const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-    if (bypass) {
-      // Scope the bypass header to the target's own origin through request
-      // interception: a page-wide extra header would also ride to the map tile
-      // host and every other third-party request, leaking the secret and
-      // forcing a CORS preflight those hosts may reject.
-      await page.setRequestInterception(true);
-      page.on("request", (req) => {
-        const overrides = isSameOrigin(req.url(), origin)
-          ? { headers: { ...req.headers(), "x-vercel-protection-bypass": bypass } }
-          : {};
-        // A request already handled elsewhere (redirects can race) rejects; ignore it.
-        void req.continue(overrides).catch(() => undefined);
-      });
-    }
 
     // URLs that answered 4xx/5xx, so the console echo of the same failure is
     // dropped instead of double-counted; echoes are resolved after navigation,
@@ -629,20 +532,7 @@ async function checkPage(browser: Browser, baseUrl: string, spec: PageSpec): Pro
       if (msg.type() !== "error") return;
       const text = msg.text();
       const locUrl = msg.location().url ?? "";
-      if (IGNORE_CONSOLE_GLOBAL.some((s) => text.includes(s) || locUrl.includes(s))) return;
       if (ignored(text) || ignored(locUrl)) return;
-      // A web manifest is fetched without cookies and is not reliably
-      // intercepted, so on a protected deployment it bounces between the site
-      // and SSO until Chrome gives up. Ignored for that file only, on the
-      // target's own origin only, and only while the bypass secret is in play.
-      if (
-        bypass &&
-        text.includes("ERR_TOO_MANY_REDIRECTS") &&
-        isSameOrigin(locUrl, origin) &&
-        new URL(locUrl).pathname.endsWith(".webmanifest")
-      ) {
-        return;
-      }
       if (text.startsWith(STATUS_ECHO_PREFIX)) {
         statusEchoes.push({ text, locUrl });
         return;
@@ -851,7 +741,6 @@ async function main(): Promise<void> {
       headless: true,
       args: ["--no-sandbox", "--disable-setuid-sandbox"],
     });
-    if (liveUrl) await primeBypassCookie(browser, baseUrl);
 
     const pages = [...discoverPages(), ...(await dynamicPages(baseUrl))];
     console.log(`Checking ${pages.length} pages...\n`);

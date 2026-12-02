@@ -7,8 +7,8 @@ import type { RangeWindow } from "@/lib/page/range";
 import { SEC_PER_DAY, SEC_PER_HOUR } from "@/lib/time/service-day";
 
 /**
- * Realtime ingest cadence (cron-job.org posts to /api/ingest/at every ~2
- * minutes). The footer projects its "next update" time from it, and a cache of
+ * Realtime ingest cadence (scripts/scheduler.ts posts to /api/ingest/at every
+ * 2 minutes). The footer projects its "next update" time from it, and a cache of
  * the live feed holds for one cycle, since the feed only moves when a run lands.
  */
 export const INGEST_INTERVAL_SEC = 120;

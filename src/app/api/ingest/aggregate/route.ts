@@ -20,14 +20,10 @@ import { nzServiceDayRange, nzServiceDayString, shiftDays } from "@/lib/time/ser
 import { aggregateQuery, queryIssues } from "@/lib/validate";
 import { after, NextResponse } from "next/server";
 
-// No maxDuration here: the project default is already 300s, and any
-// route-level value splits this route into its own function bundle, each
-// carrying its own ~40MB copy of the Prisma engine.
-
 /**
  * Roll each service date up in turn, recording one IngestRun per day. Invoked
- * via `after` so the 202 response is sent first - a day can take longer than
- * the external scheduler's 30s request timeout.
+ * via `after` so the 202 response is sent first, and the scheduler's request,
+ * which gives up at 150s, never depends on how long the rollup takes.
  * @param startTime - Epoch ms when the request arrived.
  * @param dates - Service dates (`YYYY-MM-DD`) to aggregate, oldest first.
  */
@@ -78,7 +74,7 @@ async function runAggregate(startTime: number, dates: readonly string[]): Promis
  * With `?date=` exactly that day; otherwise the most recently completed day plus
  * any of the two before it that still lack a summary. Validates the date,
  * acknowledges, then aggregates after the response; each day's outcome is
- * recorded in IngestRun and the function logs.
+ * recorded in IngestRun and the server log.
  * @param request - Request with optional `?date=YYYY-MM-DD` query param (treated as
  *   the NZ service date).
  * @returns 202 JSON `{ started, dates }`; 400/401 on bad input, 503/500 when the

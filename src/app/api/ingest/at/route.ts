@@ -13,7 +13,8 @@
 // Inserts go through ordered:false bulk commands so duplicate polls are skipped
 // in one round-trip per batch, making repeated runs idempotent. Arrival and fleet
 // writes the previous poll on this instance already made are not sent again
-// (lib/feed/poll-memo.ts), since each row written is billed CPU.
+// (lib/feed/poll-memo.ts), since each row written costs CPU on the server and
+// the database.
 
 import { apiError } from "@/lib/api-error";
 import { requireCronAuth } from "@/lib/cron/auth";
@@ -54,10 +55,6 @@ import { NextResponse } from "next/server";
 type StopRow = Prisma.ArrivalEventCreateManyInput;
 type TripRow = Prisma.TripDelayCreateManyInput;
 
-// No maxDuration here: the project default is already 300s, and any
-// route-level value splits this route into its own function bundle, each
-// carrying its own ~40MB copy of the Prisma engine.
-
 /** Max documents per bulk insert command (well under Mongo's limits). */
 const INSERT_BATCH = 1000;
 
@@ -73,8 +70,8 @@ const CLOSURE_STEP_CUTOFF_MS = 60_000;
  * The closure step runs on one poll in this many. Its ~90ms of CPU is mostly
  * fixed reads, paid whether or not anything changed, and the closure logic folds
  * evidence in so that a missed poll loses nothing (lib/stop/closures.ts). The
- * poll's two-minute slot picks which polls run it, so the choice holds whichever
- * instance takes the poll.
+ * poll's two-minute slot picks which polls run it, not a counter in memory, so a
+ * restart does not shift or skip the cadence.
  */
 const CLOSURE_EVERY_NTH_POLL = 2;
 
@@ -198,11 +195,10 @@ function cpuMs(usage: NodeJS.CpuUsage): number {
 }
 
 /**
- * Time CPU per phase of a poll, so the run log shows where the poll spends the
- * Active CPU it is billed for. `process.cpuUsage` covers the whole process,
- * Prisma's engine threads included, so a page render sharing the Fluid instance
- * lands in whichever phase it overlaps; read a single run with care and many
- * runs together.
+ * Time CPU per phase of a poll, so the run log shows where the poll spends its
+ * CPU. `process.cpuUsage` covers the whole process, Prisma's engine threads
+ * included, so a page render running on the same server lands in whichever
+ * phase it overlaps; read a single run with care and many runs together.
  * @returns The timer, started now.
  */
 function cpuTimer(): CpuTimer {
@@ -301,7 +297,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     // trying while the database is still down.
     //
     // Reading the stamp first is what keeps the poll off the spool: listing costs
-    // a Blob operation every run where a drain is almost never needed, and a stamp
+    // a spool read every run where a drain is almost never needed, and a stamp
     // read that throws says the database is down, which a replay needs up anyway.
     // It is also the poll's outage probe: an unreachable database here sends every
     // write straight to the hold instead of waiting out each one.
@@ -732,8 +728,8 @@ export async function POST(request: Request): Promise<NextResponse> {
             startedAt: new Date(startTime),
             success: true,
             count: stopResult.count + tripResult.count,
-            // The CPU split lives only in the function log, which Hobby keeps for an
-            // hour; the row keeps what the memo saved, so a day of it can be read back.
+            // The per-phase CPU split goes to the log only; the row keeps the total
+            // and what the memo saved, so a day of polls can be read back.
             detail: { spoolPending, unchanged, cpuMs: cpu.summary().total },
           }),
         hold,

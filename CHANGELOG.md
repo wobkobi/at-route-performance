@@ -32,6 +32,15 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.58.2] - 2026-12-03
+
+### Changed
+
+- Removed Vercel: the Analytics and Speed Insights scripts, the Blob outage-spool store (the spool
+  now uses SPOOL_DIR only), vercel.json, the VERCEL_* origin and map-key fallbacks, and the smoke
+  test's deployment-protection bypass. Dropping @vercel/blob also removes the zod 4.1.11 copy behind
+  a memory-exhaustion advisory.
+
 ## [2.58.1] - 2026-12-02
 
 ### Changed
