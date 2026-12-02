@@ -2,7 +2,8 @@
 // Unit tests for the outage spool: what gets held, what gets replayed, the two
 // ways a batch leaves the spool without being replayed (too old, unreadable), and
 // when the spool is worth listing at all, since each listing is a billed blob
-// operation. The blob store is mocked; nothing here touches Vercel.
+// operation. The blob store is mocked and the directory store writes to a temp
+// dir; nothing here touches Vercel.
 import type { RecordedRun } from "@/lib/feed/ingest-run";
 import {
   beforeDeadline,
@@ -20,6 +21,9 @@ import {
   type SpooledWrite,
 } from "@/lib/feed/ingest-spool";
 import { gzipSync } from "fflate";
+import { mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const blob = vi.hoisted(() => ({
@@ -475,5 +479,63 @@ describe("spoolMayHold", () => {
 
   it("says yes when nothing has been recorded at all", () => {
     expect(spoolMayHold(null, NOW)).toBe(true);
+  });
+});
+
+describe("with SPOOL_DIR set", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "spool-"));
+    process.env.SPOOL_DIR = dir;
+  });
+
+  afterEach(async () => {
+    delete process.env.SPOOL_DIR;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("holds batches on disk instead of in Blob", async () => {
+    expect(await spoolWrites(WRITES)).toBe(true);
+    expect(await spoolWrites(WRITES)).toBe(true);
+    // Two polls in the same millisecond still get a file each.
+    const files = await readdir(dir);
+    expect(files).toHaveLength(2);
+    expect(files.every((f) => f.endsWith(".json.gz"))).toBe(true);
+    expect(blob.put).not.toHaveBeenCalled();
+  });
+
+  it("replays and deletes what it held, leaving other files alone", async () => {
+    await spoolWrites(WRITES);
+    await writeFile(path.join(dir, "notes.txt"), "not a batch");
+    const replay = vi.fn((w: SpooledWrite[]) => Promise.resolve(w.length));
+
+    const out = await drainSpool(replay);
+
+    expect(replay).toHaveBeenCalledWith(WRITES);
+    expect(out).toMatchObject({ replayed: 1, rows: 2, dropped: 0, pending: false });
+    expect(await readdir(dir)).toEqual(["notes.txt"]);
+    expect(blob.list).not.toHaveBeenCalled();
+  });
+
+  it("drains nothing from a directory that does not exist yet", async () => {
+    process.env.SPOOL_DIR = path.join(dir, "missing");
+    const out = await drainSpool(vi.fn());
+    expect(out).toMatchObject({ replayed: 0, dropped: 0, pending: false });
+  });
+
+  it("drops a batch older than a day by its file time", async () => {
+    await spoolWrites(WRITES);
+    const [name] = await readdir(dir);
+    if (!name) throw new Error("nothing spooled");
+    const old = new Date(Date.now() - 2 * 86_400_000);
+    await utimes(path.join(dir, name), old, old);
+    const replay = vi.fn();
+
+    const out = await drainSpool(replay);
+
+    expect(replay).not.toHaveBeenCalled();
+    expect(out.dropped).toBe(1);
+    expect(await readdir(dir)).toEqual([]);
   });
 });

@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.56.0] - 2026-12-02
+
+### Added
+
+- When the site runs on its own server, a poll that cannot reach the database now holds its writes
+  in a folder on that server instead of in Vercel Blob, and replays them once the database answers.
+  The held writes survive a restart
+
 ## [2.55.5] - 2026-12-02
 
 ### Changed

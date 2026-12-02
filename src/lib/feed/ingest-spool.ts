@@ -2,7 +2,8 @@
 // Holding pen for writes the database was not up to take. AT's realtime feed is
 // a snapshot of one moment and nothing re-fetches it, so a batch that cannot be
 // written now is lost unless it is kept somewhere that is not the database -
-// which rules out the database itself. Blob storage is that somewhere.
+// which rules out the database itself. That somewhere is a directory on local
+// disk when `SPOOL_DIR` is set (the self-hosted container), Vercel Blob otherwise.
 //
 // Replaying a batch is safe by construction: the inserts run `ordered: false`
 // with duplicate keys ignored, and the arrival writes are upserts keyed on the
@@ -13,6 +14,9 @@ import type { RecordedRun } from "@/lib/feed/ingest-run";
 import { MS_PER_DAY } from "@/lib/time/service-day";
 import { del, get, list, put } from "@vercel/blob";
 import { gunzipSync, gzipSync } from "fflate";
+import { randomBytes } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 /** Blob pathname prefix every spooled batch lives under. */
 const PREFIX = "ingest-spool/";
@@ -94,22 +98,164 @@ export interface DrainResult {
   pending: boolean;
 }
 
+/** One held batch as a listing returns it. */
+interface SpoolEntry {
+  /** The key the store reads and deletes the batch by. */
+  pathname: string;
+  uploadedAt: Date;
+}
+
+/** Where held batches live: the four operations the spool needs and nothing else. */
+interface SpoolStore {
+  put(name: string, body: Buffer): Promise<void>;
+  /** Up to `limit` batches; the drain sorts them, so the order here is free. */
+  list(limit: number): Promise<SpoolEntry[]>;
+  /** The batch's gzipped body, or null when it is gone. */
+  read(pathname: string): Promise<Uint8Array | null>;
+  del(pathname: string): Promise<void>;
+}
+
+/** Suffix every batch file carries; anything else in the directory is not a batch. */
+const BATCH_EXT = ".json.gz";
+
+/** Vercel Blob, private access, every batch under {@link PREFIX}. */
+const blobStore: SpoolStore = {
+  /**
+   * Store a batch. A put to an existing pathname overwrites it, so the random
+   * suffix is what keeps two overlapping polls from landing on one name.
+   * @param name - Timestamped file name; the prefix is added here.
+   * @param body - The gzipped batch.
+   */
+  async put(name, body) {
+    await put(`${PREFIX}${name}`, body, {
+      access: "private",
+      addRandomSuffix: true,
+      contentType: "application/gzip",
+    });
+  },
+  /**
+   * List held batches.
+   * @param limit - Most to return.
+   * @returns One page of the prefix listing.
+   */
+  async list(limit) {
+    const { blobs } = await list({ prefix: PREFIX, limit });
+    return blobs;
+  },
+  /**
+   * Fetch a batch. The SDK's result is a union keyed on `statusCode` and only a
+   * 200 carries a stream - a 304 answers a conditional request with
+   * `stream: null`, which nothing here asks for but which would read as an
+   * empty body rather than a missing one.
+   * @param pathname - The blob's pathname.
+   * @returns The gzipped body, or null when it is gone.
+   */
+  async read(pathname) {
+    const found = await get(pathname, { access: "private" });
+    if (found?.statusCode !== 200) return null;
+    return new Uint8Array(await new Response(found.stream).arrayBuffer());
+  },
+  /**
+   * Delete a batch.
+   * @param pathname - The blob's pathname.
+   */
+  async del(pathname) {
+    await del(pathname);
+  },
+};
+
 /**
- * Whether a spool store is configured. Both of the SDK's own auth paths count,
- * because a check that knew only about the token would read a working
- * OIDC-authenticated store as no store at all - and this failing quietly means
- * an outage loses data while the configuration looks right.
- *
- * Without either, every spool call is a no-op and the ingest behaves as it did
- * before: the rows are lost and the run fails loudly. That is deliberate, so
- * this can ship before the store exists.
- * @returns True when a read-write token, or a store id with an OIDC token, is set.
+ * A local directory, one file per batch. Each file is written under a `.tmp`
+ * name and renamed into place, so a drain running beside a poll never reads a
+ * batch that is half written. The modification time stands in for Blob's
+ * `uploadedAt`, which the rename keeps.
+ * @param dir - The directory, created on first write.
+ * @returns The store.
+ */
+function dirStore(dir: string): SpoolStore {
+  /**
+   * The file a key names. basename keeps every key inside the directory,
+   * whatever a caller passes.
+   * @param name - The batch key.
+   * @returns Its path under the spool directory.
+   */
+  const file = (name: string): string => path.join(dir, path.basename(name));
+  return {
+    /**
+     * Write a batch, with a random suffix so overlapping polls never share a file.
+     * @param name - Timestamped file name ending in {@link BATCH_EXT}.
+     * @param body - The gzipped batch.
+     */
+    async put(name, body) {
+      await mkdir(dir, { recursive: true });
+      const target = file(
+        name.replace(BATCH_EXT, `-${randomBytes(4).toString("hex")}${BATCH_EXT}`),
+      );
+      await writeFile(`${target}.tmp`, body);
+      await rename(`${target}.tmp`, target);
+    },
+    /**
+     * List the oldest batches by name. A missing directory is an empty spool:
+     * nothing has been held since the volume was created.
+     * @param limit - Most to return.
+     * @returns The batch files, `.tmp` and anything else left out.
+     */
+    async list(limit) {
+      const names = await readdir(dir).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === "ENOENT") return [];
+        throw err;
+      });
+      const batches = names
+        .filter((n) => n.endsWith(BATCH_EXT))
+        .sort()
+        .slice(0, limit);
+      return Promise.all(
+        batches.map(async (n) => ({ pathname: n, uploadedAt: (await stat(file(n))).mtime })),
+      );
+    },
+    /**
+     * Read a batch file.
+     * @param pathname - The file name.
+     * @returns The gzipped body, or null when it is gone.
+     */
+    async read(pathname) {
+      return readFile(file(pathname)).catch(() => null);
+    },
+    /**
+     * Delete a batch file; one already gone is not an error.
+     * @param pathname - The file name.
+     */
+    async del(pathname) {
+      await rm(file(pathname), { force: true });
+    },
+  };
+}
+
+/**
+ * The configured spool store, if any. `SPOOL_DIR` wins: it is set only on the
+ * self-hosted container, where the disk outlives the process. Both of the Blob
+ * SDK's auth paths count, because a check that knew only about the token would
+ * read a working OIDC-authenticated store as no store at all - and this failing
+ * quietly means an outage loses data while the configuration looks right.
+ * @returns The store, or null when none is configured.
+ */
+function spoolStore(): SpoolStore | null {
+  if (process.env.SPOOL_DIR) return dirStore(process.env.SPOOL_DIR);
+  const blob =
+    process.env.BLOB_READ_WRITE_TOKEN ??
+    (process.env.BLOB_STORE_ID && process.env.VERCEL_OIDC_TOKEN);
+  return blob ? blobStore : null;
+}
+
+/**
+ * Whether a spool store is configured. Without one, every spool call is a
+ * no-op and the ingest behaves as it did before: the rows are lost and the run
+ * fails loudly. That is deliberate, so this can ship before the store exists.
+ * @returns True when `SPOOL_DIR`, a Blob read-write token, or a Blob store id
+ *   with an OIDC token is set.
  */
 export function spoolEnabled(): boolean {
-  return Boolean(
-    process.env.BLOB_READ_WRITE_TOKEN ??
-    (process.env.BLOB_STORE_ID && process.env.VERCEL_OIDC_TOKEN),
-  );
+  return spoolStore() !== null;
 }
 
 /**
@@ -120,18 +266,15 @@ export function spoolEnabled(): boolean {
  * @returns True when the batch was stored.
  */
 export async function spoolWrites(writes: SpooledWrite[]): Promise<boolean> {
-  if (!spoolEnabled() || writes.length === 0) return false;
+  const store = spoolStore();
+  if (!store || writes.length === 0) return false;
   try {
     const body = Buffer.from(gzipSync(new TextEncoder().encode(JSON.stringify(writes))));
-    // The timestamp leads the pathname so a prefix listing sorts oldest first.
-    // The suffix is not decoration: a put to an existing pathname overwrites it,
-    // and polls do overlap - one takes 53s at p99 against a 120s cadence - so
-    // two of them holding a batch at once must not land on the same name.
-    await put(`${PREFIX}${new Date().toISOString().replace(/[:.]/g, "-")}.json.gz`, body, {
-      access: "private",
-      addRandomSuffix: true,
-      contentType: "application/gzip",
-    });
+    // The timestamp leads the name so a listing sorts oldest first. Each store
+    // adds a random suffix, and that is not decoration: polls do overlap - one
+    // takes 53s at p99 against a 120s cadence - so two of them holding a batch
+    // at once must not land on the same name.
+    await store.put(`${new Date().toISOString().replace(/[:.]/g, "-")}${BATCH_EXT}`, body);
     return true;
   } catch (err) {
     console.error("[SPOOL] Could not hold the batch", {
@@ -236,17 +379,14 @@ export async function writeOrHold(
 }
 
 /**
- * Read a spooled batch back. The SDK's result is a union keyed on `statusCode`
- * and only a 200 carries a stream - a 304 answers a conditional request with
- * `stream: null`, which nothing here asks for but which would read as an empty
- * body rather than a missing one.
- * @param pathname - The blob's pathname.
+ * Read a spooled batch back.
+ * @param store - The store holding it.
+ * @param pathname - The batch's key in that store.
  * @returns The writes it holds, or null when it cannot be read.
  */
-async function readBatch(pathname: string): Promise<SpooledWrite[] | null> {
-  const found = await get(pathname, { access: "private" });
-  if (found?.statusCode !== 200) return null;
-  const body = new Uint8Array(await new Response(found.stream).arrayBuffer());
+async function readBatch(store: SpoolStore, pathname: string): Promise<SpooledWrite[] | null> {
+  const body = await store.read(pathname);
+  if (!body) return null;
   return JSON.parse(new TextDecoder().decode(gunzipSync(body))) as SpooledWrite[];
 }
 
@@ -269,11 +409,12 @@ export async function drainSpool(
     stoppedEarly: false,
     pending: false,
   };
-  if (!spoolEnabled()) return out;
+  const store = spoolStore();
+  if (!store) return out;
 
   let batches;
   try {
-    ({ blobs: batches } = await list({ prefix: PREFIX, limit: MAX_DRAIN_PER_RUN }));
+    batches = await store.list(MAX_DRAIN_PER_RUN);
   } catch (err) {
     console.error("[SPOOL] Could not list the spool", {
       error: err instanceof Error ? err.message : String(err),
@@ -287,20 +428,20 @@ export async function drainSpool(
   const cutoff = Date.now() - MAX_AGE_MS;
   for (const batch of [...batches].sort((a, b) => a.pathname.localeCompare(b.pathname))) {
     if (batch.uploadedAt.getTime() < cutoff) {
-      await del(batch.pathname).catch(() => undefined);
+      await store.del(batch.pathname).catch(() => undefined);
       out.dropped += 1;
       continue;
     }
     try {
-      const writes = await readBatch(batch.pathname);
+      const writes = await readBatch(store, batch.pathname);
       if (writes) out.rows += await replay(writes);
-      await del(batch.pathname);
+      await store.del(batch.pathname);
       if (writes) out.replayed += 1;
       else out.dropped += 1;
     } catch (err) {
       // A parse failure is not worth retrying; a refused write is.
       if (err instanceof SyntaxError) {
-        await del(batch.pathname).catch(() => undefined);
+        await store.del(batch.pathname).catch(() => undefined);
         out.dropped += 1;
         continue;
       }
