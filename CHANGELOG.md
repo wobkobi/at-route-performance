@@ -32,6 +32,17 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.59.6] - 2026-12-03
+
+### Security
+
+- The cron endpoints refuse to run (500) when `CRON_SECRET` is shorter than 32 characters, so a
+  guessable secret fails closed; generate one with `openssl rand -base64 32`
+- A refused cron call logs the client address from Cloudflare's `cf-connecting-ip` header first,
+  which the tunnel sets to the real client, rather than a forwarded-for header the client can write
+- The Docker containers drop every Linux capability, since the site and scheduler need none
+- The Docker publish workflow pins its actions to commit hashes rather than movable tags
+
 ## [2.59.5] - 2026-12-03
 
 ### Fixed

@@ -11,6 +11,9 @@ services:
     read_only: true
     tmpfs: [/tmp]
     security_opt: [no-new-privileges:true]
+    # Runs as node (uid 1000) on port 3000 and writes only to volumes it owns,
+    # so it needs no Linux capability at all.
+    cap_drop: [ALL]
     # On the NAS, db.wobkobi.com resolves to the public IP, and the driver
     # reconnects to the host name the replica set reports (db.wobkobi.com:27019),
     # so without this every query would go out through the router and back.
@@ -36,7 +39,8 @@ services:
           # runs inside this container, so an OOM kill there takes the site down.
           memory: 1G
     # The image has no wget, so node does the probe. robots.txt rather than
-    # /api/health: it is static, so a database outage does not restart the site.
+    # /api/health: it is static, so a database outage or a stalled feed (both
+    # answer 503 there) does not restart the site, which would fix neither.
     healthcheck:
       test:
         [
@@ -61,6 +65,7 @@ services:
       APP_URL: http://website:3000
     read_only: true
     security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     deploy:
       resources:
         limits:
