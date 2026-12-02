@@ -1,6 +1,6 @@
 // tests/app/robots.test.ts
 // Unit tests for robots.txt: search engines stay welcome, the filter permutation
-// space does not, and a preview deployment keeps out of the index entirely.
+// space does not, and a build that is not the public one keeps out of the index entirely.
 import robots from "@/app/robots";
 import { isProductionDeployment, siteOrigin } from "@/lib/site-url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,9 +85,7 @@ describe("robots", () => {
     expect(robots().sitemap).toBe(`${ORIGIN}/sitemap.xml`);
   });
 
-  it("keeps a preview deployment out of the index altogether", () => {
-    // A preview answers on its own public URL, so an indexed one competes with
-    // the real site under a build nobody meant to publish.
+  it("keeps a build that is not the public one out of the index altogether", () => {
     mockedIsProduction.mockReturnValue(false);
     const { rules: r, sitemap } = robots();
     expect(Array.isArray(r) ? r : [r]).toEqual([{ userAgent: "*", disallow: "/" }]);

@@ -2,8 +2,8 @@
 // Holding pen for writes the database was not up to take. AT's realtime feed is
 // a snapshot of one moment and nothing re-fetches it, so a batch that cannot be
 // written now is lost unless it is kept somewhere that is not the database -
-// which rules out the database itself. That somewhere is a directory on local
-// disk when `SPOOL_DIR` is set (the self-hosted container), Vercel Blob otherwise.
+// which rules out the database itself. That somewhere is the directory named by
+// `SPOOL_DIR`, on a volume that outlives the container.
 //
 // Replaying a batch is safe by construction: the inserts run `ordered: false`
 // with duplicate keys ignored, and the arrival writes are upserts keyed on the
@@ -12,21 +12,17 @@
 import { isDatabaseUnreachableError } from "@/lib/db";
 import type { RecordedRun } from "@/lib/feed/ingest-run";
 import { MS_PER_DAY } from "@/lib/time/service-day";
-import { del, get, list, put } from "@vercel/blob";
 import { gunzipSync, gzipSync } from "fflate";
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-
-/** Blob pathname prefix every spooled batch lives under. */
-const PREFIX = "ingest-spool/";
 
 /**
  * Batches replayed per run. The scheduler fires every two minutes and a poll
  * already takes 2.6s at the median, so a drain that ran unbounded after a long
  * outage would collide with the next poll rather than catch up sooner.
  */
-const MAX_DRAIN_PER_RUN = 8;
+export const MAX_DRAIN_PER_RUN = 8;
 
 /**
  * A batch older than this is dropped unreplayed. An outage measured in days is
@@ -48,8 +44,8 @@ const MISSED_RUN_MS = 180_000;
  * finishes. Under the two-minute cadence on purpose: a poll that ends inside its
  * own slot has released the lease before the next one fires, so a slow database
  * costs a spooled batch rather than a skipped poll. The 40s of slack covers the
- * spool put, the bounded lease release and the scheduler's ~15s of jitter within
- * its minute.
+ * spool put and the bounded lease release, with room to spare: the scheduler
+ * fires each poll half a second into its minute.
  */
 export const POLL_BUDGET_MS = 80_000;
 
@@ -70,8 +66,8 @@ export interface PollHold {
    * running at the deadline. Once set, the poll stops calling the database: a
    * call against a stopped mongod waits out the driver's 30s server selection
    * and a write retries that five times, and a slow one never throws at all, so
-   * a poll that kept trying ran into Vercel's 300s limit and was killed before it
-   * reached the spool - losing the very rows the spool exists for.
+   * a poll that kept trying would run for minutes, past the scheduler's request
+   * timeout and into the polls after it, before it reached the spool.
    */
   down: boolean;
   /** Epoch ms after which no further database call starts. */
@@ -118,57 +114,11 @@ interface SpoolStore {
 /** Suffix every batch file carries; anything else in the directory is not a batch. */
 const BATCH_EXT = ".json.gz";
 
-/** Vercel Blob, private access, every batch under {@link PREFIX}. */
-const blobStore: SpoolStore = {
-  /**
-   * Store a batch. A put to an existing pathname overwrites it, so the random
-   * suffix is what keeps two overlapping polls from landing on one name.
-   * @param name - Timestamped file name; the prefix is added here.
-   * @param body - The gzipped batch.
-   */
-  async put(name, body) {
-    await put(`${PREFIX}${name}`, body, {
-      access: "private",
-      addRandomSuffix: true,
-      contentType: "application/gzip",
-    });
-  },
-  /**
-   * List held batches.
-   * @param limit - Most to return.
-   * @returns One page of the prefix listing.
-   */
-  async list(limit) {
-    const { blobs } = await list({ prefix: PREFIX, limit });
-    return blobs;
-  },
-  /**
-   * Fetch a batch. The SDK's result is a union keyed on `statusCode` and only a
-   * 200 carries a stream - a 304 answers a conditional request with
-   * `stream: null`, which nothing here asks for but which would read as an
-   * empty body rather than a missing one.
-   * @param pathname - The blob's pathname.
-   * @returns The gzipped body, or null when it is gone.
-   */
-  async read(pathname) {
-    const found = await get(pathname, { access: "private" });
-    if (found?.statusCode !== 200) return null;
-    return new Uint8Array(await new Response(found.stream).arrayBuffer());
-  },
-  /**
-   * Delete a batch.
-   * @param pathname - The blob's pathname.
-   */
-  async del(pathname) {
-    await del(pathname);
-  },
-};
-
 /**
  * A local directory, one file per batch. Each file is written under a `.tmp`
  * name and renamed into place, so a drain running beside a poll never reads a
- * batch that is half written. The modification time stands in for Blob's
- * `uploadedAt`, which the rename keeps.
+ * batch that is half written. The modification time, which the rename keeps,
+ * is the batch's `uploadedAt`.
  * @param dir - The directory, created on first write.
  * @returns The store.
  */
@@ -237,35 +187,27 @@ function dirStore(dir: string): SpoolStore {
 }
 
 /**
- * The configured spool store, if any. `SPOOL_DIR` wins: it is set only on the
- * self-hosted container, where the disk outlives the process. Both of the Blob
- * SDK's auth paths count, because a check that knew only about the token would
- * read a working OIDC-authenticated store as no store at all - and this failing
- * quietly means an outage loses data while the configuration looks right.
- * @returns The store, or null when none is configured.
+ * The configured spool store: the `SPOOL_DIR` directory, set on the container,
+ * where the volume outlives the process.
+ * @returns The store, or null when `SPOOL_DIR` is unset.
  */
 function spoolStore(): SpoolStore | null {
-  if (process.env.SPOOL_DIR) return dirStore(process.env.SPOOL_DIR);
-  const blob =
-    process.env.BLOB_READ_WRITE_TOKEN ??
-    (process.env.BLOB_STORE_ID && process.env.VERCEL_OIDC_TOKEN);
-  return blob ? blobStore : null;
+  return process.env.SPOOL_DIR ? dirStore(process.env.SPOOL_DIR) : null;
 }
 
 /**
  * Whether a spool store is configured. Without one, every spool call is a
- * no-op and the ingest behaves as it did before: the rows are lost and the run
- * fails loudly. That is deliberate, so this can ship before the store exists.
- * @returns True when `SPOOL_DIR`, a Blob read-write token, or a Blob store id
- *   with an OIDC token is set.
+ * no-op: the rows are lost and the run fails loudly, which is the right outcome
+ * for a dev machine or a test with no spool directory.
+ * @returns True when `SPOOL_DIR` is set.
  */
 export function spoolEnabled(): boolean {
   return spoolStore() !== null;
 }
 
 /**
- * Hold a poll's writes for a later run. Spooling is best effort: if the blob
- * put fails too, the rows are gone, and saying so in the log is all that is
+ * Hold a poll's writes for a later run. Spooling is best effort: if the disk
+ * write fails too, the rows are gone, and saying so in the log is all that is
  * left to do - throwing here would replace one lost poll with a failed run.
  * @param writes - The writes the database refused, in the order to replay them.
  * @returns True when the batch was stored.
@@ -348,8 +290,8 @@ export async function beforeDeadline<T>(
  * unreachable or too slow to take it before the poll's deadline. Only those are
  * held: a write that failed on its own merits would fail the same way on replay,
  * so it still fails the run and gets seen. Once the poll is down, the write is
- * held without being tried at all, which is what keeps the poll inside the
- * function limit.
+ * held without being tried at all, which is what keeps the poll inside its
+ * two-minute slot.
  *
  * A write that missed the deadline may still land afterwards. Replaying it is
  * harmless, since the inserts ignore duplicates and the arrival writes are
@@ -467,8 +409,8 @@ export async function drainSpool(
 /**
  * Whether the spool is worth listing on this poll.
  *
- * Listing costs a Blob operation every run, and the spool is empty except after a
- * database outage, so the question is answered from the run stamps instead. A poll
+ * The spool is empty except after a database outage, so rather than read the
+ * directory on every run, the question is answered from the run stamps. A poll
  * that could not reach the database could not record itself either, so a gap in
  * the stamps is the only evidence left that one ran and held its writes back. A
  * run that did record itself says outright whether it left batches behind.
