@@ -133,11 +133,12 @@ describe("arrivalWriteStages", () => {
   }
 
   it("calls block reuse only for a different, named vehicle a cycle away", () => {
-    const [reuse] = arrivalWriteStages(write());
+    const [, reuse] = arrivalWriteStages(write());
     expect(reuse).toEqual({
       $set: {
         _reuse: {
           $and: [
+            { $not: ["$_stale"] },
             { $ne: [{ $type: "$vehicleId" }, "missing"] },
             { $ne: ["22097", null] },
             { $ne: ["$vehicleId", "22097"] },
@@ -148,15 +149,23 @@ describe("arrivalWriteStages", () => {
     });
   });
 
-  it("compares magnitudes only on a reuse, and takes the write otherwise", () => {
-    const [, take] = arrivalWriteStages(write());
+  it("refuses a stale write, compares magnitudes only on a reuse, and takes the write otherwise", () => {
+    const [, , take] = arrivalWriteStages(write());
     expect(take).toEqual({
-      $set: { _take: { $cond: ["$_reuse", { $lt: [3646, { $abs: "$deviationSec" }] }, true] } },
+      $set: {
+        _take: {
+          $cond: [
+            "$_stale",
+            false,
+            { $cond: ["$_reuse", { $lt: [3646, { $abs: "$deviationSec" }] }, true] },
+          ],
+        },
+      },
     });
   });
 
   it("guards every value field on the take and never removes a stored one", () => {
-    const [, , values] = arrivalWriteStages(write());
+    const [, , , values] = arrivalWriteStages(write());
     expect(values).toEqual({
       $set: {
         routeId: { $cond: ["$_take", "152-203", "$routeId"] },
@@ -177,7 +186,7 @@ describe("arrivalWriteStages", () => {
   });
 
   it("falls back to the stored value for every field a poll omits", () => {
-    const [, , values] = arrivalWriteStages({
+    const [, , , values] = arrivalWriteStages({
       routeId: "152-203",
       actualAtMs: 0,
       deviationSec: 60,
@@ -189,21 +198,21 @@ describe("arrivalWriteStages", () => {
   });
 
   it("cannot call reuse when the incoming poll names no vehicle", () => {
-    const [reuse] = arrivalWriteStages(write({ vehicleId: undefined }));
+    const [, reuse] = arrivalWriteStages(write({ vehicleId: undefined }));
     const and = (reuse as { $set: { _reuse: { $and: unknown[] } } }).$set._reuse.$and;
-    // The second clause is `$ne: [vehicle, null]`, which is false for a nameless
+    // The third clause is `$ne: [vehicle, null]`, which is false for a nameless
     // poll, so the whole conjunction is false and the write is never refused.
-    expect(and[1]).toEqual({ $ne: [null, null] });
+    expect(and[2]).toEqual({ $ne: [null, null] });
   });
 
   it("treats an empty vehicle id, source or date as absent rather than a value", () => {
-    const [reuse, , values] = arrivalWriteStages(
+    const [, reuse, , values] = arrivalWriteStages(
       write({ vehicleId: "", source: "", serviceDate: "" }),
     );
     const and = (reuse as { $set: { _reuse: { $and: unknown[] } } }).$set._reuse.$and;
     // Read as a name, an empty id is a different vehicle, and would refuse an
     // ordinary revision as block reuse.
-    expect(and[1]).toEqual({ $ne: [null, null] });
+    expect(and[2]).toEqual({ $ne: [null, null] });
     const set = (values as { $set: Record<string, unknown> }).$set;
     expect(set.vehicleId).toEqual({ $cond: ["$_take", "$vehicleId", "$vehicleId"] });
     expect(set.source).toEqual({ $cond: ["$_take", "$source", "$source"] });
@@ -211,6 +220,32 @@ describe("arrivalWriteStages", () => {
   });
 
   it("leaves no working field on the document", () => {
-    expect(arrivalWriteStages(write()).at(-1)).toEqual({ $unset: ["_reuse", "_take"] });
+    expect(arrivalWriteStages(write()).at(-1)).toEqual({ $unset: ["_stale", "_reuse", "_take"] });
+  });
+
+  it("never calls a write without a poll stamp stale, and leaves the stored stamp alone", () => {
+    const [stale, , , values] = arrivalWriteStages(write());
+    expect(stale).toEqual({ $set: { _stale: { $literal: false } } });
+    expect((values as { $set: Record<string, unknown> }).$set).not.toHaveProperty("polledAt");
+  });
+
+  it("calls a write stale only against an older-than-stored poll stamp, and moves the stamp on a take", () => {
+    const polledAtMs = Date.parse("2026-09-14T09:44:00.000Z");
+    const [stale, , , values] = arrivalWriteStages(write({ polledAtMs }));
+    // A row from before the stamp existed has no `polledAt`, so the type check
+    // keeps it from comparing against null and refusing every write.
+    expect(stale).toEqual({
+      $set: {
+        _stale: {
+          $and: [
+            { $eq: [{ $type: "$polledAt" }, "date"] },
+            { $lt: [{ $toDate: polledAtMs }, "$polledAt"] },
+          ],
+        },
+      },
+    });
+    expect((values as { $set: Record<string, unknown> }).$set.polledAt).toEqual({
+      $cond: ["$_take", { $toDate: polledAtMs }, "$polledAt"],
+    });
   });
 });

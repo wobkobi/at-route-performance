@@ -32,6 +32,31 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.59.3] - 2026-12-03
+
+### Fixed
+
+- `/api/health` now answers 503 when no realtime poll has landed in the last ten minutes, with the
+  age of the newest one in `lastIngestAgeSec`, so an uptime monitor sees a stalled ingest rather
+  than a healthy database; the smoke test accepts that 503 as long as the database itself is up
+- The scheduler logs a warning when a poll answers 200 but held writes back because the database was
+  unreachable or too slow, saying whether they were spooled for replay or lost
+- A realtime poll with `?debug=1` breaks its stop-time counts down by route and counts the updates
+  it skipped for a missing trip, route or stop id, to tell why a route (such as a ferry) has no
+  arrivals
+- The ingest spool is capped in size and age and clears stale temporary files, so a long database
+  outage cannot fill the disk
+- The nightly aggregate catches up to three earlier days from the last month that have arrivals but
+  did not roll up whole, so a missed night or a failed sub-pass is retried rather than lost, and a
+  day whose sub-pass failed is recorded as failed
+- An arrival replayed from an older poll no longer overwrites a newer reading of the same arrival
+- Stop-time updates with an empty or non-text trip, route or stop id are skipped rather than stored
+- The route and pattern sync checks every batch's write errors and records the sync as failed when
+  any batch failed, instead of reporting it complete
+- The cleanup job's guard against a jump in its cutoff allows for the nights since its last run, so
+  a gap of a few nights no longer leaves it refusing every night until forced
+- The cron setup notes describe the catch-up rule and the held-writes warning
+
 ## [2.59.2] - 2026-12-03
 
 ### Fixed

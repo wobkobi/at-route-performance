@@ -1,9 +1,9 @@
 // tests/lib/cron/health.test.ts
-// Unit tests for the health endpoint's cleanup projection. No Prisma mock: the
+// Unit tests for the health endpoint's projections. No Prisma mock: the
 // only import from cleanup is type-only, so the module graph never reaches the
 // client.
 import type { CleanupRunDetail, RecordedCleanupRun } from "@/lib/cron/cleanup";
-import { projectCleanupHealth } from "@/lib/cron/health";
+import { INGEST_STALE_SEC, projectCleanupHealth, projectIngestHealth } from "@/lib/cron/health";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -65,5 +65,50 @@ describe("projectCleanupHealth", () => {
     expect(
       projectCleanupHealth([{ completedAt: new Date(), success: true, detail: null }]),
     ).toBeNull();
+  });
+});
+
+describe("projectIngestHealth", () => {
+  const now = new Date("2026-12-03T01:00:00.000Z");
+
+  it("is ok while the newest poll is inside the stale window", () => {
+    const at = new Date(now.getTime() - 90_000);
+    expect(projectIngestHealth("up", at, now)).toEqual({
+      ok: true,
+      lastIngestAgeSec: 90,
+      ingest: "fresh",
+    });
+  });
+
+  it("holds ok at exactly the limit and fails one second past it", () => {
+    const atLimit = new Date(now.getTime() - INGEST_STALE_SEC * 1000);
+    expect(projectIngestHealth("up", atLimit, now).ok).toBe(true);
+    const past = new Date(atLimit.getTime() - 1000);
+    expect(projectIngestHealth("up", past, now)).toEqual({
+      ok: false,
+      lastIngestAgeSec: INGEST_STALE_SEC + 1,
+      ingest: "stale",
+    });
+  });
+
+  it("fails when the database answered but no poll has ever succeeded", () => {
+    expect(projectIngestHealth("up", null, now)).toEqual({
+      ok: false,
+      lastIngestAgeSec: null,
+      ingest: "stale",
+    });
+  });
+
+  it("fails with an unknown age when the database is down", () => {
+    expect(projectIngestHealth("down", new Date(now), now)).toEqual({
+      ok: false,
+      lastIngestAgeSec: null,
+      ingest: "unknown",
+    });
+  });
+
+  it("reads a poll stamped a moment ahead of the clock as age zero", () => {
+    const ahead = new Date(now.getTime() + 2_000);
+    expect(projectIngestHealth("up", ahead, now).lastIngestAgeSec).toBe(0);
   });
 });

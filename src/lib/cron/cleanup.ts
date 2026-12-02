@@ -31,7 +31,9 @@ export const MAX_DELETE_SHARE = 0.02;
 
 /**
  * How many days a cutoff may advance past the last applied one before it
- * refuses. The nightly run advances exactly one day; two absorbs a missed run.
+ * refuses, when that run was last night. The nightly run advances exactly one
+ * day; two absorbs a missed run. A longer gap since the last applied run widens
+ * the allowance by the days that have passed (see {@link checkCleanupPlan}).
  */
 export const MAX_CUTOFF_ADVANCE_DAYS = 2;
 
@@ -349,15 +351,27 @@ export function buildCleanupPlan(
  * of the archive it would delete, and how far its cutoff jumps past the last
  * run that actually deleted. Both stand down under `?force=1`; the retention
  * floor in {@link parseCleanupParams} does not.
+ *
+ * The advance guard is there to catch the window moving - a retention shrunk by
+ * a typo - not time passing. Its allowance is {@link MAX_CUTOFF_ADVANCE_DAYS} or
+ * one more than the whole days since the last applied run, whichever is larger.
+ * A fixed allowance would refuse every night after a gap of three nights or more (an
+ * outage, a stopped scheduler), and since a refusal never becomes the baseline,
+ * it would go on refusing until someone forced a run.
  * @param plan - The costed plan.
  * @param lastCutoff - Cutoff of the last applied run, or null when none is on record.
  * @param force - Whether `?force=1` was passed.
+ * @param lastRanAt - When the last applied run finished, or null when unknown,
+ *   which keeps the fixed allowance.
+ * @param now - The current instant, for the days since that run.
  * @returns The verdict, carrying the message to log and record on a refusal.
  */
 export function checkCleanupPlan(
   plan: CleanupPlan,
   lastCutoff: Date | null,
   force: boolean,
+  lastRanAt: Date | null = null,
+  now: Date = new Date(),
 ): CleanupVerdict {
   if (force) return { ok: true };
   if (plan.share > MAX_DELETE_SHARE) {
@@ -371,11 +385,13 @@ export function checkCleanupPlan(
   }
   if (lastCutoff) {
     const advance = (plan.cutoff.getTime() - lastCutoff.getTime()) / MS_PER_DAY;
-    if (advance > MAX_CUTOFF_ADVANCE_DAYS) {
+    const elapsed = lastRanAt ? Math.round((now.getTime() - lastRanAt.getTime()) / MS_PER_DAY) : 0;
+    const ceiling = Math.max(MAX_CUTOFF_ADVANCE_DAYS, elapsed + 1);
+    if (advance > ceiling) {
       return {
         ok: false,
         reason: "cutoffAdvance",
-        message: `Refusing a cutoff ${advance.toFixed(1)} days past the last applied run, over the ${MAX_CUTOFF_ADVANCE_DAYS}-day ceiling`,
+        message: `Refusing a cutoff ${advance.toFixed(1)} days past the last applied run, over the ${ceiling}-day ceiling`,
       };
     }
   }
@@ -391,12 +407,26 @@ export function checkCleanupPlan(
  * @returns The cutoff, or null when no applied run is on record.
  */
 export function pickLastAppliedCutoff(runs: { detail: unknown }[]): Date | null {
-  for (const { detail } of runs) {
+  return pickLastAppliedRun(runs)?.cutoff ?? null;
+}
+
+/**
+ * The newest run that actually deleted, as {@link pickLastAppliedCutoff} picks
+ * it, with when it finished, so the advance guard can tell time passing from
+ * the window moving.
+ * @param runs - Recorded cleanup runs, newest first, each with its `detail`.
+ * @returns The run's cutoff and finish time (null when the row carries none),
+ *   or null when no applied run is on record.
+ */
+export function pickLastAppliedRun(
+  runs: { completedAt?: Date; detail: unknown }[],
+): { cutoff: Date; ranAt: Date | null } | null {
+  for (const { completedAt, detail } of runs) {
     if (!detail || typeof detail !== "object") continue;
     const { applied, cutoff } = detail as { applied?: unknown; cutoff?: unknown };
     if (applied !== true || typeof cutoff !== "string") continue;
     const at = new Date(cutoff);
-    if (!Number.isNaN(at.getTime())) return at;
+    if (!Number.isNaN(at.getTime())) return { cutoff: at, ranAt: completedAt ?? null };
   }
   return null;
 }

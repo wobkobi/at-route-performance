@@ -104,6 +104,11 @@ const DYNAMIC_SAMPLES: ReadonlyArray<PageSpec> = [
     mustContain: ["December 2026 (from 3 Dec)"],
   },
   {
+    path: "/?window=month&period=2026-09",
+    name: "Home (month before the archive)",
+    expectFinalPath: "/?window=month",
+  },
+  {
     path: "/nonexistent",
     name: "404 page",
     expectStatus: 404,
@@ -124,9 +129,18 @@ const FORBIDDEN_TEXT: ReadonlyArray<string> = [
   "[object Object]",
 ];
 
-/** Public endpoints fetched directly: each must answer 200 with a JSON body. */
-const API_CHECKS: ReadonlyArray<{ path: string; nonEmptyArray?: boolean }> = [
-  { path: "/api/health" },
+/**
+ * Public endpoints fetched directly: each must answer 200 with a JSON body.
+ * /api/health answers 503 whenever no ingest has landed in the last ten minutes,
+ * which is every fresh or CI database, so it passes on 503 too as long as the
+ * body says the database itself is up.
+ */
+const API_CHECKS: ReadonlyArray<{
+  path: string;
+  nonEmptyArray?: boolean;
+  staleOk?: boolean;
+}> = [
+  { path: "/api/health", staleOk: true },
   { path: "/api/routes", nonEmptyArray: true },
   { path: "/api/freshness" },
   { path: "/api/routes/top?limit=" },
@@ -347,7 +361,10 @@ async function checkApis(baseUrl: string): Promise<PageResult[]> {
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       ttfbMs = Date.now() - started;
-      if (res.status !== 200) {
+      if (check.staleOk && res.status === 503) {
+        const body = (await res.json()) as { database?: unknown };
+        if (body.database !== "up") errors.push(`HTTP 503, database ${String(body.database)}`);
+      } else if (res.status !== 200) {
         errors.push(`HTTP ${res.status}`);
       } else {
         const body: unknown = await res.json();

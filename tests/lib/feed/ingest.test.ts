@@ -1,11 +1,17 @@
 // tests/lib/feed/ingest.test.ts
-// Tests the pure op builders behind the GTFS static sync.
+// Tests the pure op builders behind the GTFS static sync, and the bulk upsert's
+// handling of a partly failed write.
 import { mapRouteType, type RouteAttr } from "@/lib/feed/at-static";
-import { patternUpsertOps, routeUpsertOps } from "@/lib/feed/ingest";
-import { describe, expect, it, vi } from "vitest";
+import { bulkUpsert, patternUpsertOps, routeUpsertOps, type UpsertOp } from "@/lib/feed/ingest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The sync module wires a Prisma client at import; these tests never touch it.
-vi.mock("@/lib/db", () => ({ prisma: {} }));
+const { runCommandRaw } = vi.hoisted(() => ({ runCommandRaw: vi.fn() }));
+
+// Only the raw command is faked; the real write-error check reads its replies.
+vi.mock("@/lib/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/db")>()),
+  prisma: { $runCommandRaw: runCommandRaw },
+}));
 
 const SEEN_AT = new Date("2026-09-12T01:00:00.000Z");
 
@@ -91,5 +97,49 @@ describe("patternUpsertOps", () => {
 
   it("writes nothing for a route with no usable variant", () => {
     expect(patternUpsertOps([{ routeId: "70-203", variants: [] }], SEEN_AT)).toEqual([]);
+  });
+});
+
+describe("bulkUpsert", () => {
+  /**
+   * Upsert ops for distinct ids.
+   * @param n - How many.
+   * @returns The ops.
+   */
+  function ops(n: number): UpsertOp[] {
+    return Array.from({ length: n }, (_, i) => ({ q: { _id: `r${i}` }, u: { $set: { i } } }));
+  }
+
+  beforeEach(() => {
+    runCommandRaw.mockReset();
+    runCommandRaw.mockResolvedValue({ ok: 1, n: 1 });
+  });
+
+  it("writes every batch unordered and passes when no entry failed", async () => {
+    await expect(bulkUpsert("Route", ops(501))).resolves.toBeUndefined();
+    expect(runCommandRaw).toHaveBeenCalledTimes(2);
+    expect(runCommandRaw).toHaveBeenCalledWith(
+      expect.objectContaining({ update: "Route", ordered: false }),
+    );
+  });
+
+  it("throws on per-entry write errors in an ok reply, after running every batch", async () => {
+    runCommandRaw.mockResolvedValueOnce({
+      ok: 1,
+      n: 499,
+      writeErrors: [{ index: 3, code: 121, errmsg: "Document failed validation" }],
+    });
+    await expect(bulkUpsert("Stop", ops(1_200))).rejects.toThrow(
+      /Stop upsert partial: 1 of 3 batch\(es\) failed; Stop upsert, batch 1: 1 entry failed/,
+    );
+    expect(runCommandRaw).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps going past a batch whose command threw, and reports it", async () => {
+    runCommandRaw.mockRejectedValueOnce(new Error("socket closed"));
+    await expect(bulkUpsert("Shape", ops(600))).rejects.toThrow(
+      /1 of 2 batch\(es\) failed; socket closed/,
+    );
+    expect(runCommandRaw).toHaveBeenCalledTimes(2);
   });
 });

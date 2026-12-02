@@ -37,6 +37,12 @@ export interface ArrivalWrite {
   source?: string | undefined;
   /** The run's own NZ service date (`YYYY-MM-DD`). */
   serviceDate?: string | undefined;
+  /**
+   * When the poll that produced this reading ran, as epoch millis. A spooled
+   * batch keeps the stamp of the poll that held it, so a replay carries the
+   * original time rather than the moment it was replayed.
+   */
+  polledAtMs?: number | undefined;
 }
 
 /**
@@ -58,20 +64,46 @@ export interface ArrivalWrite {
  * same rule for a second reason - taken as a name it would read as a different
  * vehicle, and refuse a perfectly ordinary revision as block reuse.
  *
+ * Before any of that, a write older than the row is refused outright. A spool
+ * replay or a late write that missed its poll's deadline can land after a newer
+ * poll has already revised the visit, and "newest reading wins" must mean newest
+ * poll, not newest to arrive. Each taken write stores its poll's instant as
+ * `polledAt`; a write whose `polledAtMs` is earlier than the stored one changes
+ * nothing, not even the block-reuse mark. Rows written before the stamp existed,
+ * and writes that carry none, skip the check, so neither side of the change is
+ * stranded.
+ *
  * No extended JSON inside an expression: every `{ $date }` in this codebase sits
- * in a query, never in a `$cond` branch, so `actualAtMs` arrives as epoch millis
- * and is rebuilt with `$toDate`, which needs no conversion.
+ * in a query, never in a `$cond` branch, so `actualAtMs` and `polledAtMs` arrive
+ * as epoch millis and are rebuilt with `$toDate`, which needs no conversion.
  * @param doc - The incoming arrival values, with `actualAtMs` as epoch millis.
  * @returns The pipeline for the update entry's `u`.
  */
 export function arrivalWriteStages(doc: ArrivalWrite): Prisma.InputJsonObject[] {
   const vehicle = doc.vehicleId || null;
   const dev = doc.deviationSec;
+  const polledAt = typeof doc.polledAtMs === "number" ? doc.polledAtMs : null;
   return [
+    {
+      $set: {
+        // `$lt` against a missing field would compare with null and read as stale,
+        // so the stored stamp's type is checked first.
+        _stale:
+          polledAt === null
+            ? { $literal: false }
+            : {
+                $and: [
+                  { $eq: [{ $type: "$polledAt" }, "date"] },
+                  { $lt: [{ $toDate: polledAt }, "$polledAt"] },
+                ],
+              },
+      },
+    },
     {
       $set: {
         _reuse: {
           $and: [
+            { $not: ["$_stale"] },
             { $ne: [{ $type: "$vehicleId" }, "missing"] },
             { $ne: [vehicle, null] },
             { $ne: ["$vehicleId", vehicle] },
@@ -82,7 +114,13 @@ export function arrivalWriteStages(doc: ArrivalWrite): Prisma.InputJsonObject[] 
     },
     {
       $set: {
-        _take: { $cond: ["$_reuse", { $lt: [Math.abs(dev), { $abs: "$deviationSec" }] }, true] },
+        _take: {
+          $cond: [
+            "$_stale",
+            false,
+            { $cond: ["$_reuse", { $lt: [Math.abs(dev), { $abs: "$deviationSec" }] }, true] },
+          ],
+        },
       },
     },
     {
@@ -100,9 +138,13 @@ export function arrivalWriteStages(doc: ArrivalWrite): Prisma.InputJsonObject[] 
         // the wrong day.
         serviceDate: { $cond: ["$_take", doc.serviceDate || "$serviceDate", "$serviceDate"] },
         blockReuse: { $cond: ["$_reuse", true, "$blockReuse"] },
+        // Only a taken write moves the stamp: a refused one is not the row's reading.
+        ...(polledAt === null
+          ? {}
+          : { polledAt: { $cond: ["$_take", { $toDate: polledAt }, "$polledAt"] } }),
       },
     },
-    { $unset: ["_reuse", "_take"] },
+    { $unset: ["_stale", "_reuse", "_take"] },
   ];
 }
 
