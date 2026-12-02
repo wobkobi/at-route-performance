@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.59.2] - 2026-12-03
+
+### Fixed
+
+- The smoke test checks the archive's first day, first month and the day-before-the-archive redirect
+  against 3 December 2026 rather than 11 September, and skips the first-day checks on 3 December
+  itself, when that day is today and the site drops a `?day=` that names today.
+
 ## [2.59.1] - 2026-12-03
 
 ### Fixed

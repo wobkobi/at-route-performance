@@ -19,6 +19,8 @@ import { execSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import puppeteer, { type Browser } from "puppeteer";
+import { DATA_START_DAY } from "../src/lib/time/data-start";
+import { nzServiceDayString } from "../src/lib/time/service-day";
 
 /* ------------------------------------------------------------------ types */
 
@@ -47,6 +49,8 @@ interface PageSpec {
   expectFinalPath?: string;
   /** The status the document itself is expected to answer (a 404 page); under 400 by default. */
   expectStatus?: number;
+  /** Only meaningful once the archive's first day is in the past (skipped on that day itself). */
+  pastFirstDay?: boolean;
 }
 
 /* --------------------------------------------------------------- constants */
@@ -83,23 +87,21 @@ const DYNAMIC_SAMPLES: ReadonlyArray<PageSpec> = [
   { path: "/shame/route?window=week", name: "Shame routes (week)" },
   { path: "/shame/stop?window=week", name: "Shame stops (week)" },
   {
-    path: "/shame/stop?day=2026-09-01",
+    path: "/shame/stop?day=2026-12-01",
     name: "Shame stops (day before the archive)",
-    expectFinalPath: "/shame/stop?day=2026-09-11",
+    pastFirstDay: true,
+    expectFinalPath: "/shame/stop?day=2026-12-03",
   },
   {
-    path: "/?day=2026-09-11",
+    path: "/?day=2026-12-03",
     name: "Home (first day on record)",
-    mustContain: [
-      "Records start 11 September 2026",
-      "first day",
-      "This is the first day on record",
-    ],
+    pastFirstDay: true,
+    mustContain: ["Records start 3 December 2026", "first day", "This is the first day on record"],
   },
   {
-    path: "/?window=month&period=2026-09",
+    path: "/?window=month&period=2026-12",
     name: "Home (first month, partial)",
-    mustContain: ["September 2026 (from 11 Sep)"],
+    mustContain: ["December 2026 (from 3 Dec)"],
   },
   {
     path: "/nonexistent",
@@ -289,7 +291,10 @@ async function firstLink(baseUrl: string, path: string, pattern: RegExp): Promis
  * @returns Dynamic page specs to visit.
  */
 async function dynamicPages(baseUrl: string): Promise<PageSpec[]> {
-  const pages = [...DYNAMIC_SAMPLES];
+  // On the archive's first day `?day=` names today, which the site drops, so the
+  // first-day samples only hold from the next service day on.
+  const firstDayIsToday = nzServiceDayString() === DATA_START_DAY;
+  const pages = DYNAMIC_SAMPLES.filter((s) => !(s.pastFirstDay && firstDayIsToday));
   const stop = await firstLink(baseUrl, "/", /\/stop\/[^"'?\\]+/);
   if (stop) pages.push({ path: stop, name: "Stop detail" });
   else warnMissingSample("stop link on the home page");
