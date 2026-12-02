@@ -13,6 +13,7 @@
 // suffix on RangeControls' period label; and the home page's first-day line.
 import {
   type DateRange,
+  MS_PER_DAY,
   nzServiceDayRange,
   nzServiceDayString,
   serviceDayNoon,
@@ -85,4 +86,19 @@ export function clampRangeToDataStart(range: DateRange): DateRange {
  */
 export function rangeIsEmpty(range: DateRange): boolean {
   return range.end <= range.start;
+}
+
+/** How long after the archive starts an empty window is put down to its newness. */
+const EARLY_ARCHIVE_DAYS = 7;
+
+/**
+ * Whether a window starts before the archive or in its first week, so an empty
+ * view there is explained by records having only just begun rather than by a
+ * gap in capture.
+ * @param range - The window shown.
+ * @returns True when the window starts before the archive's eighth day.
+ */
+export function isEarlyArchive(range: DateRange): boolean {
+  const floor = nzServiceDayRange(DATA_START_DAY).start.getTime();
+  return range.start.getTime() < floor + EARLY_ARCHIVE_DAYS * MS_PER_DAY;
 }

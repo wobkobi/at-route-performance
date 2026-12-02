@@ -30,7 +30,7 @@ export const DELAY_OPTIONS: readonly RadioOption<DelayDirection>[] = [
 ];
 
 /**
- * A Running filter box whose choices navigate, filtering a board by the
+ * A "Late or early" filter box whose choices navigate, filtering a board by the
  * direction its rows run off schedule.
  * @param props - Component props.
  * @param props.active - The active direction, or null for either way.
@@ -41,7 +41,7 @@ export const DELAY_OPTIONS: readonly RadioOption<DelayDirection>[] = [
 export function DelayFilter({ active, basePath, preservedParams }: DelayFilterProps): JSX.Element {
   return (
     <UrlRadioFilter
-      label="Running"
+      label="Late or early"
       param="dir"
       options={DELAY_OPTIONS}
       value={active}

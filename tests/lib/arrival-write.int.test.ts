@@ -29,6 +29,7 @@ interface StoredRow {
   serviceDate?: string;
   blockReuse?: boolean;
   actualAt?: unknown;
+  polledAt?: unknown;
 }
 
 /**
@@ -204,5 +205,24 @@ describe("arrivalWriteStages on MongoDB", () => {
     await apply(reading("22098", -129, { serviceDate: "2026-09-13" }));
     await apply(reading("22098", -60, { serviceDate: "2026-09-14" }));
     expect(await stored()).toMatchObject({ deviationSec: -60, serviceDate: "2026-09-14" });
+  });
+
+  it("refuses a replayed reading from an older poll than the one the row holds", async () => {
+    const newer = Date.parse("2026-09-14T09:48:00.000Z");
+    const older = Date.parse("2026-09-14T09:44:00.000Z");
+    await apply(reading("22097", 240, { polledAtMs: newer }));
+    await apply(reading("22097", 60, { polledAtMs: older }));
+    const row = await stored();
+    expect(row?.deviationSec).toBe(240);
+    expect(isoOf(row?.polledAt)).toBe(new Date(newer).toISOString());
+  });
+
+  it("takes a stamped reading over a row written before the stamp existed", async () => {
+    await apply(reading("22097", 240));
+    const polledAtMs = Date.parse("2026-09-14T09:44:00.000Z");
+    await apply(reading("22097", 60, { polledAtMs }));
+    const row = await stored();
+    expect(row?.deviationSec).toBe(60);
+    expect(isoOf(row?.polledAt)).toBe(new Date(polledAtMs).toISOString());
   });
 });

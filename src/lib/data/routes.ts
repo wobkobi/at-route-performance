@@ -1,17 +1,12 @@
 // src/lib/data/routes.ts
-// Route identity: slugs to ids, lineage-aware id sets, the CRL successor gate and the directory.
+// Route identity: slugs to ids, the redirects for retired CRL lines and the directory.
 import { groupBy } from "@/lib/collections";
 import { aggregateRows } from "@/lib/data/raw";
 import { DAY_REVALIDATE, HOUR_REVALIDATE, TEN_MINUTE_REVALIDATE } from "@/lib/data/revalidate";
 import { prisma } from "@/lib/db";
 import { memCache, unstable_cache } from "@/lib/mem-cache";
 import type { Mode } from "@/lib/mode";
-import {
-  allSuccessorSlugs,
-  directoryLineageRows,
-  predecessorSlugs,
-  successorSlug,
-} from "@/lib/route/lineage";
+import { successorSlug } from "@/lib/route/lineage";
 import { routeDisplayName, routeSlug, routeVersion, type RouteDisplay } from "@/lib/route/slug";
 import { MS_PER_DAY } from "@/lib/time/service-day";
 
@@ -39,144 +34,69 @@ function routeIdsBySlug(): Promise<Map<string, string[]>> {
 /**
  * Every AT route id sharing one slug - the same route across feed-version
  * republishes (see {@link routeSlug}) - newest version first, or empty when the
- * slug matches nothing. Read from {@link routeIdsBySlug}; a slug the table does not
- * hold (a full route id, or a slug first published by a GTFS sync since the table was
- * read) is looked up on its own, cached hourly. A new version of a slug the table already
- * holds shows up when the table refreshes. Route ids only change on the GTFS sync.
+ * slug matches nothing. Answered from {@link routeIdsBySlug} alone, with no read or
+ * cache entry of its own: a slug the table does not hold is a full route id (whose
+ * slug never equals itself, so it matched nothing even when queried) or junk from a
+ * URL, and keying a Data Cache entry on that let a crawler mint one per path. A slug
+ * first published by a GTFS sync shows up when the table refreshes, within ten minutes.
  * @param slug - A version-stripped route slug (or a full route id).
  * @returns Matching route ids, newest version first.
  */
 async function routeIdsMatching(slug: string): Promise<string[]> {
   // A copy, so a caller's push or sort cannot reach the shared table.
-  const known = (await routeIdsBySlug()).get(slug);
-  if (known) return [...known];
-  return unstable_cache(
-    async () => {
-      const routes = await prisma.route.findMany({
-        where: { OR: [{ id: slug }, { id: { startsWith: `${slug}-` } }] },
-        select: { id: true },
-      });
-      return routes
-        .map((r) => r.id)
-        .filter((id) => routeSlug(id) === slug)
-        .sort((a, b) => routeVersion(b) - routeVersion(a));
-    },
-    ["route-ids-matching", slug],
-    { revalidate: HOUR_REVALIDATE },
-  )();
+  return [...((await routeIdsBySlug()).get(slug) ?? [])];
 }
 
 /**
- * A route's own ids across feed-version republishes, newest first, without the
- * ids of any line it replaced. Falls back to the input when nothing matches, so
- * a full id still works and callers can always read `[0]`.
+ * Every id of one route across feed-version republishes, newest version first.
+ * Lets route queries aggregate over all versions, so history does not fragment
+ * when AT bumps the suffix, and resolves a slug URL to a concrete id. Falls back
+ * to the input when nothing matches, so a full id still works and callers can
+ * always read `[0]` as the newest id.
  * @param slug - A version-stripped route slug (or a full route id).
- * @returns The route's own ids, newest version first (or `[slug]` when none).
+ * @returns Matching route ids, newest version first (or `[slug]` when none).
  */
-export async function ownRouteIds(slug: string): Promise<string[]> {
+export async function routeIdsForSlug(slug: string): Promise<string[]> {
   const ids = await routeIdsMatching(slug);
   return ids.length > 0 ? ids : [slug];
 }
 
 /**
- * A route's own ids (see {@link ownRouteIds}) followed by the ids of any line it
- * replaced (see {@link predecessorSlugs}). Lets route queries aggregate over all
- * versions (so history doesn't fragment when AT bumps the suffix) and across the
- * CRL rename (so a renamed line keeps its archive), and resolve a slug URL to a
- * concrete id.
- *
- * The requested slug's own ids always come first: callers read `[0]` as the
- * newest id for schedule and metadata lookups, which must never resolve to a
- * retired line.
- * @param slug - A version-stripped route slug (or a full route id).
- * @returns Matching route ids, newest version first (or `[slug]` when none).
- */
-export async function routeIdsForSlug(slug: string): Promise<string[]> {
-  const [own, ...predecessors] = await Promise.all([
-    ownRouteIds(slug),
-    ...predecessorSlugs(slug).map(routeIdsMatching),
-  ]);
-  return [...own, ...predecessors.flat()];
-}
-
-/** How far back {@link routeHasTraffic} looks for an arrival on a line's own ids. */
-const TRAFFIC_LOOKBACK_MS = 7 * MS_PER_DAY;
-
-/**
- * Whether a route has recorded any arrival on its own ids in the last week. A
- * single indexed point read (`routeId, scheduledAt`), cached for ten minutes so
- * the answer flips within that long of a line's first train.
- * @param slug - A version-stripped route slug.
- * @returns True once an arrival event exists for the route in the lookback.
- */
-export async function routeHasTraffic(slug: string): Promise<boolean> {
-  return unstable_cache(
-    async () => {
-      const ids = await ownRouteIds(slug);
-      const since = new Date(Date.now() - TRAFFIC_LOOKBACK_MS);
-      const hit = await prisma.arrivalEvent.findFirst({
-        where: { routeId: { in: ids }, scheduledAt: { gte: since } },
-        select: { id: true },
-      });
-      return hit !== null;
-    },
-    ["route-has-traffic", slug],
-    { revalidate: TEN_MINUTE_REVALIDATE },
-  )();
-}
-
-/**
  * Find the canonical version-stripped slug for a route, case-insensitively.
- * Returns the exact slug when it exists (fast path), or the slug of the first
- * case-insensitive match (for URLs typed in the wrong case), or null when no
- * route exists. Cached hourly per lowercased slug; route ids only change on
- * the GTFS static sync.
- * @param slug - A version-stripped route slug to look up.
+ * Returns the exact slug when it exists, the slug of a full route id
+ * ("70-203" > "70"), or the slug a wrong-case URL means (/route/nx1 > /route/NX1),
+ * else null. Resolved from {@link routeIdsBySlug}, which holds every row a retired
+ * line included, so an old train slug still resolves and then redirects; an
+ * unknown path costs no query and leaves no cache entry behind.
+ * @param slug - A version-stripped route slug (or a full route id) to look up.
  * @returns The canonical slug, or null when unknown.
  */
 export async function findCanonicalRouteSlug(slug: string): Promise<string | null> {
-  return unstable_cache(
-    async () => {
-      // Exact match first (indexed _id lookup); case-insensitive fallback for
-      // user-typed paths like /route/nx1 > /route/NX1.
-      const exact = await prisma.route.findFirst({
-        where: { OR: [{ id: slug }, { id: { startsWith: `${slug}-` } }] },
-        select: { id: true },
-      });
-      if (exact) return routeSlug(exact.id);
-      const ci = await prisma.route.findFirst({
-        where: {
-          OR: [
-            { id: { equals: slug, mode: "insensitive" } },
-            { id: { startsWith: `${slug}-`, mode: "insensitive" } },
-          ],
-        },
-        select: { id: true },
-      });
-      return ci ? routeSlug(ci.id) : null;
-    },
-    ["canonical-route-slug", slug.toLowerCase()],
-    { revalidate: HOUR_REVALIDATE },
-  )();
+  const table = await routeIdsBySlug();
+  if (table.has(slug)) return slug;
+  const lower = slug.toLowerCase();
+  const lowerSlug = routeSlug(lower);
+  for (const [known, ids] of table) {
+    const k = known.toLowerCase();
+    if (k === lower) return known;
+    if (k === lowerSlug && ids.some((id) => id.toLowerCase() === lower)) return known;
+  }
+  return null;
 }
 
 /**
  * The live slug a retired train line's URL should move to. Retired lines keep
  * their Route row forever (the GTFS sync only upserts), so a stale link resolves
- * rather than 404s - this is what turns it into a redirect instead. The
- * successor's own row lands in static GTFS days before its first train (AT
- * published `S-C-201` on 10 September for a 13 September start), so existence
- * alone would redirect early onto a line with nothing to show; the redirect
- * waits until the successor has carried traffic (see {@link routeHasTraffic}).
+ * rather than 404s - this is what turns it into a redirect instead. Redirects
+ * whenever the successor's row exists, with no traffic check, so an ingest outage
+ * cannot send the URL back to the retired page.
  * @param slug - A canonical route slug.
- * @returns The successor's canonical slug, or null while the retired line's own page should stand.
+ * @returns The successor's canonical slug, or null when the line was not retired.
  */
 export async function findSuccessorRouteSlug(slug: string): Promise<string | null> {
   const candidate = successorSlug(slug);
   if (candidate === null) return null;
-  const found = await findCanonicalRouteSlug(candidate);
-  if (found === null) return null;
-  return (await routeHasTraffic(found)) ? found : null;
+  return findCanonicalRouteSlug(candidate);
 }
 
 /** A route as listed in the directory. */
@@ -184,38 +104,44 @@ export interface DirectoryRoute extends RouteDisplay {
   colour: string | null;
 }
 
-/** How stale a route's `lastSeenAt` may be before it counts as retired (the sync runs daily). */
-const ROUTE_STALE_MS = 2 * MS_PER_DAY;
+/**
+ * The Route filter for rows the most recent GTFS sync published. Every row one
+ * sync writes carries the same `lastSeenAt` instant (see routeUpsertOps), so
+ * "current" is an exact match on the newest stamp: a row the last sync left out
+ * keeps an older one. A tolerance window instead kept a retired route listed
+ * for as long as the window after the sync that dropped it. With no stamp at all
+ * (a database no sync has ever stamped) every row counts.
+ *
+ * The filter fits only questions about what runs today. Slug resolution, the
+ * route table, names and operators deliberately read every row: a route's
+ * retired feed versions and the retired CRL lines still need names, modes and
+ * working URLs.
+ * @param newest - The newest `lastSeenAt` on any Route row, or null when none has one.
+ * @returns A Prisma `where` matching the current rows.
+ */
+export function currentRouteWhere(newest: Date | null): { lastSeenAt?: Date } {
+  return newest ? { lastSeenAt: newest } : {};
+}
 
 /**
  * Routes AT's most recent GTFS sync still published, for the route directory.
  *
  * Retired routes keep their row - they hold years of retained summaries, and
  * their URLs still redirect - so listing every row would show lines that no
- * longer run. Four train lines retire at once at the CRL cutover. A row with
- * no stamp was absent from the last sync, so once any stamp exists it counts
- * as retired too; only a database no sync has ever stamped lists every row.
- *
- * Around the cutover the feed carries a retired line and its successor at the
- * same time, so the list is then trimmed to whichever of the two is running
- * (see {@link directoryLineageRows}). That trim sits outside the hourly cache
- * because it turns on {@link routeHasTraffic}, which flips within ten minutes
- * of the successor's first train.
+ * longer run. The directory lists exactly the rows {@link currentRouteWhere}
+ * matches, so the whole answer sits in the hourly cache.
  * @returns Current routes, ordered by short name.
  */
 export async function getDirectoryRoutes(): Promise<DirectoryRoute[]> {
-  const rows = await unstable_cache(
+  return unstable_cache(
     async () => {
       const newest = await prisma.route.findFirst({
         where: { lastSeenAt: { not: null } },
         orderBy: { lastSeenAt: "desc" },
         select: { lastSeenAt: true },
       });
-      const cutoff = newest?.lastSeenAt
-        ? new Date(newest.lastSeenAt.getTime() - ROUTE_STALE_MS)
-        : null;
       const routes = await prisma.route.findMany({
-        where: cutoff ? { lastSeenAt: { gte: cutoff } } : {},
+        where: currentRouteWhere(newest?.lastSeenAt ?? null),
         select: { id: true, shortName: true, longName: true, mode: true, colour: true },
         orderBy: { shortName: "asc" },
       });
@@ -224,10 +150,6 @@ export async function getDirectoryRoutes(): Promise<DirectoryRoute[]> {
     ["directory-routes"],
     { revalidate: HOUR_REVALIDATE },
   )();
-  const successors = allSuccessorSlugs();
-  const traffic = await Promise.all(successors.map(routeHasTraffic));
-  const running = new Set(successors.filter((_, i) => traffic[i]));
-  return directoryLineageRows(rows, running);
 }
 
 /**
@@ -367,6 +289,18 @@ async function allRouteNames(): Promise<Record<string, string>> {
 }
 
 /**
+ * Thrown inside the busiest-slugs Data Cache entry when the week holds no
+ * summaries. A throw stores nothing, so an empty answer (a fresh database, an
+ * aggregate outage) is never held for the entry's whole day.
+ */
+class NoBusiestRoutesError extends Error {
+  override name = "NoBusiestRoutesError";
+}
+
+/** Seconds an empty busiest-slugs answer is held in process before it is read again. */
+const EMPTY_BUSIEST_TTL_SEC = 60;
+
+/**
  * The slugs of the routes with the most arrivals over the last week, busiest
  * first. Read from `DailyRouteSummary`, which is already aggregated per route
  * per day, so this never scans `ArrivalEvent`.
@@ -379,33 +313,57 @@ async function allRouteNames(): Promise<Record<string, string>> {
  * Slugs rather than ids, because that is what a route URL carries - and two
  * feed versions of one route share a slug, so the list is deduplicated after
  * stripping and can come back shorter than `limit`.
+ *
+ * An empty answer is never cached for the day (see {@link NoBusiestRoutesError}):
+ * a build that ran against an empty week would otherwise prerender nothing until
+ * the entry expired. It is held in process for a minute instead, so a burst of
+ * callers does not each run the aggregation.
  * @param limit - How many slugs to return.
  * @returns Version-stripped slugs, busiest first.
  */
 export async function getBusiestRouteSlugs(limit: number): Promise<string[]> {
-  return unstable_cache(
-    async () => {
-      const since = new Date(Date.now() - 7 * MS_PER_DAY);
-      const result = await aggregateRows<{ _id: string }>(
-        "DailyRouteSummary",
-        [
-          { $match: { date: { $gte: { $date: since.toISOString() } } } },
-          { $group: { _id: "$routeId", events: { $sum: "$events" } } },
-          { $sort: { events: -1 } },
-          // Room for the slug fold below to collapse republished versions.
-          { $limit: limit * 2 },
-        ],
-        1000,
-      );
-      const slugs: string[] = [];
-      for (const row of result) {
-        const slug = routeSlug(row._id);
-        if (!slugs.includes(slug)) slugs.push(slug);
-        if (slugs.length === limit) break;
-      }
-      return slugs;
-    },
-    ["busiest-route-slugs", String(limit)],
-    { revalidate: DAY_REVALIDATE },
-  )();
+  return memCache(
+    `busiest-route-slugs:${limit}`,
+    (slugs) => (slugs.length > 0 ? DAY_REVALIDATE : EMPTY_BUSIEST_TTL_SEC),
+    () => readBusiestRouteSlugs(limit),
+  );
+}
+
+/**
+ * The Data Cache read behind {@link getBusiestRouteSlugs}.
+ * @param limit - How many slugs to return.
+ * @returns Version-stripped slugs, busiest first; empty when the week has no summaries.
+ */
+async function readBusiestRouteSlugs(limit: number): Promise<string[]> {
+  try {
+    return await unstable_cache(
+      async () => {
+        const since = new Date(Date.now() - 7 * MS_PER_DAY);
+        const result = await aggregateRows<{ _id: string }>(
+          "DailyRouteSummary",
+          [
+            { $match: { date: { $gte: { $date: since.toISOString() } } } },
+            { $group: { _id: "$routeId", events: { $sum: "$events" } } },
+            { $sort: { events: -1 } },
+            // Room for the slug fold below to collapse republished versions.
+            { $limit: limit * 2 },
+          ],
+          1000,
+        );
+        const slugs: string[] = [];
+        for (const row of result) {
+          const slug = routeSlug(row._id);
+          if (!slugs.includes(slug)) slugs.push(slug);
+          if (slugs.length === limit) break;
+        }
+        if (slugs.length === 0) throw new NoBusiestRoutesError();
+        return slugs;
+      },
+      ["busiest-route-slugs", String(limit)],
+      { revalidate: DAY_REVALIDATE },
+    )();
+  } catch (err) {
+    if (err instanceof NoBusiestRoutesError) return [];
+    throw err;
+  }
 }

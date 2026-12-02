@@ -1,6 +1,7 @@
 // tests/lib/feed/ingest-spool.test.ts
 // Unit tests for the outage spool: what gets held, what gets replayed, the two
-// ways a batch leaves the spool without being replayed (too old, unreadable), and
+// ways a batch leaves the spool without being replayed (too old, unreadable), the
+// pruning that keeps an outage from filling the volume, and
 // when the spool is worth listing at all, since the spool is empty except after
 // an outage. Each test gets a fresh temp directory as SPOOL_DIR.
 import type { RecordedRun } from "@/lib/feed/ingest-run";
@@ -9,6 +10,7 @@ import {
   drainSpool,
   LATE,
   MAX_DRAIN_PER_RUN,
+  MAX_SPOOL_BATCHES,
   newPollHold,
   noteOutage,
   POLL_BUDGET_MS,
@@ -469,5 +471,104 @@ describe("spoolMayHold", () => {
 
   it("says yes when nothing has been recorded at all", () => {
     expect(spoolMayHold(null, NOW)).toBe(true);
+  });
+});
+
+describe("pruning", () => {
+  const twoDays = 2 * 24 * 60 * 60 * 1000;
+
+  it("prunes expired batches on each spool write, keeping the new one", async () => {
+    await placeBatch("0000-old.json.gz", tagged("old"), twoDays);
+    await placeBatch("0001-old.json.gz", tagged("old"), twoDays);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(await spoolWrites(WRITES)).toBe(true);
+
+    warn.mockRestore();
+    const files = await readdir(dir);
+    expect(files).toHaveLength(1);
+    expect(files[0]?.startsWith("0000")).toBe(false);
+  });
+
+  it("keeps no more than the cap, dropping the oldest first", { timeout: 30_000 }, async () => {
+    // Fresh batches, so only the count can explain the drop. One body, written a
+    // hundred files at a time, keeps the setup well inside the timeout on a busy
+    // machine; a setup still running past it would write into the next test's dir.
+    const body = gzipSync(new TextEncoder().encode(JSON.stringify(tagged("x"))));
+    const names = Array.from(
+      { length: MAX_SPOOL_BATCHES },
+      (_, i) => `0-${String(i).padStart(4, "0")}.json.gz`,
+    );
+    for (let i = 0; i < names.length; i += 100) {
+      await Promise.all(names.slice(i, i + 100).map((n) => writeFile(path.join(dir, n), body)));
+    }
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect(await spoolWrites(WRITES)).toBe(true);
+
+    warn.mockRestore();
+    const files = (await readdir(dir)).sort();
+    expect(files).toHaveLength(MAX_SPOOL_BATCHES);
+    expect(files).not.toContain("0-0000.json.gz");
+    expect(files).toContain("0-0001.json.gz");
+  });
+
+  it("clears every expired batch before taking its replay slots", async () => {
+    // More stale batches than one drain's slots, ahead of two worth replaying:
+    // pruned one slot at a time, the fresh ones would wait two more polls.
+    for (let i = 0; i < MAX_DRAIN_PER_RUN + 2; i++) {
+      await placeBatch(`0-${String(i).padStart(2, "0")}.json.gz`, tagged("stale"), twoDays);
+    }
+    await placeBatch("1-a.json.gz", tagged("a"));
+    await placeBatch("1-b.json.gz", tagged("b"));
+    const replay = vi.fn<(w: SpooledWrite[]) => Promise<number>>().mockResolvedValue(1);
+
+    const result = await drainSpool(replay);
+
+    expect(result).toEqual({
+      replayed: 2,
+      rows: 2,
+      dropped: MAX_DRAIN_PER_RUN + 2,
+      stoppedEarly: false,
+      pending: false,
+    });
+    expect(replay.mock.calls.map(([w]) => w)).toEqual([tagged("a"), tagged("b")]);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("discards a batch that will not decompress and replays the one behind it", async () => {
+    await writeFile(path.join(dir, "0-bad.json.gz"), "not gzip at all");
+    await placeBatch("1-good.json.gz", tagged("good"));
+    const replay = vi.fn<(w: SpooledWrite[]) => Promise<number>>().mockResolvedValue(1);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const result = await drainSpool(replay).finally(() => warn.mockRestore());
+
+    expect(result).toMatchObject({ replayed: 1, dropped: 1, stoppedEarly: false });
+    expect(replay).toHaveBeenCalledWith(tagged("good"));
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("discards a batch that parses to something other than a list of writes", async () => {
+    await placeBatch("0-object.json.gz", '{"kind":"arrivals"}');
+    const replay = vi.fn<(w: SpooledWrite[]) => Promise<number>>();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const result = await drainSpool(replay).finally(() => warn.mockRestore());
+
+    expect(result).toMatchObject({ replayed: 0, dropped: 1, stoppedEarly: false });
+    expect(replay).not.toHaveBeenCalled();
+  });
+
+  it("removes a temp file abandoned mid-write, but not one still being written", async () => {
+    const stale = path.join(dir, "0-dead.json.gz.tmp");
+    await writeFile(stale, "half written");
+    const at = new Date(Date.now() - 60 * 60_000);
+    await utimes(stale, at, at);
+    await writeFile(path.join(dir, "1-live.json.gz.tmp"), "being written");
+
+    await drainSpool(vi.fn());
+
+    expect(await readdir(dir)).toEqual(["1-live.json.gz.tmp"]);
   });
 });

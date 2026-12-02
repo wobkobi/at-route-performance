@@ -18,6 +18,8 @@ import { offsetPath } from "@/lib/map/route-geo";
 import { memCache, unstable_cache } from "@/lib/mem-cache";
 import { getRoutePattern } from "@/lib/route/pattern";
 import { normaliseHeadsign, stationId, stationName } from "@/lib/stop/station";
+import { DATA_START_DAY } from "@/lib/time/data-start";
+import { nzServiceDayString, shiftDays } from "@/lib/time/service-day";
 import type { RoutePattern, RouteVariant } from "@/types/api";
 
 /**
@@ -26,6 +28,68 @@ import type { RoutePattern, RouteVariant } from "@/types/api";
  * the next lane over), large enough that opposite directions stay distinct.
  */
 const ROAD_OFFSET_M = 6;
+
+/**
+ * Days of arrivals the recent-stop filter reads. Below this much history it
+ * cannot tell a stop the route never serves from one it simply has not reached
+ * yet (a weekend-only variant, a direction whose first trip is still to come).
+ */
+const RECENT_STOP_DAYS = 7;
+
+/**
+ * Whether the archive holds a full {@link RECENT_STOP_DAYS} of history, so the
+ * route diagram may drop pattern stops nothing has served in that window.
+ * Measured from {@link DATA_START_DAY}, the hard floor below which nothing
+ * exists; retention keeps a decade, so once past the floor this stays true.
+ * @param today - Today's service date (injectable for tests).
+ * @returns True when the recent-stop filter has enough history to apply.
+ */
+export function recentStopFilterApplies(today: string = nzServiceDayString()): boolean {
+  return shiftDays(DATA_START_DAY, RECENT_STOP_DAYS) <= today;
+}
+
+/**
+ * A variant's stop ids as canonical stations, consecutive repeats collapsed.
+ * @param stopIds - The variant's stop ids in running order.
+ * @param idToCanon - Raw stop id > canonical station id.
+ * @param keep - Whether a station stays in the sequence.
+ * @returns The station sequence.
+ */
+function collapseStations(
+  stopIds: readonly string[],
+  idToCanon: ReadonlyMap<string, string>,
+  keep: (station: string) => boolean,
+): string[] {
+  const seq: string[] = [];
+  for (const id of stopIds) {
+    const c = idToCanon.get(id) ?? id;
+    if (!keep(c)) continue;
+    if (seq[seq.length - 1] !== c) seq.push(c);
+  }
+  return seq;
+}
+
+/**
+ * Remap a variant's stop ids to canonical stations, dropping consecutive
+ * repeats and (when `active` is given) stations nothing has served recently.
+ * The filter only ever trims stops: a variant it would cut below two stations
+ * keeps its full sequence, so a whole variant or direction never disappears
+ * because its trips fell outside the recent window.
+ * @param stopIds - The variant's stop ids in running order.
+ * @param idToCanon - Raw stop id > canonical station id.
+ * @param active - Recently served stations, or null to keep every station.
+ * @returns The canonical station sequence.
+ */
+export function variantStations(
+  stopIds: readonly string[],
+  idToCanon: ReadonlyMap<string, string>,
+  active: ReadonlySet<string> | null,
+): string[] {
+  const all = collapseStations(stopIds, idToCanon, () => true);
+  if (!active) return all;
+  const served = collapseStations(stopIds, idToCanon, (c) => active.has(c));
+  return served.length >= 2 ? served : all;
+}
 
 /** A stop plotted on a map: the route, trip, stop and vehicle maps all take this. */
 export interface MapStop {
@@ -213,6 +277,8 @@ function usableDirections(pattern: RoutePattern): RoutePattern["directions"] {
  * @param routeId - AT route id.
  * @param mode - Route mode (only trains have platform headsigns to normalise).
  * @param directionsRaw - The pattern's usable variants, from {@link usableDirections}.
+ * @param filterRecent - Drop stations nothing served in the recent window; see
+ *   {@link recentStopFilterApplies}.
  * @returns Static shape data with uncoloured stops.
  * @throws {EmptyShapeError} When the route has nothing to draw.
  */
@@ -220,10 +286,14 @@ async function queryRouteShape(
   routeId: string,
   mode: string,
   directionsRaw: RoutePattern["directions"],
+  filterRecent: boolean,
 ): Promise<RouteShape> {
   // Not caught: a swallowed failure would read as a route that ran nowhere and
   // would be held for the day. Rejecting stores nothing, and the caller says so.
-  const activeStops = await getRecentStopIds(routeId);
+  // Short history skips the read entirely: every pattern stop is kept.
+  const activeStops = filterRecent
+    ? await getRecentStopIds(routeId, RECENT_STOP_DAYS)
+    : new Set<string>();
 
   const patternStopIds = [
     ...new Set(Object.values(directionsRaw).flatMap((d) => d.variants.flatMap((v) => v.stopIds))),
@@ -285,7 +355,7 @@ async function queryRouteShape(
   const activeStations = new Set<string>();
   for (const s of stopDocs)
     if (activeStops.has(s.id)) activeStations.add(idToCanon.get(s.id) ?? s.id);
-  const filterActive = activeStations.size > 0;
+  const active = activeStations.size > 0 ? activeStations : null;
 
   // Remap + dedupe each variant's stop sequence to canonical stations (dropping
   // inactive stations), normalise train headsigns, then merge variants that
@@ -294,12 +364,7 @@ async function queryRouteShape(
   for (const [dir, d] of Object.entries(directionsRaw)) {
     const merged = new Map<string, RouteVariant>();
     for (const v of d.variants) {
-      const seq: string[] = [];
-      for (const id of v.stopIds) {
-        const c = idToCanon.get(id) ?? id;
-        if (filterActive && !activeStations.has(c)) continue;
-        if (seq[seq.length - 1] !== c) seq.push(c);
-      }
+      const seq = variantStations(v.stopIds, idToCanon, active);
       if (seq.length < 2) continue;
       const key = seq.join(">");
       const existing = merged.get(key);
@@ -530,11 +595,14 @@ async function loadRouteShape(
 ): Promise<RouteShape> {
   const directionsRaw = usableDirections(await getRoutePattern(routeId));
   if (Object.keys(directionsRaw).length === 0) return emptyShape();
+  // The filter flag is in the key so the first mature day rebuilds rather than
+  // serving the unfiltered shape, and a short-history entry turns over hourly.
+  const filterRecent = recentStopFilterApplies();
   try {
     const stored = await unstable_cache(
-      async () => toStored(await queryRouteShape(routeId, mode, directionsRaw)),
-      ["route-shape-v1", routeId, latestId, mode],
-      { revalidate: DAY_REVALIDATE },
+      async () => toStored(await queryRouteShape(routeId, mode, directionsRaw, filterRecent)),
+      ["route-shape-v2", routeId, latestId, mode, filterRecent ? "recent" : "all"],
+      { revalidate: filterRecent ? DAY_REVALIDATE : HOUR_REVALIDATE },
     )();
     return fromStored(stored);
   } catch (err) {

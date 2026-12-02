@@ -3,10 +3,12 @@
 // Client wrapper that lazy-loads the Leaflet stop map with a skeleton placeholder.
 
 import type { FocusVehicle, OffRoutePoint } from "@/components/map/StopMap";
+import { TILE_ORIGINS } from "@/lib/map/tiles";
 import type { Mode } from "@/lib/mode";
 import type { MapStop } from "@/lib/route/view";
 import dynamic from "next/dynamic";
 import type { JSX } from "react";
+import { preconnect } from "react-dom";
 
 /**
  * Placeholder shown while the Leaflet chunk loads. Fills its parent (`h-full`)
@@ -72,6 +74,8 @@ interface StopMapWrapperProps {
  * @returns The sized map container.
  */
 export default function StopMapWrapper({ className, ...props }: StopMapWrapperProps): JSX.Element {
+  // Open the tile hosts' connections while the Leaflet chunk is still loading.
+  for (const origin of TILE_ORIGINS) preconnect(origin);
   // The wrapper owns the height so both the map and its loading placeholder
   // (h-full) match it - no jump when the Leaflet chunk swaps in.
   return (

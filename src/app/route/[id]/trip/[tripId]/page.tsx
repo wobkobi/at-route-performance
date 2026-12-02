@@ -34,7 +34,7 @@ import { formatCount } from "@/lib/format";
 import { metresBetween } from "@/lib/geo/distance";
 import { modeOrBus, modeWord } from "@/lib/mode";
 import { cardPath, pageMetadata, parseTripCard } from "@/lib/og";
-import { routeHref, stopHref, vehicleHref } from "@/lib/page/hrefs";
+import { routeHref, stopHref, tripHref, vehicleHref } from "@/lib/page/hrefs";
 import { routeDisplayName, routeSlug } from "@/lib/route/slug";
 import { buildRouteView, type MapStop } from "@/lib/route/view";
 import { isSchoolBus } from "@/lib/school-bus";
@@ -98,6 +98,7 @@ export async function generateMetadata({
   const title = `${routeSlug(id)} trip${dayPart}`;
   const description = `Stop-by-stop punctuality of one ${routeSlug(id)} trip ${MEASURED_AGAINST}`;
   return pageMetadata({
+    path: tripHref(id, tripId),
     title,
     description,
     card: { title, path: cardPath(parseTripCard(id, tripId, d)) },

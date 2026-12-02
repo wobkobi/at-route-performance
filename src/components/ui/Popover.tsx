@@ -12,6 +12,38 @@ import {
   type RefObject,
 } from "react";
 
+/** Everything that can take focus by Tab, for keeping it inside an open panel. */
+const TABBABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Keep Tab inside a panel: from its last control Tab wraps to the first, and
+ * Shift+Tab from the first (or from the panel itself) wraps to the last. A
+ * control hidden by `display: none` has no client rects, so it is skipped.
+ * @param e - The key event on the panel.
+ * @param panel - The panel element.
+ */
+function trapTab(e: KeyboardEvent, panel: HTMLElement): void {
+  if (e.key !== "Tab") return;
+  const items = [...panel.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+    (el) => el.tabIndex >= 0 && el.getClientRects().length > 0,
+  );
+  const first = items[0];
+  const last = items.at(-1);
+  if (!first || !last) {
+    e.preventDefault();
+    return;
+  }
+  const at = document.activeElement;
+  if (e.shiftKey && (at === first || at === panel)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && at === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 /** What {@link usePopover} hands its trigger and {@link PopoverPanel}. */
 export interface PopoverState {
   /** Whether the panel is showing. */
@@ -105,7 +137,11 @@ export interface PopoverPanelProps {
  * anchors under the trigger's nearest positioned ancestor; a phone gets a sheet
  * across the bottom of the viewport instead, since an anchored panel off a
  * right-hand trigger would run off a 390px screen. Focus moves into the panel
- * when it opens, so the next Tab lands on its first control.
+ * when it opens, so the next Tab lands on its first control, and Tab then
+ * cycles inside it (see {@link trapTab}) until Escape, the backdrop or a pick
+ * closes it and focus goes back to the trigger. The backdrop already stops a
+ * pointer reaching the page, so a panel of either role is modal in practice;
+ * only a dialog says so with `aria-modal`.
  * @param props - Component props.
  * @param props.popover - The popover's state.
  * @param props.role - Dialog or group.
@@ -142,7 +178,10 @@ export function PopoverPanel({
         aria-modal={role === "dialog" ? true : undefined}
         aria-label={label}
         tabIndex={-1}
-        onKeyDown={popover.onKeyDown}
+        onKeyDown={(e) => {
+          popover.onKeyDown(e);
+          if (panelRef.current) trapTab(e, panelRef.current);
+        }}
         className={cn(
           "fixed inset-x-3 bottom-3 z-50 border border-at-border bg-at-surface text-left text-at-ink normal-case shadow-lg outline-none sm:absolute sm:inset-x-auto sm:top-full sm:bottom-auto sm:mt-1",
           align === "end" ? "sm:right-0" : "sm:left-0",

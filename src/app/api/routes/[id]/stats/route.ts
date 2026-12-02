@@ -3,7 +3,7 @@
 
 import { apiError, readFailed } from "@/lib/api-error";
 import { getRouteStats } from "@/lib/data";
-import { queryIssues, routeStatsQuery, type RouteStatsQuery } from "@/lib/validate";
+import { isPathId, queryIssues, routeStatsQuery, type RouteStatsQuery } from "@/lib/validate";
 import type { RouteByStop } from "@/types/api";
 import { NextResponse } from "next/server";
 
@@ -21,13 +21,15 @@ const SORT_FIELD: Record<RouteStatsQuery["sort"], keyof RouteByStop> = {
  * @param request - Request; query params validated by `routeStatsQuery`.
  * @param ctx - Route context holding the dynamic params.
  * @param ctx.params - Promise resolving to `{ id }` (the route id).
- * @returns JSON `{ route, summary, byStop }`; 400 on an invalid query, 503/500 on failure.
+ * @returns JSON `{ route, summary, byStop }`; 404 for an id no route could have,
+ *   400 on an invalid query, 503/500 on failure.
  */
 export async function GET(
   request: Request,
   ctx: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
   const { id } = await ctx.params;
+  if (!isPathId(id)) return apiError(404, "invalid_query", "No route has that id.");
   const sp = new URL(request.url).searchParams;
   const parsed = routeStatsQuery.safeParse(Object.fromEntries(sp));
   if (!parsed.success) {

@@ -15,16 +15,16 @@ export const PALETTE = {
   cosmic: "#773581",
   "anther-red": "#de0a2b",
   ink: "#001930",
-  muted: "#667583",
-  border: "#d1d6da",
-  bg: "#e9edf1",
+  muted: "#405364",
+  border: "#d9dde0",
+  bg: "#e6e8ea",
   surface: "#ffffff",
   "shore-pale": "#ebf5fb",
-  stripe: "#f4f6f8",
+  stripe: "#f2f4f5",
   ontime: "#0073bd",
   late: "#de0a2b",
   early: "#95c11f",
-  "early-strong": "#5b7a12",
+  "early-strong": "#597413",
 } as const;
 
 /** A palette token, the part of `--color-at-<key>` after the prefix. */

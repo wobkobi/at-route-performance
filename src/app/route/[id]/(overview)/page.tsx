@@ -1,6 +1,6 @@
 // src/app/route/[id]/(overview)/page.tsx
 // Route detail page with a day view (worst trips and route map) and
-// a week view of aggregated stats, toggled in the header. Version-stripped and
+// a week or month view of aggregated stats, toggled in the header. Version-stripped and
 // case-canonical slugs are enforced up front via redirects; the day view opens
 // on the same day as every other day page (see resolveShownDay).
 // The live AT calls (service alerts, live vehicles) start without awaiting so
@@ -8,7 +8,7 @@
 // board's LIVE badges still stream in through Suspense; the alert banner is
 // awaited, because it sits above the page body and streaming it in shoved
 // everything below it down as the reader arrived.
-// The week view skips the expensive trips query and the live vehicle fetch.
+// The week and month views skip the expensive trips query and the live vehicle fetch.
 import { AlertBanner } from "@/components/AlertBanner";
 import { RangeControls } from "@/components/date/RangeControls";
 import { DirectionFilter } from "@/components/filter/DirectionFilter";
@@ -24,7 +24,7 @@ import { SortHeader } from "@/components/SortHeader";
 import { WorstTripsBoard } from "@/components/trip/WorstTripsBoard";
 import { TripPunctualityStatStreamed } from "@/components/TripPunctualityStat";
 import { CELL_CLASS, DataTable, ROW_CLASS } from "@/components/ui/DataTable";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { NoRecords } from "@/components/ui/EmptyState";
 import { OffScheduleValue } from "@/components/ui/OffScheduleValue";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -70,8 +70,8 @@ import {
 import { cardPath, cardWhenSuffix, pageMetadata, parseRouteCard } from "@/lib/og";
 import { operatorHref, operatorOf } from "@/lib/operators";
 import { redirectKeepingQuery, routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
-import { resolveRequestedDay, resolveShownDay } from "@/lib/page/nav";
-import { dayRangeNav, periodRangeNav, type RangeWindow } from "@/lib/page/range";
+import { resolveRequestedDay, resolveRequestedMonth, resolveShownDay } from "@/lib/page/nav";
+import { dayRangeNav, periodRangeNav, type PeriodWindow } from "@/lib/page/range";
 import { resolveRange } from "@/lib/page/rankings";
 import { sortRows, tableSort, type SortColumn, type SortParamNames } from "@/lib/page/table-sort";
 import { withTripPenalty } from "@/lib/rider-wait";
@@ -197,9 +197,6 @@ const STOP_COLUMNS: SortColumn<RouteByStop>[] = [
 /** The Stops table's own names: `tsort` and `trev` belong to the trips board. */
 const STOP_SORT: SortParamNames = { sort: "ssort", rev: "srev" };
 
-/** The route page's windows: it has no month view. */
-const ROUTE_WINDOWS: readonly RangeWindow[] = ["day", "week"];
-
 /**
  * A direction chip's label, from the busiest variant's headsign read the way
  * every trip row reads one ({@link boundFor}): origin dropped, shouting undone,
@@ -248,6 +245,7 @@ export async function generateMetadata({
   const title = route ? (name ? `${label} · ${name}` : label) : `Route ${slug}`;
   const description = `On-time performance for ${name ?? label} ${MEASURED_AGAINST}`;
   return pageMetadata({
+    path: routeHref(slug),
     title,
     description,
     card: { title: `${title}${cardWhenSuffix(card)}`, path: cardPath(card) },
@@ -255,9 +253,9 @@ export async function generateMetadata({
 }
 
 /**
- * Route detail page: a day view (today's worst trips + route map) and a week
- * view (7-day aggregated stats from DailyRouteSummary). Toggle between them via
- * the Day / Week control in the header.
+ * Route detail page: a day view (today's worst trips + route map) and a week or
+ * month view (aggregated stats from DailyRouteSummary). Toggle between them via
+ * the Day / Week / Month control in the header.
  * @param root0 - Page props.
  * @param root0.params - Promise resolving to the dynamic route params `{ id }`.
  * @param root0.searchParams - Optional query params.
@@ -272,8 +270,10 @@ export default async function RoutePage({
 }): Promise<JSX.Element> {
   const { id: slug } = await params;
   const sp = (await searchParams) ?? {};
-  // The page has a day and a week view; any other window reads as the day.
-  const isWeekView = sp.window === "week";
+  // The page has a day view and a week or month view; any other window reads as the day.
+  const periodWindow: PeriodWindow | null =
+    sp.window === "week" || sp.window === "month" ? sp.window : null;
+  const isPeriodView = periodWindow !== null;
 
   // Case-insensitive lookup: /route/nx1 > /route/NX1; unknown slug > 404.
   const canonSlug = await findCanonicalRouteSlug(slug);
@@ -282,7 +282,7 @@ export default async function RoutePage({
 
   // A train line retired by the CRL rename keeps its Route row, so /route/STH
   // resolves rather than 404s; send it to the line that replaced it, which reads
-  // both lines' history. Only redirects once the successor has carried traffic.
+  // both lines' history.
   // next.config.ts sends the exact retired slugs first; this catches other cases (/route/sth).
   const successorSlug = await findSuccessorRouteSlug(slug);
   if (successorSlug) redirectKeepingQuery(routeHref(successorSlug), sp);
@@ -292,7 +292,7 @@ export default async function RoutePage({
   const now = await requestNow();
   const today = nzServiceDayString(now);
   const routePath = routeHref(slug);
-  if (!isWeekView) {
+  if (!isPeriodView) {
     clampDayParam(routePath, sp, today);
     dropTodayParam(routePath, sp, today);
   }
@@ -332,15 +332,23 @@ export default async function RoutePage({
     cancellations: "counted",
   };
 
-  // Week view period: an explicit ?period snaps to that week's seven service
-  // days; the rolling default (no param) covers the last seven, today included.
-  const periodParam = isWeekView ? resolveRequestedDay(sp.period) : null;
+  // Week or month view period: an explicit week ?period snaps to that week's
+  // seven service days, and the rolling week default (no param) covers the last
+  // seven, today included. A month with no param is the current calendar month.
+  const periodParam =
+    periodWindow === "month"
+      ? resolveRequestedMonth(sp.period)
+      : isPeriodView
+        ? resolveRequestedDay(sp.period)
+        : null;
   const { range: weekRange, label: weekPeriodLabel } = resolveRange(
-    "week",
+    periodWindow ?? "week",
     periodParam ?? undefined,
     now,
   );
-  const weekFigureNote = periodParam ? weekPeriodLabel : "last 7 days";
+  const weekFigureNote = periodWindow === "month" || periodParam ? weekPeriodLabel : "last 7 days";
+  // The window params every link out of a week or month view carries.
+  const periodLink = { window: periodWindow ?? undefined, period: periodParam ?? undefined };
 
   // Start the live AT calls without blocking the shell. They feed only the alert
   // banner, the diagram's alerted-stop highlights, and the trip board's LIVE
@@ -352,11 +360,11 @@ export default async function RoutePage({
   // rolling week ending today. On a past day the map would show where vehicles
   // are now, and since AT reuses trip ids every day, a past run would pick up
   // today's LIVE badge.
-  const isLiveView = isWeekView ? periodParam === null : serviceDate === today;
+  const isLiveView = isPeriodView ? periodParam === null : serviceDate === today;
   // Nothing on a past day is running, so the live-only filter only reads on today's board.
-  const liveOnly = !isWeekView && isLiveView && sp.tlive === "1";
+  const liveOnly = !isPeriodView && isLiveView && sp.tlive === "1";
   const vehiclesPromise =
-    isWeekView || !isLiveView
+    isPeriodView || !isLiveView
       ? Promise.resolve<LiveVehicle[]>([])
       : getLiveVehicles().catch(() => []);
   // Narrowed to this route and handed to the board unresolved: the rows, the
@@ -376,10 +384,10 @@ export default async function RoutePage({
   // day strip (the week strip already covers whole days); a school route has no stop times to
   // judge its trips by. Streamed into its cell, since judging a running day takes a moment.
   const tripPunctualityP =
-    !school && (isWeekView || hours == null)
+    !school && (isPeriodView || hours == null)
       ? getTripPunctualityOf(
-          isWeekView ? weekRange : range,
-          revalidateFor(isWeekView ? "week" : "day"),
+          isPeriodView ? weekRange : range,
+          revalidateFor(periodWindow ?? "day"),
           new Set([slug]),
         )
       : null;
@@ -388,7 +396,7 @@ export default async function RoutePage({
   // DB/geometry data the shell needs to render.
   const [trips, view, earliestDay, weekDays, cancelledTrips, detouredTripIds, tripWaits] =
     await Promise.all([
-      isWeekView
+      isPeriodView
         ? Promise.resolve([] as Awaited<ReturnType<typeof getRouteTripStats>>)
         : getRouteTripStats({
             routeId: slug,
@@ -398,14 +406,14 @@ export default async function RoutePage({
           }),
       buildRouteView(slug, byStop, routeMode),
       getEarliestDataDay(1),
-      // Rolling default covers the last seven service days, today included;
-      // a fixed period uses its week, Monday 4am to Monday 4am.
+      // Rolling default covers the last seven service days, today included; a
+      // fixed period uses its week, Monday 4am to Monday 4am, or its month.
       getRouteDailyStats(slug, weekRange.start, weekRange.end),
-      isWeekView
+      isPeriodView
         ? Promise.resolve([] as Awaited<ReturnType<typeof getCancelledTrips>>)
         : getCancelledTrips(slug, range),
-      isWeekView ? Promise.resolve<string[]>([]) : getDetouredTripIds(slug, range),
-      isWeekView
+      isPeriodView ? Promise.resolve<string[]>([]) : getDetouredTripIds(slug, range),
+      isPeriodView
         ? Promise.resolve<Awaited<ReturnType<typeof getTripRiderWait>>>({})
         : getTripRiderWait(range),
     ]);
@@ -413,8 +421,8 @@ export default async function RoutePage({
   const dayNav = dayRangeNav(shown, earliestDay, today);
   // The window controls: the day stepper, or the week stepper built as every
   // range page builds it. Their links carry the rest of the query from the URL.
-  const rangeNav = isWeekView
-    ? periodRangeNav(routePath, "week", sp.period, now, earliestDay, today).nav
+  const rangeNav = isPeriodView
+    ? periodRangeNav(routePath, periodWindow, sp.period, now, earliestDay, today).nav
     : dayNav;
   const linkDay = dayLinkParam(serviceDate, today);
   // A stop opens on the day shown; /stop has no week view, so the week view's stop links carry none.
@@ -503,7 +511,7 @@ export default async function RoutePage({
   // The direction and time chips each set their own param over the rest of the
   // view, so a chip changes one thing and carries everything else.
   const viewBase: LinkQuery = {
-    ...(isWeekView ? { window: "week", period: periodParam } : { day: requestedDay }),
+    ...(isPeriodView ? periodLink : { day: requestedDay }),
     ...viewParams,
   };
   /**
@@ -620,7 +628,7 @@ export default async function RoutePage({
             )
           }
           subtitle={subtitle !== title ? subtitle : undefined}
-          actions={<RangeControls basePath={routePath} nav={rangeNav} windows={ROUTE_WINDOWS} />}
+          actions={<RangeControls basePath={routePath} nav={rangeNav} />}
         >
           {operator && (
             <p className="mt-0.5 text-sm text-at-muted">
@@ -628,9 +636,7 @@ export default async function RoutePage({
               <Link
                 href={buildHref(
                   operatorHref(operator),
-                  isWeekView
-                    ? { window: "week", period: periodParam ?? undefined }
-                    : { day: requestedDay ?? undefined },
+                  isPeriodView ? periodLink : { day: requestedDay ?? undefined },
                 )}
                 className="at-link"
               >
@@ -643,9 +649,7 @@ export default async function RoutePage({
               href={buildHref("/compare", {
                 kind: "routes",
                 ids: slug,
-                ...(isWeekView
-                  ? { window: "week", period: periodParam ?? undefined }
-                  : { day: requestedDay ?? undefined }),
+                ...(isPeriodView ? periodLink : { day: requestedDay ?? undefined }),
               })}
               className="at-link"
             >
@@ -681,14 +685,14 @@ export default async function RoutePage({
               Object.entries(viewBase).map(([k, v]) => [k, v ?? undefined]),
             )}
             hours={hours}
-            nowHour={isLiveView && !isWeekView ? nzLocalHour(now) : null}
+            nowHour={isLiveView && !isPeriodView ? nzLocalHour(now) : null}
           />
         </div>
       </div>
 
       <RouteAlertBannerSection alertsPromise={alertsPromise} slug={slug} live={isLiveView} />
 
-      {isWeekView ? (
+      {isPeriodView ? (
         <>
           {/* Week stats summary */}
           <Panel>
@@ -733,9 +737,9 @@ export default async function RoutePage({
           {(activeDir != null || hours != null) && (
             <p className="text-xs text-at-muted">
               {activeDir != null &&
-                "The week's figures cover both directions; the map and diagram pick out this one. "}
+                `The ${periodWindow}'s figures cover both directions; the map and diagram pick out this one. `}
               {hours != null &&
-                "They cover the whole of each day as well: a part of the day narrows the day view, not the week."}
+                `They cover the whole of each day as well: a part of the day narrows the day view, not the ${periodWindow}.`}
             </p>
           )}
 
@@ -748,6 +752,17 @@ export default async function RoutePage({
                 day: dayLinkParam(date, today),
                 heading: activeDir == null ? undefined : String(activeDir),
               })
+            }
+            empty={
+              <NoRecords
+                inset
+                range={weekRange}
+                nav={rangeNav}
+                todayHref={routePath}
+                className="px-4 py-6"
+              >
+                No arrivals were recorded for this route in this {periodWindow}.
+              </NoRecords>
             }
           />
 
@@ -820,11 +835,17 @@ export default async function RoutePage({
                 one absence told two ways. Named here so a quiet day, a day the
                 filters emptied and a day with no data read differently. */}
             {summary === null && (
-              <EmptyState inset className="border-t border-at-border px-4 py-3">
+              <NoRecords
+                inset
+                range={range}
+                nav={dayNav}
+                todayHref={routePath}
+                className="border-t border-at-border px-4 py-3"
+              >
                 No arrivals recorded for this route
                 {hours != null ? " in this part of the day" : " on this day"}, so there is nothing
                 to average.
-              </EmptyState>
+              </NoRecords>
             )}
           </Panel>
 
@@ -864,17 +885,16 @@ export default async function RoutePage({
                 )}
               </div>
 
-              <section aria-labelledby="route-stops" className="space-y-3">
-                <SectionHeading id="route-stops">Stops</SectionHeading>
-                {byStop.length === 0 ? (
-                  <EmptyState>
-                    No stop-level arrivals recorded for this route on this day.
-                  </EmptyState>
-                ) : (
-                  // Opened by a sort, which reloads the page and would otherwise fold
-                  // the table the reader just sorted away. The heading sits outside
-                  // the summary, which is a button to assistive tech and drops any
-                  // heading inside it from the outline.
+              {/* Left out on a day with no stop readings: the strip's own empty
+                  state above already says the day recorded nothing, and a second
+                  heading over a second "nothing" only pushes the map down. */}
+              {byStop.length > 0 && (
+                <section aria-labelledby="route-stops" className="space-y-3">
+                  <SectionHeading id="route-stops">Stops</SectionHeading>
+                  {/* Opened by a sort, which reloads the page and would otherwise fold
+                      the table the reader just sorted away. The heading sits outside
+                      the summary, which is a button to assistive tech and drops any
+                      heading inside it from the outline. */}
                   <details
                     className="group at-card"
                     open={sp.ssort !== undefined || sp.srev !== undefined}
@@ -935,8 +955,8 @@ export default async function RoutePage({
                       </p>
                     )}
                   </details>
-                )}
-              </section>
+                </section>
+              )}
             </div>
             <div className="min-w-0 space-y-4">
               <RouteMapDiagram

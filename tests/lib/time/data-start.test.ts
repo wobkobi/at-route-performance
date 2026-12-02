@@ -9,6 +9,7 @@ import {
   DATA_START_SHORT,
   dataStartDate,
   isBeforeDataStart,
+  isEarlyArchive,
   rangeIsEmpty,
 } from "@/lib/time/data-start";
 import {
@@ -83,5 +84,18 @@ describe("DATA_START_LABEL", () => {
   it("has a short form that names the same day", () => {
     const { mo, d } = parseYmd(DATA_START_DAY);
     expect(DATA_START_SHORT).toBe(`${d} ${MONTH_NAMES[mo - 1]?.slice(0, 3)}`);
+  });
+});
+
+describe("isEarlyArchive", () => {
+  it("holds for a day before the archive and for its first week", () => {
+    expect(isEarlyArchive(nzServiceDayRange("2026-12-02"))).toBe(true);
+    expect(isEarlyArchive(nzServiceDayRange(DATA_START_DAY))).toBe(true);
+    expect(isEarlyArchive(nzServiceDayRange("2026-12-09"))).toBe(true);
+  });
+
+  it("stops holding from the archive's eighth day", () => {
+    expect(isEarlyArchive(nzServiceDayRange("2026-12-10"))).toBe(false);
+    expect(isEarlyArchive(nzServiceDayRange("2027-03-01"))).toBe(false);
   });
 });

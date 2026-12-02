@@ -30,27 +30,39 @@
 
   /* Neutrals derived from Ocean (AT has no grey); surfaces white */
   --color-at-ink: #001930;
-  --color-at-muted: #667583;
-  --color-at-border: #d1d6da;
+  /* Secondary text and no-data marks: Ocean's 75% tint (brand identity guide
+     p10). 6.48:1 on at-bg, the darkest ground it sits on (7.21 on stripe, 7.19
+     on shore-pale, 7.33 on the .at-worst tint, 7.96 on white), so small muted
+     text clears AA everywhere. The guide's 50% tint is only 2.92 on the old
+     #e9edf1 ground. */
+  --color-at-muted: #405364;
+  /* Ocean's 15% tint, the palest step in the guide. */
+  --color-at-border: #d9dde0;
   /* An inert fill, not the page ground: map tiles yet to load, the empty part of
-     a bar, a muted count badge. The page itself is white, as at.govt.nz is. */
-  --color-at-bg: #e9edf1;
+     a bar, a muted count badge. The page itself is white, as at.govt.nz is.
+     Ocean at 10%: the guide stops at 15%, which is the border, so this follows
+     at.govt.nz's 10% tints, as shore-pale does. */
+  --color-at-bg: #e6e8ea;
   --color-at-surface: #ffffff;
   /* Pale Shore tint (at.govt.nz tint-shore-10) for icon badges, section bands
      and table heads - the last of those is what `.at-table thead` uses there. */
   --color-at-shore-pale: #ebf5fb;
   /* Every other row of a table or ranked list: neutral, so it never reads as
-     the Shore hover, and faint enough that a hovered row still stands out. */
-  --color-at-stripe: #f4f6f8;
+     the Shore hover, and faint enough that a hovered row still stands out.
+     Ocean at 5%. */
+  --color-at-stripe: #f2f4f5;
 
   /* Semantic status */
   --color-at-ontime: #0073bd;
   --color-at-late: #de0a2b;
   --color-at-early: #95c11f;
-  /* Early darkened for text and thin marks: #95c11f is about 2.1:1 on white,
-     this is about 5:1, level with late and on time. Fills and swatches keep
-     the brand green. */
-  --color-at-early-strong: #5b7a12;
+  /* Early darkened for text and for any mark that carries meaning (bar
+     segments, key dots, rings): Bright Green +40% black (brand identity guide
+     p10). #95c11f is 2.12:1 on white, short of the 3:1 a graphic needs; this is
+     5.34:1, level with late and on time. The guide's +25% shade is 3.65, too
+     faint for text. The brand green stays for fills that hold ink text, such
+     as the early badge. */
+  --color-at-early-strong: #597413;
 
   /* The shame flame, one colour per thing it counts: hours on today's board,
      days in a row on a board, and days a board crowned the route, which is the
@@ -77,9 +89,6 @@
 @utility font-book {
   font-weight: 400;
 } /* Online body */
-@utility font-light {
-  font-weight: 300;
-} /* Print body (use judiciously on web) */
 
 /* Kerning & tracking per guide: zero tracking, optical kerning */
 @utility kern {

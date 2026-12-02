@@ -32,6 +32,152 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.2] - 2026-12-03
+
+### Fixed
+
+- The share-card canonical-URL test decodes every encoded colon in the path, not only the first
+
+## [2.60.1] - 2026-12-03
+
+### Changed
+
+- The CRL train lines keep only the redirects from their old URLs (/route/STH to /route/S-C,
+  /route/EAST and /route/WEST to /route/E-W, /route/ONE to /route/O-W); route reads, rankings, trip
+  punctuality and the directory no longer fold a retired line into its successor, since the archive
+  holds no data from before the rename
+
+## [2.60.0] - 2026-12-03
+
+### Added
+
+- A "Find a route or stop" search sits on the home page and the 404 page and behind a Search button
+  in the header; it finds every route AT publishes, including ones with no data in the window, and
+  stops as you type
+- On a phone the nav shows Overview, Live, Routes and Shame, with the rest behind a More button, so
+  the tabs fit one row
+- The route page has a Month view beside Day and Week
+- An empty day, week or month says why and offers a way on: when records only started recently it
+  says so, and it links to what is running now and, on a past day, to today so far
+- The stop page can narrow its departures to one route with a row of route chips, and links straight
+  to its departures
+- The live map takes a route number and narrows the map to that route's vehicles and line (also from
+  `/live?route=`), and on a touch screen it pans with two fingers so a page scroll no longer drags
+  the map
+- The Routes, Operators and Compare pages list the routes and operators with no data in the window
+  last, rather than leaving them out, so a search still finds them
+- Clearer wording: "Flagged as cancelled" with "Includes trips that ran anyway", a "Late or early"
+  filter, "On a trip now" on the vehicles page, and the verdict scale written out under the fleet
+  verdict
+- On a phone the header search, the route table's dividers, the operators table and the stop page
+  fit the screen without overflowing
+- Before today has enough arrivals to show, the day stepper's note links to the live page, the way
+  to what is happening today
+
+## [2.59.8] - 2026-12-03
+
+### Fixed
+
+- Secondary text is darker, at 6.5:1 or better on every ground it sits on, and the site's greys
+  follow the 75%, 15%, 10% and 5% tints of Ocean from the AT brand guide
+- Early arrivals are drawn in the darker green everywhere a mark carries meaning (bar segments, key
+  dots, rings and the stop colours on maps and diagrams), since the brand green is 2.1:1 on white;
+  the faintest stop colour now clears 3:1, and a stop with no data is drawn muted rather than in the
+  near-invisible border grey
+- The route strip's stop links are one tab stop that the arrow keys, Home and End move along, so a
+  60-stop route no longer takes 60 presses of Tab to get past
+- Popover panels keep Tab inside them until closed, tooltips stay open while the mouse is over them
+  and close on Escape, and the split bar's notes do the same
+- The date picker's calendar moves by arrow keys, Home, End and Page Up or Down on one tab stop, in
+  the Day, Week and Month views alike
+- The stop and route maps are named for what they show
+
+## [2.59.7] - 2026-12-03
+
+### Changed
+
+- The Gotham Narrow fonts load as woff2 files cut to the Latin ranges the site uses (macrons
+  included), about a sixth of the size of the OTFs, and only the body weight is preloaded; the
+  unused Light weight is no longer loaded at all
+- Maps open their connections to the tile servers while the map code is still loading, and take
+  standard-resolution tiles on a phone-width screen, about a quarter of the bytes of the sharper
+  ones
+- Maps are named regions for screen readers, so a keyboard user landing on one hears what it shows
+- The network lines the live map draws are cached in the browser for a day as well as on the CDN
+- Pages name their own canonical URL, so a link with extra query parameters is not indexed as a page
+  of its own
+
+## [2.59.6] - 2026-12-03
+
+### Security
+
+- The cron endpoints refuse to run (500) when `CRON_SECRET` is shorter than 32 characters, so a
+  guessable secret fails closed; generate one with `openssl rand -base64 32`
+- A refused cron call logs the client address from Cloudflare's `cf-connecting-ip` header first,
+  which the tunnel sets to the real client, rather than a forwarded-for header the client can write
+- The Docker containers drop every Linux capability, since the site and scheduler need none
+- The Docker publish workflow pins its actions to commit hashes rather than movable tags
+
+## [2.59.5] - 2026-12-03
+
+### Fixed
+
+- The route diagram keeps every timetabled stop until the archive holds enough days to tell a stop
+  the route never serves from one it has not reached yet, so a new archive no longer drops real
+  stops from the diagram
+- The area filters on the Routes page draw on the completed days since the archive started, plus
+  today's running day while there are too few of them, so on the archive's first days they still
+  place routes in their areas
+- A week or month that ends before the archive starts redirects to the first one on record, rather
+  than showing an empty window
+- Shame streaks stop counting back at the archive's start, and the share card, the rank arrows and
+  the nightly warm-up skip windows that predate it, so the arrows no longer rank every route as new
+  against a part-empty previous window
+- The route stats endpoint clamps its window to the archive and to today and answers at most 31
+  days, and the route endpoints answer 404 for an id that could not be a route
+- A share-card URL not in the form pages link to redirects to that form, so only one copy of each
+  card is rendered and cached
+
+## [2.59.4] - 2026-12-03
+
+### Fixed
+
+- The lines that replaced the retired train lines in the CRL rename are listed in the route
+  directory whether or not they have carried traffic yet, and a retired line's page sends readers to
+  its successor straight away
+- The route directory lists the routes in AT's current timetable, read off the newest sync, rather
+  than every route seen in the last two days; this applies to the directory only
+- Route slug lookups are answered from the in-memory route table, so a junk or full-id URL no longer
+  creates a cache entry of its own
+- A stop search that finds nothing is not cached, so a stop added by a sync shows up at once
+- The list of busiest routes is not held for a day when it comes back empty, so one bad read no
+  longer leaves the route pages without prerendered entries until the next day
+
+## [2.59.3] - 2026-12-03
+
+### Fixed
+
+- `/api/health` now answers 503 when no realtime poll has landed in the last ten minutes, with the
+  age of the newest one in `lastIngestAgeSec`, so an uptime monitor sees a stalled ingest rather
+  than a healthy database; the smoke test accepts that 503 as long as the database itself is up
+- The scheduler logs a warning when a poll answers 200 but held writes back because the database was
+  unreachable or too slow, saying whether they were spooled for replay or lost
+- A realtime poll with `?debug=1` breaks its stop-time counts down by route and counts the updates
+  it skipped for a missing trip, route or stop id, to tell why a route (such as a ferry) has no
+  arrivals
+- The ingest spool is capped in size and age and clears stale temporary files, so a long database
+  outage cannot fill the disk
+- The nightly aggregate catches up to three earlier days from the last month that have arrivals but
+  did not roll up whole, so a missed night or a failed sub-pass is retried rather than lost, and a
+  day whose sub-pass failed is recorded as failed
+- An arrival replayed from an older poll no longer overwrites a newer reading of the same arrival
+- Stop-time updates with an empty or non-text trip, route or stop id are skipped rather than stored
+- The route and pattern sync checks every batch's write errors and records the sync as failed when
+  any batch failed, instead of reporting it complete
+- The cleanup job's guard against a jump in its cutoff allows for the nights since its last run, so
+  a gap of a few nights no longer leaves it refusing every night until forced
+- The cron setup notes describe the catch-up rule and the held-writes warning
+
 ## [2.59.2] - 2026-12-03
 
 ### Fixed

@@ -215,6 +215,29 @@ export function dueJobs(now: number, fired: Map<string, number>): string[] {
 }
 
 /**
+ * The warning line for a 200 that still held writes back. A poll that finds the
+ * database down spools its rows and answers 200, so the status line alone reads
+ * as healthy through a whole outage; the body's `held` count is what says
+ * otherwise. Anything that is not JSON, or holds nothing, gets no warning.
+ * @param path - The endpoint path.
+ * @param body - The response body as text.
+ * @returns The line to log, or null when the run held nothing.
+ */
+export function heldWarning(path: string, body: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const { held, spooled } = parsed as { held?: unknown; spooled?: unknown };
+  if (typeof held !== "number" || held <= 0) return null;
+  const where = spooled === true ? "spooled for replay" : "NOT spooled, rows lost";
+  return `WARN ${path} held ${held} write${held === 1 ? "" : "s"} (database unreachable or too slow), ${where}`;
+}
+
+/**
  * POST one endpoint and log how it went. Never throws: a failed job is a log
  * line, and the loop carries on.
  * @param appUrl - The app's origin.
@@ -230,8 +253,12 @@ async function fire(appUrl: string, secret: string, path: string): Promise<void>
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const line = `${res.status} ${path} ${Date.now() - started}ms`;
-    if (res.ok) console.log(line);
-    else console.error(`${line} ${(await res.text()).slice(0, 300)}`);
+    const body = await res.text();
+    if (res.ok) {
+      console.log(line);
+      const warning = heldWarning(path, body);
+      if (warning) console.warn(warning);
+    } else console.error(`${line} ${body.slice(0, 300)}`);
   } catch (err) {
     console.error(
       `ERR ${path} ${Date.now() - started}ms ${err instanceof Error ? err.message : String(err)}`,

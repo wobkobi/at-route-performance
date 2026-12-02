@@ -51,12 +51,13 @@ import {
 import { ON_TIME_LATE_SEC } from "@/lib/on-time";
 import { filterLiveHours, resolveShownDay } from "@/lib/page/nav";
 import type { PeriodWindow } from "@/lib/page/range";
-import { periodRangeNav } from "@/lib/page/range";
+import { clampPeriod, periodRangeNav } from "@/lib/page/range";
 import { isCrownable, pickWorst } from "@/lib/page/shame";
 import { summariseRows, visibleRows } from "@/lib/rankings";
 import { routeDisplayName, routeSubtitle } from "@/lib/route/slug";
 import { aggregateWeek } from "@/lib/route/week";
 import { schoolAllows } from "@/lib/school-bus";
+import { clampRangeToDataStart, clampServiceDate } from "@/lib/time/data-start";
 import { formatGtfsTime, nzClockTime } from "@/lib/time/format";
 import {
   dayRangeLabel,
@@ -80,6 +81,17 @@ import { boundFor } from "@/lib/trip/departure-label";
 import { dayVerdict } from "@/lib/verdict";
 import type { FleetSummary, ShameRouteRow, ShameTrip } from "@/types/dashboard";
 import type { SubjectBodyProps } from "./card-layout";
+
+/**
+ * A card's asked-for day, clamped into the archive as the page's own `?day`
+ * redirect would clamp it, so an old link's card shows the day its page opens on.
+ * @param day - The validated day, or null for the shown day.
+ * @param today - Today's service date; read from the clock when omitted.
+ * @returns The day to resolve, or null.
+ */
+function cardDay(day: string | null, today: string = nzServiceDayString()): string | null {
+  return day === null ? null : clampServiceDate(day, today);
+}
 
 /** What the home card shows once its view is resolved. */
 export interface HomeCardData {
@@ -109,7 +121,7 @@ export async function homeCardData(card: HomeCard): Promise<HomeCardData> {
   const today = nzServiceDayString();
   const filter = { mode: card.mode, schools: card.schools };
   if (card.window === "day") {
-    const { range, serviceDate } = await resolveShownDay(card.day, today);
+    const { range, serviceDate } = await resolveShownDay(cardDay(card.day, today), today);
     const rows = await getRankings(range, TODAY_REVALIDATE);
     return {
       when: serviceDayLabel(serviceDate),
@@ -141,7 +153,10 @@ async function resolvePeriod(
   const today = nzServiceDayString();
   const [latest, earliest] = await Promise.all([getLatestEventDate(), getEarliestDataDay(1)]);
   const anchor = latest ?? new Date();
-  const { range } = periodRangeNav("/", window, rawPeriod ?? undefined, anchor, earliest);
+  // Clamped here because the card must answer: periodRangeNav redirects a
+  // period that ends before the archive, which a page wants and an image does not.
+  const shownPeriod = clampPeriod(window, rawPeriod, today);
+  const { range } = periodRangeNav("/", window, shownPeriod ?? undefined, anchor, earliest, today);
   // Name the days the figures cover: a week's dates up to today, not beyond.
   const dates = serviceDatesInRange(range);
   const shown = dates.filter((d) => d <= today);
@@ -150,7 +165,9 @@ async function resolvePeriod(
   return {
     range,
     when:
-      window === "month" ? monthLabel(rawPeriod ?? nzMonthKey(anchor)) : dayRangeLabel(first, last),
+      window === "month"
+        ? monthLabel(shownPeriod ?? nzMonthKey(anchor))
+        : dayRangeLabel(first, last),
     complete: (dates.at(-1) ?? today) < today,
   };
 }
@@ -180,7 +197,7 @@ export async function routeCardData(card: RouteCard): Promise<SubjectCardData | 
   const slug = (await findSuccessorRouteSlug(canon)) ?? canon;
   const today = nzServiceDayString();
 
-  const { range, serviceDate: date } = await resolveShownDay(card.day, today);
+  const { range, serviceDate: date } = await resolveShownDay(cardDay(card.day, today), today);
   const stats = await getRouteStats({
     routeId: slug,
     from: range.start,
@@ -199,8 +216,11 @@ export async function routeCardData(card: RouteCard): Promise<SubjectCardData | 
   const subname = route ? routeSubtitle({ ...route, slug }) : null;
 
   if (card.window === "week") {
-    const fixed = card.period ? nzWeekRange(card.period) : null;
-    const week = aggregateWeek(await getRouteDailyStats(slug, fixed?.start, fixed?.end));
+    const period = clampPeriod("week", card.period, today);
+    const fixed = period ? nzWeekRange(period) : null;
+    // The label names the calendar week; the read starts at the archive floor.
+    const read = fixed ? clampRangeToDataStart(fixed) : null;
+    const week = aggregateWeek(await getRouteDailyStats(slug, read?.start, read?.end));
     const lastDay = fixed ? serviceDatesInRange(fixed).at(-1) : undefined;
     return {
       eyebrow: `Route · ${fixed ? weekLabel(fixed) : "Last 7 days"}`,
@@ -252,7 +272,8 @@ export async function routeCardData(card: RouteCard): Promise<SubjectCardData | 
  * @returns The card, or null when nothing knows this run.
  */
 export async function tripCardData(card: TripCard): Promise<SubjectCardData | null> {
-  const day = card.day ? nzServiceDayRange(card.day) : await getLatestTripDay(card.tripId);
+  const shownDay = cardDay(card.day);
+  const day = shownDay ? nzServiceDayRange(shownDay) : await getLatestTripDay(card.tripId);
   const [timeline, flag, scheduled, headsign] = await Promise.all([
     getTripTimeline(card.tripId, card.id, day ?? undefined),
     getTripCancellation(card.tripId, day),
@@ -323,7 +344,7 @@ export async function tripCardData(card: TripCard): Promise<SubjectCardData | nu
  * @returns The card, or null when no such stop exists.
  */
 export async function stopCardData(card: StopCard): Promise<SubjectCardData | null> {
-  const { range, serviceDate: date } = await resolveShownDay(card.day);
+  const { range, serviceDate: date } = await resolveShownDay(cardDay(card.day));
   const stats = await getStopStats(card.id, range, LIVE_DAY_REVALIDATE);
   if (!stats) return null;
   const { summary } = stats;
@@ -430,7 +451,7 @@ async function shameDay<T extends { hours: unknown[] }>(
   card: ShameCard,
   fetch: (range: DateRange) => Promise<T>,
 ): Promise<{ date: string; data: T }> {
-  const { range, serviceDate } = await resolveShownDay(card.day);
+  const { range, serviceDate } = await resolveShownDay(cardDay(card.day));
   return { date: serviceDate, data: await fetch(range) };
 }
 
@@ -599,7 +620,7 @@ export async function listCardData(card: ListCard): Promise<SubjectCardData> {
   let complete: boolean;
   let data: Awaited<ReturnType<typeof fetch>>;
   if (card.window === "day") {
-    const { range, serviceDate } = await resolveShownDay(card.day, today);
+    const { range, serviceDate } = await resolveShownDay(cardDay(card.day, today), today);
     data = await fetch(range);
     when = serviceDayLabel(serviceDate);
     complete = serviceDate < today;

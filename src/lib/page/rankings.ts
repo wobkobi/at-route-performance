@@ -93,10 +93,26 @@ export function resolveRange(
 }
 
 /**
+ * The previous window as a comparison base: the whole window, or an empty one
+ * when the archive floor cuts into it. A clipped base holds fewer service days
+ * than the window it is compared with, so its routes rank on less data and the
+ * rank arrows would measure the archive's start rather than any real movement.
+ * Judged against the floor, not by counting days: March is not short of data
+ * because February has fewer days.
+ * @param range - The previous period's full range.
+ * @returns The range, or an empty window when any of it predates the archive.
+ */
+function wholeOrEmpty(range: DateRange): DateRange {
+  const clamped = clampRangeToDataStart(range);
+  return clamped.start > range.start ? { start: range.end, end: range.end } : range;
+}
+
+/**
  * Range for the period immediately before the given window/period, used for
- * rank-movement comparison. Clamped to the archive floor, so the period before
- * the first one comes back as an empty window; the caller checks it with
- * `rangeIsEmpty` and skips the comparison rather than ranking every route as new.
+ * rank-movement comparison. A previous period that starts before the archive
+ * (so has fewer service days than a full one) comes back as an empty window; the
+ * caller checks it with `rangeIsEmpty` and skips the comparison rather than
+ * ranking every route against a short or missing base.
  * @param window - "week" or "month".
  * @param period - Explicit period key, or undefined for the rolling default.
  * @param anchor - Latest day with data.
@@ -108,11 +124,11 @@ export function resolvePrevRange(
   anchor: Date,
 ): DateRange {
   if (window === "month") {
-    return clampRangeToDataStart(nzMonthRange(shiftMonth(period ?? nzMonthKey(anchor), -1)));
+    return wholeOrEmpty(nzMonthRange(shiftMonth(period ?? nzMonthKey(anchor), -1)));
   }
-  if (period) return clampRangeToDataStart(nzWeekRange(shiftDays(period, -7)));
+  if (period) return wholeOrEmpty(nzWeekRange(shiftDays(period, -7)));
   // Step by service date rather than a fixed 7 * 24 h of milliseconds, which
   // lands an hour off the 4am boundary when the two windows straddle a DST switch.
   const prevDay = shiftDays(nzServiceDayString(anchor), -7);
-  return clampRangeToDataStart(nzLast7DaysRange(nzServiceDayRange(prevDay).start));
+  return wholeOrEmpty(nzLast7DaysRange(nzServiceDayRange(prevDay).start));
 }

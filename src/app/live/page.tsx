@@ -46,6 +46,7 @@ import { Suspense, type JSX } from "react";
 export const instant = false;
 
 export const metadata: Metadata = pageMetadata({
+  path: "/live",
   title: "Live now",
   description:
     "Every Auckland bus, train and ferry on a trip right now, on a map and by route, with how many are running late.",
@@ -59,6 +60,8 @@ interface LiveSearchParams {
   /** "1" sorts the column the other way. */
   rev?: string;
   all?: string;
+  /** A route number to open the map narrowed to. */
+  route?: string;
 }
 
 /** The table's sortable columns; the chips above offer the first two figures too. */
@@ -83,7 +86,7 @@ const SORT_LABEL: Record<LiveSort, string> = {
  * Live now page. The header, chips and map render at once; the figures and the
  * table wait on AT's feed in their own boundary.
  * @param root0 - Page props.
- * @param root0.searchParams - `mode`, sort (`sort`, `rev`) and `all`.
+ * @param root0.searchParams - `mode`, sort (`sort`, `rev`), `all` and the map's `route`.
  * @returns Page markup.
  */
 export default async function LivePage({
@@ -94,6 +97,8 @@ export default async function LivePage({
   const sp = (await searchParams) ?? {};
   const mode = parseMode(sp.mode);
   const all = sp.all === "1";
+  // Only seeds the map's route box, so anything that is not a route number is dropped.
+  const route = sp.route && /^[A-Za-z0-9-]{1,10}$/.test(sp.route) ? sp.route : null;
   const { sort, head, keep } = tableSort(sp, COLUMNS, "running", (p) =>
     buildHref("/live", { mode: mode ?? undefined, ...p, all: all ? "1" : undefined }),
   );
@@ -117,11 +122,15 @@ export default async function LivePage({
 
       <section aria-labelledby="live-map" className="space-y-3">
         <SectionHeading id="live-map">Where they are</SectionHeading>
-        <LiveMapWrapper mode={mode} className="at-card h-[min(27.5rem,65svh)] sm:h-140" />
+        <LiveMapWrapper
+          mode={mode}
+          initialRoute={route}
+          className="at-card h-[min(27.5rem,65svh)] sm:h-140"
+        />
         <p className="text-xs text-at-muted">
           Tap a dot for its trip and vehicle, or a line for the routes on it. Buses are the small
           dots, and each line is drawn in its route&apos;s colour. The buttons above the map show or
-          hide each kind of dot and the lines.
+          hide each kind of dot and the lines, and a route number narrows the map to that route.
         </p>
       </section>
 

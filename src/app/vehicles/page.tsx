@@ -10,7 +10,7 @@ import { SchoolBusToggle } from "@/components/filter/SchoolBusToggle";
 import { ModeIcon } from "@/components/ModeIcon";
 import { SortHeader } from "@/components/SortHeader";
 import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { EmptyState, NoRecords } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ShowMore } from "@/components/ui/ShowMore";
 import { VehicleLiveBadge } from "@/components/VehicleLiveBadge";
@@ -68,6 +68,7 @@ import type { JSX } from "react";
 export const instant = false;
 
 export const metadata: Metadata = pageMetadata({
+  path: "/vehicles",
   title: "Hardest-worked vehicles",
   description:
     "Auckland's buses, trains and ferries ranked by how hard they were worked: hours in service, trips and stops.",
@@ -268,7 +269,7 @@ export default async function VehiclesPage({
           })}
           active={liveOnly}
         >
-          Live now
+          On a trip now
         </ChipLink>
       </div>
 
@@ -289,11 +290,13 @@ export default async function VehiclesPage({
       </ChipGroup>
 
       {rows.length === 0 ? (
-        <EmptyState>
-          {liveOnly
-            ? `No vehicle on a trip now ran ${windowPhrase(nav, period)}.`
-            : `No vehicles recorded ${windowPhrase(nav, period)}.`}
-        </EmptyState>
+        liveOnly ? (
+          <EmptyState>No vehicle on a trip now ran {windowPhrase(nav, period)}.</EmptyState>
+        ) : (
+          <NoRecords range={range} nav={nav} todayHref={buildHref("/vehicles", filters)}>
+            No vehicles recorded {windowPhrase(nav, period)}.
+          </NoRecords>
+        )
       ) : (
         <DataTable caption="Vehicles by time in service">
           <thead>

@@ -10,7 +10,6 @@
 
 import { median, pushTo } from "@/lib/collections";
 import { ON_TIME_LATE_SEC } from "@/lib/on-time";
-import { successorSlug } from "@/lib/route/lineage";
 import { routeSlug } from "@/lib/route/slug";
 import { roundTenth } from "@/lib/stats";
 import { nzLocalHour } from "@/lib/time/service-day";
@@ -215,10 +214,8 @@ export function applyPenalty<T extends PunctualityFields>(row: T, p: Penalty | u
 }
 
 /**
- * Fold each route's penalty into its ranking row. The rows fold a retired train
- * line into its successor (see foldLineageRows), so a penalty keyed by the
- * retired slug follows it there when only the successor has a row.
- * @param rows - Per-route rows, one per line.
+ * Fold each route's penalty into its ranking row.
+ * @param rows - Per-route rows, one per route.
  * @param penalties - Route slug to penalty.
  * @returns The rows with their penalties folded in.
  */
@@ -226,19 +223,12 @@ export function applyRoutePenalties<T extends PunctualityFields & { routeId: str
   rows: readonly T[],
   penalties: Record<string, Penalty>,
 ): T[] {
-  const slugs = new Set(rows.map((r) => routeSlug(r.routeId)));
-  const bySlug: Record<string, Penalty> = {};
-  for (const [slug, p] of Object.entries(penalties)) {
-    const successor = successorSlug(slug);
-    const key = !slugs.has(slug) && successor && slugs.has(successor) ? successor : slug;
-    bySlug[key] = bySlug[key] ? addPenalties(bySlug[key], p) : p;
-  }
-  return rows.map((r) => applyPenalty(r, bySlug[routeSlug(r.routeId)]));
+  return rows.map((r) => applyPenalty(r, penaltyForRoute(penalties, routeSlug(r.routeId))));
 }
 
 /**
- * One route's penalty from a slug-keyed set, including the lines it replaced,
- * since a route page reads its predecessors' history too.
+ * One route's penalty from a slug-keyed set. An own-property read, so a slug that
+ * names an Object prototype member finds nothing.
  * @param penalties - Route slug to penalty.
  * @param slug - The route's slug.
  * @returns The route's penalty, or undefined when it has none.
@@ -247,11 +237,7 @@ export function penaltyForRoute(
   penalties: Record<string, Penalty>,
   slug: string,
 ): Penalty | undefined {
-  let out: Penalty | undefined;
-  for (const [key, p] of Object.entries(penalties)) {
-    if (key === slug || successorSlug(key) === slug) out = out ? addPenalties(out, p) : p;
-  }
-  return out;
+  return Object.hasOwn(penalties, slug) ? penalties[slug] : undefined;
 }
 
 /**

@@ -159,12 +159,19 @@ describe("applyRoutePenalties", () => {
     on_time_pct: 100,
   });
 
-  it("matches penalties to rows by slug and folds a retired line into its successor", () => {
+  it("matches penalties to rows by slug, leaving a route with none untouched", () => {
     const out = applyRoutePenalties([row("NX1-203"), row("E-W-201"), row("70-203")], {
       NX1: { events: 100, delaySec: 100 * 600, lateEvents: 100 },
-      WEST: { events: 100, delaySec: 100 * 600, lateEvents: 100 },
+      "E-W": { events: 100, delaySec: 100 * 600, lateEvents: 100 },
     });
     expect(out.map((r) => r.on_time_pct)).toEqual([50, 50, 100]);
+  });
+
+  it("ignores a penalty keyed by a retired line", () => {
+    const out = applyRoutePenalties([row("E-W-201")], {
+      WEST: { events: 100, delaySec: 100 * 600, lateEvents: 100 },
+    });
+    expect(out.map((r) => r.on_time_pct)).toEqual([100]);
   });
 });
 

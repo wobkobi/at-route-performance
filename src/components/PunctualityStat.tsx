@@ -197,7 +197,10 @@ function AverageDetail({
           {split.magnitude > 0 && (
             <div className="mt-2 flex h-2 overflow-hidden bg-at-bg">
               <span className="bg-at-late" style={{ width: `${barPct(split.latePct)}%` }} />
-              <span className="bg-at-early" style={{ width: `${barPct(split.earlyPct)}%` }} />
+              <span
+                className="bg-at-early-strong"
+                style={{ width: `${barPct(split.earlyPct)}%` }}
+              />
             </div>
           )}
           <div className="mt-2 space-y-1 text-sm">
@@ -207,7 +210,7 @@ function AverageDetail({
               value={formatDuration(split.late)}
             />
             <BandRow
-              colour="bg-at-early"
+              colour="bg-at-early-strong"
               label="From running early"
               value={formatDuration(split.early)}
             />
@@ -362,12 +365,12 @@ export function PunctualityInfo({
               <div className="mt-2 flex h-2 overflow-hidden bg-at-bg">
                 <span className="bg-at-ontime" style={{ width: `${barPct(on_time_pct)}%` }} />
                 <span className="bg-at-late" style={{ width: `${barPct(late_pct)}%` }} />
-                <span className="bg-at-early" style={{ width: `${barPct(early_pct)}%` }} />
+                <span className="bg-at-early-strong" style={{ width: `${barPct(early_pct)}%` }} />
               </div>
               <div className="mt-2 space-y-1 text-sm">
                 <BandRow colour="bg-at-ontime" label="On time" value={formatPct(on_time_pct)} />
                 <BandRow colour="bg-at-late" label="Late" value={formatPct(late_pct)} />
-                <BandRow colour="bg-at-early" label="Early" value={formatPct(early_pct)} />
+                <BandRow colour="bg-at-early-strong" label="Early" value={formatPct(early_pct)} />
               </div>
             </>
           )}

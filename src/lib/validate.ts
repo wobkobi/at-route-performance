@@ -4,7 +4,14 @@
 // to the default instead of a 400.
 
 import { MODES } from "@/lib/mode";
-import { isRealDate, nzServiceDayRange, shiftDays, YMD_RE } from "@/lib/time/service-day";
+import { clampServiceDate } from "@/lib/time/data-start";
+import {
+  isRealDate,
+  nzServiceDayRange,
+  nzServiceDayString,
+  shiftDays,
+  YMD_RE,
+} from "@/lib/time/service-day";
 import { z } from "zod";
 
 /**
@@ -54,15 +61,37 @@ const serviceDateParam = z.preprocess(
     .optional(),
 );
 
-/** The longest window the route stats endpoint answers for, in service days. */
-export const MAX_STATS_DAYS = 92;
+/**
+ * The longest window the route stats endpoint answers for, in service days. An
+ * ad-hoc window is a raw ArrivalEvent scan with its own cache key, so it is kept
+ * to about a month: the pages' month views are the longest window they read.
+ */
+export const MAX_STATS_DAYS = 31;
+
+/**
+ * Clamp both ends of a stats window into `[DATA_START_DAY, today]`, so every
+ * spelling of the same reachable window (a `from` years before the archive, a
+ * `to` next year) shares one cache key and one scan.
+ * @param from - First service date asked for.
+ * @param to - Last service date asked for.
+ * @param today - Today's service date (injectable for tests).
+ * @returns The clamped pair.
+ */
+export function clampStatsWindow(
+  from: string,
+  to: string,
+  today: string = nzServiceDayString(),
+): { from: string; to: string } {
+  return { from: clampServiceDate(from, today), to: clampServiceDate(to, today) };
+}
 
 /**
  * Query parameters for a single route's stats. `from` and `to` are NZ service
  * days, both included, so a window runs from `from`'s 4am to the 4am after
- * `to`; they come as a pair, `to` not before `from`, at most
- * {@link MAX_STATS_DAYS} apart. Without them the window is the last 7 days.
- * Parses to the resolved `range` (null for the default) and the stop order.
+ * `to`; they come as a pair, `to` not before `from`. Both are clamped into the
+ * archive (see {@link clampStatsWindow}) and the clamped window may span at most
+ * {@link MAX_STATS_DAYS}. Without them the window is the last 7 days. Parses to
+ * the resolved `range` (null for the default) and the stop order.
  */
 export const routeStatsQuery = z
   .object({
@@ -82,19 +111,41 @@ export const routeStatsQuery = z
       });
     } else if (from && to && to < from) {
       ctx.addIssue({ code: "custom", path: ["to"], message: "to is before from" });
-    } else if (from && to && to > shiftDays(from, MAX_STATS_DAYS - 1)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["to"],
-        message: `the window is longer than ${MAX_STATS_DAYS} days`,
-      });
+    } else if (from && to) {
+      const window = clampStatsWindow(from, to);
+      if (window.to > shiftDays(window.from, MAX_STATS_DAYS - 1)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["to"],
+          message: `the window is longer than ${MAX_STATS_DAYS} days`,
+        });
+      }
     }
   })
-  .transform(({ from, to, sort }) => ({
-    range:
-      from && to ? { start: nzServiceDayRange(from).start, end: nzServiceDayRange(to).end } : null,
-    sort,
-  }));
+  .transform(({ from, to, sort }) => {
+    if (!from || !to) return { range: null, sort };
+    const window = clampStatsWindow(from, to);
+    return {
+      range: { start: nzServiceDayRange(window.from).start, end: nzServiceDayRange(window.to).end },
+      sort,
+    };
+  });
+
+/**
+ * A route or stop id as a URL path segment: AT's ids are letters, digits and a
+ * few separators (`NX1`, `WEST-201`, `133-202409`), never longer than this. A
+ * handler checks it before any read, so a junk id costs no cache key or query.
+ */
+const PATH_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+
+/**
+ * Whether a dynamic `[id]` segment could name a real route or stop.
+ * @param id - The decoded path segment.
+ * @returns True when the id matches the strict id pattern.
+ */
+export function isPathId(id: string): boolean {
+  return PATH_ID_RE.test(id);
+}
 
 /** Query parameters for the stop directory: one page of it. */
 export const stopsQuery = z.object({

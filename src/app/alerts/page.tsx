@@ -31,6 +31,7 @@ import type { JSX } from "react";
 export const instant = false;
 
 export const metadata: Metadata = pageMetadata({
+  path: "/alerts",
   title: "Service alerts",
   description:
     "Every AT service alert running now or coming up this week, with the routes and stops each one touches.",

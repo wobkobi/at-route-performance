@@ -148,8 +148,8 @@ function handled<T>(p: Promise<T>): Promise<T> {
  */
 export function loadPeriodBatch(view: PeriodView): PeriodBatch {
   const { window, mode, schools, period, range, anchor, filters } = view;
-  // The first week and the first month have no real previous window: resolvePrevRange
-  // clamps it away to nothing, and querying that would rank every route as a new entry.
+  // A previous window the archive floor cuts into is no fair base: resolvePrevRange
+  // returns it empty, and querying that would rank every route as a new entry.
   // Read under the same filters, so a rank arrow compares like with like (last
   // month's Saturdays against this month's).
   const prevRange = resolvePrevRange(window, period, anchor);

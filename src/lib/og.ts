@@ -301,6 +301,26 @@ export function parseCardQuery(query: URLSearchParams): Card {
 }
 
 /**
+ * The canonical card URL for a request whose query is not already in canonical
+ * form, or null when it is. Canonical means exactly the params {@link cardPath}
+ * writes for the parsed card, in its order: an extra, unknown, invalid or
+ * reordered param would otherwise render (and be cached as) one more copy of the
+ * same card, so any variation is sent to the one URL instead. Compared as
+ * decoded pairs rather than as strings, so a client that re-encodes a value
+ * differently cannot loop on the redirect.
+ * @param query - The `/api/og` request's search params.
+ * @returns The path to redirect to, or null to render.
+ */
+export function nonCanonicalCardRedirect(query: URLSearchParams): string | null {
+  const canonical = cardPath(parseCardQuery(query));
+  const want = [...new URLSearchParams(canonical.split("?")[1] ?? "")];
+  const got = [...query];
+  const same =
+    want.length === got.length && want.every(([k, v], i) => got[i]?.[0] === k && got[i][1] === v);
+  return same ? null : canonical;
+}
+
+/**
  * The filter part of an eyebrow ("Trains", "Buses incl. school", "School
  * buses"), or null when the card covers the whole network.
  * @param mode - The mode filter.
@@ -444,16 +464,22 @@ export function defaultShareCard(): ShareCard {
  *   layout's default (a template does not reach its own segment).
  * @param page.description - The tab and shared-link description.
  * @param page.card - The page's own card, when it has one.
+ * @param page.path - The page's canonical path (`/route/70`), resolved against
+ *   the layout's `metadataBase`. Left out, the page names no canonical: the
+ *   layout must not set one, since a child without its own would inherit it and
+ *   point every page at the home page.
  * @returns The metadata.
  */
 export function pageMetadata({
   title,
   description,
   card,
+  path,
 }: {
   title?: string;
   description: string;
   card?: ShareCard;
+  path?: string;
 }): Metadata {
   const image = card ?? defaultShareCard();
   const shared = card?.title ?? title ?? SITE_NAME;
@@ -461,6 +487,7 @@ export function pageMetadata({
   return {
     // A title key set to undefined would still replace the layout's default.
     ...(title === undefined ? {} : { title }),
+    ...(path === undefined ? {} : { alternates: { canonical: path } }),
     description,
     openGraph: { title: shared, description, siteName: SITE_NAME, type: "website", images },
     twitter: { card: "summary_large_image", title: shared, description, images },

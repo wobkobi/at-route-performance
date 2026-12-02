@@ -1,8 +1,8 @@
 // tests/scripts/scheduler.test.ts
 // The self-hosted scheduler's clock: Auckland wall time to instants, the two
-// daylight-saving days, and which jobs a tick fires.
+// daylight-saving days, which jobs a tick fires, and the warning a held poll logs.
 import { describe, expect, it } from "vitest";
-import { dailyDue, dueJobs, localClock, wallToInstant } from "../../scripts/scheduler";
+import { dailyDue, dueJobs, heldWarning, localClock, wallToInstant } from "../../scripts/scheduler";
 
 const MIN = 60_000;
 /**
@@ -154,5 +154,25 @@ describe("dueJobs", () => {
         if (p !== "/api/ingest/at") out.push(`${p} ${localClock(t).hhmm}`);
     }
     expect(out).toEqual([`${AGGREGATE} 02:59`, `${CLEANUP} 03:29`]);
+  });
+});
+
+describe("heldWarning", () => {
+  const AT = "/api/ingest/at";
+
+  it("warns when a 200 poll held writes back, saying whether they were spooled", () => {
+    expect(heldWarning(AT, JSON.stringify({ inserted: 0, held: 3, spooled: true }))).toBe(
+      "WARN /api/ingest/at held 3 writes (database unreachable or too slow), spooled for replay",
+    );
+    expect(heldWarning(AT, JSON.stringify({ held: 1, spooled: false }))).toBe(
+      "WARN /api/ingest/at held 1 write (database unreachable or too slow), NOT spooled, rows lost",
+    );
+  });
+
+  it("stays quiet for a poll that held nothing, or a body that is not the poll's JSON", () => {
+    expect(heldWarning(AT, JSON.stringify({ inserted: 400, held: 0, spooled: false }))).toBeNull();
+    expect(heldWarning(AT, JSON.stringify({ started: true }))).toBeNull();
+    expect(heldWarning(AT, "not json")).toBeNull();
+    expect(heldWarning(AT, "null")).toBeNull();
   });
 });

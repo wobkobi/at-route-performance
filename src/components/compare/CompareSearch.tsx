@@ -2,7 +2,8 @@
 
 // The compare picker: a search box whose matches update as you type, routes
 // filtered in the browser from the rows the page already holds, stops looked
-// up through /api/stops. The box is still a GET form, so Enter and a page with
+// up through /api/stops. A route with no arrivals in the window is still found,
+// and listed as a link to its own page, since it has nothing to compare. The box is still a GET form, so Enter and a page with
 // no script both land on the same list from the server.
 
 import { ModeIcon } from "@/components/ModeIcon";
@@ -18,6 +19,7 @@ import {
 } from "@/lib/compare";
 import type { StopMatch } from "@/lib/data";
 import { formatPct } from "@/lib/format";
+import { routeHref } from "@/lib/page/hrefs";
 import { buildHref } from "@/lib/utils";
 import Link from "next/link";
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
@@ -47,6 +49,8 @@ export interface CompareSearchProps {
   q: string;
   /** Every route with arrivals in the window, busiest first; empty for stops. */
   routes: CompareCandidate[];
+  /** Every other published route, with nothing in the window; empty for stops. */
+  idleRoutes: CompareCandidate[];
   /** The server's stop matches for `q`, so the first paint needs no lookup. */
   stopMatches: CompareCandidate[];
   /** What to offer before anything is typed: the busiest routes; none for stops. */
@@ -63,6 +67,7 @@ export interface CompareSearchProps {
  * @param props.view - The window params every link keeps.
  * @param props.q - The search the page was opened with.
  * @param props.routes - Every route with arrivals in the window, busiest first.
+ * @param props.idleRoutes - Every other published route.
  * @param props.stopMatches - The server's stop matches for `q`.
  * @param props.suggestions - What to offer before anything is typed.
  * @param props.phrase - How the window reads, for the empty route search.
@@ -74,6 +79,7 @@ export function CompareSearch({
   view,
   q,
   routes,
+  idleRoutes,
   stopMatches,
   suggestions,
   phrase,
@@ -113,9 +119,11 @@ export function CompareSearch({
   }, [kind, want, stops.q]);
 
   let matches: CompareCandidate[] = [];
+  let idle: CompareCandidate[] = [];
   let pending = false;
   if (kind === "routes") {
     matches = matchRoutes(routes, want, ids);
+    idle = matchRoutes(idleRoutes, want, ids, Math.max(0, COMPARE_SEARCH_LIMIT - matches.length));
   } else if (want.length >= MIN_STOP_QUERY) {
     // While a lookup runs, keep showing the last list rather than flashing empty.
     pending = stops.q !== want;
@@ -169,8 +177,8 @@ export function CompareSearch({
   };
 
   let empty: ReactNode = null;
-  if (typed && matches.length === 0 && !pending) {
-    if (kind === "routes") empty = `No route ran ${phrase} matching “${want}”.`;
+  if (typed && matches.length === 0 && idle.length === 0 && !pending) {
+    if (kind === "routes") empty = `No route matches “${want}”.`;
     else if (want.length < MIN_STOP_QUERY) empty = null;
     else if (stops.failed) empty = "The stop search did not answer. Press Search to try again.";
     else empty = `No stop matches “${want}”.`;
@@ -212,7 +220,9 @@ export function CompareSearch({
         </p>
       )}
       <p role="status" className="sr-only">
-        {typed && !pending ? `${matches.length} ${matches.length === 1 ? "match" : "matches"}` : ""}
+        {typed && !pending
+          ? `${matches.length + idle.length} ${matches.length + idle.length === 1 ? "match" : "matches"}`
+          : ""}
       </p>
       {shown.length > 0 && (
         <div aria-busy={pending}>
@@ -238,6 +248,24 @@ export function CompareSearch({
                     )}
                     <span className="font-semibold text-at-shore">+ Add</span>
                   </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {typed && idle.length > 0 && (
+        <div>
+          <p className="at-eyebrow text-at-muted">No arrivals {phrase}</p>
+          <ul className="striped mt-1 divide-y divide-at-border">
+            {idle.map((c) => (
+              <li key={c.id}>
+                <Link
+                  href={routeHref(c.id)}
+                  className="flex items-center justify-between gap-3 py-2 text-sm hover:text-at-shore"
+                >
+                  <CandidateLabel candidate={c} />
+                  <span className="shrink-0 text-xs text-at-muted">Open route</span>
                 </Link>
               </li>
             ))}

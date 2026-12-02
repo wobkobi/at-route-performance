@@ -27,23 +27,26 @@ export interface NavSection {
    * the live page is always now, so a day or window would mean nothing there.
    */
   carries?: readonly string[];
+  /** One of the few tabs a phone shows before More is opened. */
+  primary?: boolean;
 }
 
 /**
  * The top bar's tabs in three groups, shown apart: the network as a whole over
  * time (the day, the days before it, right now and its disruptions), the things it is made of
  * (routes, operators, vehicles), and the boards that pick out what went wrong,
- * with Compare beside them.
+ * with Compare beside them. A phone shows only the `primary` tabs (and the
+ * current section's) until More is opened, so ten tabs do not take two rows.
  */
 export const NAV_GROUPS: readonly (readonly NavSection[])[] = [
   [
-    { href: "/", label: "Overview", under: [] },
+    { href: "/", label: "Overview", under: [], primary: true },
     { href: "/days", label: "Days", under: [] },
-    { href: "/live", label: "Live", under: [], carries: ["mode"] },
+    { href: "/live", label: "Live", under: [], carries: ["mode"], primary: true },
     { href: "/alerts", label: "Alerts", under: [], carries: ["mode"] },
   ],
   [
-    { href: "/routes", label: "Routes", under: ["/route/", "/stop/"] },
+    { href: "/routes", label: "Routes", under: ["/route/", "/stop/"], primary: true },
     // A single operator's or vehicle's page is not a prefix match of the list it
     // opens from (`/operator/` against `/operators`), so each is listed.
     { href: "/operators", label: "Operators", under: ["/operator/"] },
@@ -51,7 +54,8 @@ export const NAV_GROUPS: readonly (readonly NavSection[])[] = [
   ],
   [
     // The section's own tab: /shame redirects here, and the other two boards sit beside it.
-    { href: "/shame/trip", label: "Shame", under: ["/shame"] },
+    // Named for the page it opens, as the footer names it.
+    { href: "/shame/trip", label: "Shame", under: ["/shame"], primary: true },
     { href: "/cancellations", label: "Cancellations", under: [] },
     { href: "/compare", label: "Compare", under: [] },
   ],

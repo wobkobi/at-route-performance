@@ -20,7 +20,7 @@ import {
   pickOnTimeByRouteMode,
 } from "@/lib/on-time";
 import { applyRoutePenalties } from "@/lib/rider-wait";
-import { foldLineageRows } from "@/lib/route/lineage";
+import { foldVersionRows } from "@/lib/route/version-rows";
 import {
   type DateRange,
   mondayOf,
@@ -134,11 +134,11 @@ async function queryTopRoutes(
 
   const result = await aggregateRows<RouteRow>("ArrivalEvent", pipeline);
 
-  // One row per line: a republish or the CRL cutover inside the week would
-  // otherwise list the same line twice. The fold can only shorten the list
+  // One row per route: a republish inside the week would otherwise list the
+  // same route twice. The fold can only shorten the list
   // and shift a merged row, so re-apply the metric order.
   const metric = p.metric === "avg_delay" ? "avg_delay_sec" : "on_time_pct";
-  return foldLineageRows(result).sort(
+  return foldVersionRows(result).sort(
     (a, b) => (b[metric] ?? Number.NEGATIVE_INFINITY) - (a[metric] ?? Number.NEGATIVE_INFINITY),
   );
 }
@@ -343,7 +343,7 @@ function cachedLiveRankingsOfDay(date: string, revalidate: number): Promise<Rout
 interface SummaryRankings {
   /** Service dates (`YYYY-MM-DD`) the rows cover. */
   summarised: string[];
-  /** Per-route rows over those dates, before the lineage fold. */
+  /** Per-route rows over those dates, before the version fold. */
   rows: RouteRow[];
 }
 
@@ -372,7 +372,7 @@ async function querySummaryPart(range: DateRange): Promise<SummaryRankings> {
  * for the service days the nightly aggregate has covered, plus a live
  * `ArrivalEvent` scan of each remaining day that has started (today, and any
  * earlier day whose aggregate has not run), merged by event weight and folded
- * to one row per line (see {@link foldLineageRows}). Each route's cancellations
+ * to one row per route (see {@link foldVersionRows}). Each route's cancellations
  * then join its figures as the wait for the next trip (see lib/rider-wait.ts), so
  * a route cannot improve its numbers by cancelling runs. Days that have not
  * started are skipped.
@@ -410,7 +410,7 @@ export async function getRankings(range: DateRange, revalidate: number): Promise
     pastLive.map((d) => cachedLiveRankingsOfDay(d, dayEntryRevalidate(d, today))),
   );
   return applyRoutePenalties(
-    foldLineageRows([...summary.rows, ...todayRows, ...pastSets.flat()]),
+    foldVersionRows([...summary.rows, ...todayRows, ...pastSets.flat()]),
     penalties,
   );
 }

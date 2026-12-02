@@ -244,4 +244,13 @@ describe("pageMetadata", () => {
   it("leaves the title key out so the layout's default applies", () => {
     expect("title" in pageMetadata({ description: "D." })).toBe(false);
   });
+
+  it("names the canonical path when given one", () => {
+    const meta = pageMetadata({ title: "Route 70", description: "D.", path: "/route/70" });
+    expect(meta.alternates).toEqual({ canonical: "/route/70" });
+  });
+
+  it("names no canonical without a path, so the layout's fallback sets none", () => {
+    expect("alternates" in pageMetadata({ description: "D." })).toBe(false);
+  });
 });

@@ -4,7 +4,7 @@ import { vehicleMarkerHtml, vehiclePopupHtml, type VehiclePopup } from "@/lib/ma
 import { describe, expect, it } from "vitest";
 
 describe("vehicleMarkerHtml", () => {
-  const base = { ring: "#95c11f", glyphColour: "#5b7a12", glyph: null, bearing: null };
+  const base = { ring: "#95c11f", glyphColour: "#597413", glyph: null, bearing: null };
 
   it("draws the chevron only when the feed gives a heading", () => {
     expect(vehicleMarkerHtml(base)).not.toContain("rotate(");
@@ -17,7 +17,7 @@ describe("vehicleMarkerHtml", () => {
       glyph: { viewBox: "0 0 640 512", body: "<path d='M0 0'/>" },
     });
     expect(html).toContain('stroke="#95c11f"');
-    expect(html).toContain('viewBox="0 0 640 512" fill="#5b7a12"><path');
+    expect(html).toContain('viewBox="0 0 640 512" fill="#597413"><path');
   });
 
   it("haloes only the focused vehicle, in its ring colour", () => {

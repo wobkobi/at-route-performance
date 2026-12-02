@@ -11,7 +11,7 @@ import { SchoolAdded } from "@/components/SchoolAdded";
 import { SortHeader } from "@/components/SortHeader";
 import { BackLink } from "@/components/ui/BackLink";
 import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { NoRecords } from "@/components/ui/EmptyState";
 import { Figure, FigureStrip } from "@/components/ui/FigureStrip";
 import { MoreLink } from "@/components/ui/MoreLink";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -137,6 +137,7 @@ export async function generateMetadata({
   const op = await resolveOperator((await params).slug);
   if (!op) return { title: "Operator not found" };
   return pageMetadata({
+    path: operatorHref(op),
     title: op.name,
     description: `How the Auckland routes ${op.name} runs for AT kept to the timetable, and the vehicles that ran them.`,
   });
@@ -354,9 +355,9 @@ export default async function OperatorPage({
           </Figure>
         </FigureStrip>
       ) : (
-        <EmptyState>
+        <NoRecords range={range} nav={nav} todayHref={buildHref(basePath, { school })}>
           Nothing recorded for {op.name} {windowPhrase(nav, period)}.
-        </EmptyState>
+        </NoRecords>
       )}
 
       {routeList.length > 0 && (

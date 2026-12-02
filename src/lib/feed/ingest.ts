@@ -5,7 +5,7 @@
 // on its own, so it sidesteps the multi-document transactions a replica set would
 // otherwise demand. Batches stay well under Mongo's 1000-op cap and run unordered
 // so one bad row does not abort the rest.
-import { prisma } from "@/lib/db";
+import { prisma, throwOnWriteErrors } from "@/lib/db";
 import { fetchRoutes, fetchStops, mapRouteType, type RouteAttr } from "@/lib/feed/at-static";
 import {
   AGENCIES_SETTING,
@@ -36,17 +36,34 @@ export interface UpsertOp {
  * Far fewer round-trips than per-document `prisma.upsert`, and each update is
  * atomic on its own, so it avoids the multi-document transactions that a
  * replica set would otherwise require.
+ *
+ * An unordered `update` answers ok even when some entries failed, listing them
+ * in `writeErrors`, so each reply is checked. Every batch still runs, so one bad
+ * batch does not cost the rest of the sync; the failures are thrown together at
+ * the end, and the caller records the sync as failed rather than complete.
  * @param collection - Target collection name.
  * @param ops - Upsert operations keyed by `_id`.
  */
-async function bulkUpsert(collection: string, ops: UpsertOp[]): Promise<void> {
+export async function bulkUpsert(collection: string, ops: UpsertOp[]): Promise<void> {
+  const failures: string[] = [];
   for (let i = 0; i < ops.length; i += BATCH) {
     const updates = ops.slice(i, i + BATCH).map((o) => ({ ...o, upsert: true, multi: false }));
-    await prisma.$runCommandRaw({
-      update: collection,
-      updates: updates as never,
-      ordered: false,
-    });
+    try {
+      const reply = await prisma.$runCommandRaw({
+        update: collection,
+        updates: updates as never,
+        ordered: false,
+      });
+      throwOnWriteErrors(reply, [], `${collection} upsert, batch ${i / BATCH + 1}`);
+    } catch (err) {
+      failures.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  if (failures.length > 0) {
+    const batches = Math.ceil(ops.length / BATCH);
+    throw new Error(
+      `${collection} upsert partial: ${failures.length} of ${batches} batch(es) failed; ${failures.join("; ")}`,
+    );
   }
 }
 

@@ -6,13 +6,22 @@
 import { cn } from "@/lib/cn";
 import { onTimeWindowMinutes, onTimeWindowPhrase } from "@/lib/copy";
 import { formatPct, shareFraction } from "@/lib/format";
-import { useState, type FocusEvent, type JSX, type PointerEvent } from "react";
+import { useEffect, useId, useState, type FocusEvent, type JSX, type PointerEvent } from "react";
 
-/** The three bands a measured arrival can fall in, in the order they are drawn. */
+/**
+ * The three bands a measured arrival can fall in, in the order they are drawn.
+ * Early's segment takes the strong green: the brand green is 2.12:1 on white
+ * and the bar's grey track, short of the 3:1 a meaningful mark needs.
+ */
 const SPLIT_BANDS = [
   { key: "onTime", label: "On time", barClass: "bg-at-ontime", toneClass: "text-at-ontime" },
   { key: "late", label: "Late", barClass: "bg-at-late", toneClass: "text-at-late" },
-  { key: "early", label: "Early", barClass: "bg-at-early", toneClass: "text-at-early-strong" },
+  {
+    key: "early",
+    label: "Early",
+    barClass: "bg-at-early-strong",
+    toneClass: "text-at-early-strong",
+  },
 ] as const;
 
 type BandKey = (typeof SPLIT_BANDS)[number]["key"];
@@ -44,6 +53,10 @@ function bandMeaning(mode: string | undefined): Record<BandKey, string> {
  * what that band means and how often it came up. A touch toggles on
  * `pointerdown`, since a phone has no hover to take it away again; a mouse is
  * left to hover alone, so clicking a segment it already shows cannot hide it.
+ * The note stays while the mouse is anywhere over the bar, its figures or the
+ * note itself, so it can be moved onto and read, and Escape dismisses it
+ * (WCAG 1.4.13). A band with no share draws no segment, so the keyboard never
+ * stops on a zero-width button.
  * @param props - Component props.
  * @param props.onTime - Share of measured arrivals inside the on-time window.
  * @param props.late - Share that ran late.
@@ -63,6 +76,7 @@ export function SplitBar({
   mode?: string;
 }): JSX.Element {
   const [shown, setShown] = useState<BandKey | null>(null);
+  const noteId = useId();
   const shares = { onTime, late, early };
   const meaning = bandMeaning(mode);
   const active = shown === null ? null : SPLIT_BANDS.find((b) => b.key === shown)!;
@@ -77,14 +91,28 @@ export function SplitBar({
     : 0;
   const centre = active ? before + Math.max(0, shares[active.key]) / 2 : 0;
 
+  // Escape hides the note from wherever focus is, as a hover has no focus to key on.
+  useEffect(() => {
+    if (shown === null) return;
+    /**
+     * Hide the note on Escape.
+     * @param e - The key event.
+     */
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") setShown(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [shown]);
+
   // Each segment and figure carries its band in `data-band`, so one set of
   // handlers serves all six buttons.
   const handlers = {
     onPointerEnter: enter,
-    onPointerLeave: leave,
     onPointerDown: tap,
     onFocus: focus,
     onBlur: blur,
+    "aria-controls": noteId,
   };
 
   /**
@@ -105,10 +133,11 @@ export function SplitBar({
   }
 
   /**
-   * Hide it when the mouse leaves.
+   * Hide it when the mouse leaves the whole block, the note included, so the gap
+   * between a segment and its note does not close it on the way across.
    * @param e - The pointer event.
    */
-  function leave(e: PointerEvent<HTMLButtonElement>): void {
+  function leave(e: PointerEvent<HTMLDivElement>): void {
     if (e.pointerType === "mouse") setShown(null);
   }
 
@@ -136,9 +165,9 @@ export function SplitBar({
   }
 
   return (
-    <div className="relative lg:col-span-full">
+    <div className="relative lg:col-span-full" onPointerLeave={leave}>
       <div className="flex h-3 bg-at-bg">
-        {SPLIT_BANDS.map((b) => (
+        {SPLIT_BANDS.filter((b) => shares[b.key] > 0).map((b) => (
           <button
             key={b.key}
             type="button"
@@ -173,24 +202,30 @@ export function SplitBar({
           </button>
         ))}
       </div>
-      {active && (
-        <div
-          role="status"
-          className="absolute top-5 z-30 w-xs max-w-full border border-at-border bg-at-surface p-3 text-sm shadow-lg"
-          style={{ left: `clamp(0px, calc(${centre}% - 10rem), calc(100% - 20rem))` }}
-        >
-          <p className={cn("font-semibold", active.toneClass)}>
-            {active.label} {formatPct(shares[active.key])}
-            {shareFraction(shares[active.key]) && (
-              <span className="font-normal text-at-muted">
-                {" "}
-                · {shareFraction(shares[active.key])} arrivals
-              </span>
-            )}
-          </p>
-          <p className="mt-1 text-at-muted">{meaning[active.key]}</p>
-        </div>
-      )}
+      {/* Always mounted, so the buttons' aria-controls has a target and the
+          status region is in place before its first message. */}
+      <div
+        id={noteId}
+        role="status"
+        hidden={!active}
+        className="absolute top-5 z-30 w-xs max-w-full border border-at-border bg-at-surface p-3 text-sm shadow-lg"
+        style={{ left: `clamp(0px, calc(${centre}% - 10rem), calc(100% - 20rem))` }}
+      >
+        {active && (
+          <>
+            <p className={cn("font-semibold", active.toneClass)}>
+              {active.label} {formatPct(shares[active.key])}
+              {shareFraction(shares[active.key]) && (
+                <span className="font-normal text-at-muted">
+                  {" "}
+                  · {shareFraction(shares[active.key])} arrivals
+                </span>
+              )}
+            </p>
+            <p className="mt-1 text-at-muted">{meaning[active.key]}</p>
+          </>
+        )}
+      </div>
     </div>
   );
 }
