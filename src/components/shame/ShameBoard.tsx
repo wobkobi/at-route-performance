@@ -34,9 +34,10 @@ import { Suspense, type JSX, type ReactNode } from "react";
 
 /**
  * The label column's box, shared by the hour, day and rank labels so rows line
- * up. Wide enough for the "Worst 10" link under an hour or a day.
+ * up. Wide enough for the "See all 10 for 4am" link under an hour or a day,
+ * which wraps after the count.
  */
-const LABEL = "w-16 shrink-0 pt-px text-sm font-semibold tabular-nums";
+const LABEL = "w-20 shrink-0 pt-px text-sm font-semibold tabular-nums";
 
 /**
  * The row's main link: its `::after` is stretched over the whole row (the row is
@@ -62,22 +63,39 @@ export interface ShameRowContext {
 
 /**
  * The link from a day-board hour or a week-board day to its own ranked list,
- * written out ("Worst 10") so it never reads as the row's own destination.
- * Lifted over the row's stretched subject link, with a fingertip-sized hit area.
+ * written out ("See all 10 for 4am") so it never reads as the row's own
+ * destination, nor as the hour's single worst being one of ten. Lifted over the
+ * row's stretched subject link, with a fingertip-sized hit area. The accessible
+ * name starts with the visible words, so a voice command naming them still finds it.
  * @param props - Component props.
  * @param props.href - The period's ranked list.
- * @param props.label - The accessible name, naming the hour or day it ranks.
+ * @param props.period - The hour or day as the link names it ("4am", "Thu 24/09").
+ * @param props.label - The rest of the accessible name: what the list ranks, over when.
  * @returns The link element.
  */
-function PeriodListLink({ href, label }: { href: string; label: string }): JSX.Element {
+function PeriodListLink({
+  href,
+  period,
+  label,
+}: {
+  href: string;
+  period: string;
+  label: string;
+}): JSX.Element {
+  const visible = `See all ${SHAME_RANKED_LIMIT} for ${period}`;
   return (
     <Link
       href={href}
-      aria-label={label}
-      className="hit-44 relative z-10 mt-0.5 inline-flex items-center text-xs font-semibold whitespace-nowrap text-at-shore hover:underline"
+      aria-label={`${visible}: ${label}`}
+      className="hit-44 relative z-10 mt-0.5 inline-flex items-end text-xs leading-tight font-semibold text-at-shore hover:underline"
     >
-      Worst {SHAME_RANKED_LIMIT}
-      <ChevronRight aria-hidden className="h-3 w-3" />
+      <span>
+        <span className="whitespace-nowrap">See all {SHAME_RANKED_LIMIT}</span>{" "}
+        <span className="whitespace-nowrap">
+          for {period}
+          <ChevronRight aria-hidden className="inline h-3 w-3 align-[-0.125em]" />
+        </span>
+      </span>
     </Link>
   );
 }
@@ -118,7 +136,13 @@ export function ShameHourLabel({
   return (
     <span className={cn(LABEL, "flex flex-col items-start")}>
       {name}
-      {href && <PeriodListLink href={href} label={linkLabel ?? nzHourLabel(hour)} />}
+      {href && (
+        <PeriodListLink
+          href={href}
+          period={nzHourLabel(hour)}
+          label={linkLabel ?? nzHourLabel(hour)}
+        />
+      )}
     </span>
   );
 }
@@ -161,7 +185,7 @@ export function ShameDayLabel({
       <span>
         {d}/{m}
       </span>
-      <PeriodListLink href={href} label={linkLabel} />
+      <PeriodListLink href={href} period={weekdayShort(date)} label={linkLabel} />
     </span>
   );
 }
@@ -169,7 +193,7 @@ export function ShameDayLabel({
 /**
  * A row with two destinations. Links cannot nest, so the row's subject, a
  * {@link ShameSubjectLink}, stretches its link over the whole row, and the
- * label's "Worst 10" link (a linked {@link ShameHourLabel} or
+ * label's "See all 10" link (a linked {@link ShameHourLabel} or
  * {@link ShameDayLabel}) is lifted above it. The row reads and hovers as one
  * surface that opens the route, trip or stop it names; only the written-out
  * link under the label opens the period's ranked list.

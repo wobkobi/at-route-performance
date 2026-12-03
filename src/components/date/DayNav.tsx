@@ -7,6 +7,7 @@ import { Hint } from "@/components/ui/Hint";
 import type { PickerState } from "@/lib/time/calendar";
 import { serviceDayLabel, serviceDayWindowText, shiftDays } from "@/lib/time/service-day";
 import { buildHref } from "@/lib/utils";
+import Link from "next/link";
 import type { JSX } from "react";
 
 /** Props for {@link DayNav}. */
@@ -109,7 +110,7 @@ export function DayNav({
           calendar={calendar}
           basePath={basePath}
           preservedParams={preservedParams}
-          hint={`${serviceDayWindowText(serviceDate)}. Choose a date.`}
+          hint={`${serviceDayWindowText(serviceDate)} Choose a date.`}
           className="min-w-24 px-2 py-1 text-center text-sm font-semibold tabular-nums"
         >
           {serviceDayLabel(serviceDate)}
@@ -131,13 +132,19 @@ export function DayNav({
         dir="next"
         label="Next day"
         fallback={
+          // Today's own day view would fall back to this same day until it
+          // opens, so the way to today from here is the live page.
           nextPending ? (
-            <Hint
-              hint="Today began at 4am but has too few arrivals so far, so this shows the day before"
-              triggerClassName="px-1 text-xs text-at-muted"
+            <Link
+              href="/live"
+              title="Today began at 4am but has too few arrivals so far, so this shows the day before"
+              className="px-1 text-xs text-at-shore hover:underline"
             >
               today still starting
-            </Hint>
+              <span className="sr-only">
+                : too few arrivals yet, so this shows the day before. See what is running now
+              </span>
+            </Link>
           ) : undefined
         }
       />

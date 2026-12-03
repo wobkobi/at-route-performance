@@ -3,7 +3,8 @@
 // The Routes page body: the KPI strip for exactly the routes that pass the
 // filters, the search and filter menus (behind a Filters button on a phone),
 // and a table of routes sorted by its column headings, with the routes too thin
-// to rank on a measure listed last. Filtering runs on the client (a few hundred rows), so a change is
+// to rank on a measure listed last, and the routes with no data in the window
+// after those, so a search still finds them. Filtering runs on the client (a few hundred rows), so a change is
 // instant; the state is written back to the query string with useUrlParams, so
 // the view survives a reload and can be shared without a navigation.
 
@@ -33,6 +34,7 @@ import { ROUTE_NAME_CLASS } from "@/lib/page/row";
 import { flipDir, type SortDir } from "@/lib/page/table-sort";
 import { useUrlParams } from "@/lib/page/use-url-param";
 import { summariseRows } from "@/lib/rankings";
+import { measuredArrivals } from "@/lib/rider-wait";
 import {
   DEFAULT_FILTERS,
   defaultDir,
@@ -46,7 +48,8 @@ import {
   type ExplorerRoute,
   type ExplorerSort,
 } from "@/lib/route/explorer";
-import { routeDisplayName, routeSubtitle } from "@/lib/route/slug";
+import { lineName } from "@/lib/route/line-name";
+import { routeDisplayName } from "@/lib/route/slug";
 import { SCHOOL_FILTERS, schoolFilterSummary } from "@/lib/school-bus";
 import Link from "next/link";
 import { useEffect, useId, useMemo, useState, type JSX } from "react";
@@ -58,6 +61,8 @@ const OWNED_PARAMS = [...EXPLORER_PARAMS, SHOWN_PARAM];
 export interface RouteExplorerProps {
   /** Every route with arrivals in the window. */
   rows: ExplorerRoute[];
+  /** Every other published route, with no figures, listed after the rest. */
+  idleRows: ExplorerRoute[];
   /** The stored operators' slugs and names, which label the operator filter. */
   operators: { slug: string; name: string }[];
   /** The filters parsed from the page's query string. */
@@ -71,6 +76,8 @@ export interface RouteExplorerProps {
    * could not be read. Unresolved, so the list never waits on the feed.
    */
   running: Promise<string[] | null>;
+  /** "so far, to 12:02 pm" while the window is still running, else null. */
+  soFar: string | null;
 }
 
 /** The on/off filters gathered under More. */
@@ -86,8 +93,52 @@ const PHONE_FIGURE = "px-2 py-2 sm:px-3";
 /** Padding for the figure columns only a wider screen shows. */
 const WIDE_FIGURE = "px-3 py-2";
 
-/** Columns in the table, the chevron's included, for the not-ranked divider's span. */
-const COLUMNS = 9;
+/**
+ * The columns showing at each breakpoint, the chevron's included, with the class
+ * that shows a divider cell only there. A span counts laid-out columns, and a
+ * `hidden` header takes none, so one fixed span of all nine would add empty
+ * columns on a phone and squeeze Route into the room left between them.
+ */
+const DIVIDER_SPANS = [
+  [4, "sm:hidden"],
+  [5, "hidden sm:table-cell md:hidden"],
+  [7, "hidden md:table-cell lg:hidden"],
+  [9, "hidden lg:table-cell"],
+] as const;
+
+/**
+ * A full-width divider row's cells, one per breakpoint so each spans exactly
+ * the columns showing there.
+ * @param props - Component props.
+ * @param props.children - The divider's text.
+ * @returns The cells.
+ */
+function DividerCells({ children }: { children: string }): JSX.Element {
+  return (
+    <>
+      {DIVIDER_SPANS.map(([span, show]) => (
+        <td
+          key={span}
+          colSpan={span}
+          className={cn("bg-at-bg px-3 py-2 text-xs text-at-muted", show)}
+        >
+          {children}
+        </td>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The name beside a route's number: its published line name ("Southern Line")
+ * when it has one, else its end points. AT's long names are codes ("S033"), so
+ * they never show.
+ * @param r - The route.
+ * @returns The name to show, or null.
+ */
+function rowLongName(r: ExplorerRoute): string | null {
+  return lineName(r.mode, r.shortName) ?? r.ends;
+}
 
 /**
  * How many filters are set, for the phone's Filters button. Each menu counts
@@ -113,20 +164,24 @@ function activeFilterCount(f: ExplorerFilters): number {
  * Filterable, sortable table of routes with a KPI strip over the matching ones.
  * @param props - Component props.
  * @param props.rows - Every route with arrivals in the window.
+ * @param props.idleRows - Every other published route, with no figures.
  * @param props.operators - The stored operators' slugs and names.
  * @param props.initialFilters - The filters parsed from the query string.
  * @param props.initialShown - How many rows to show, parsed from the query string.
  * @param props.routeParams - Params each route link carries.
  * @param props.running - Slugs of the routes running now, unresolved.
+ * @param props.soFar - "so far, to 12:02 pm" while the window runs, or null.
  * @returns The explorer.
  */
 export function RouteExplorer({
   rows,
+  idleRows,
   operators,
   initialFilters,
   initialShown,
   routeParams,
   running,
+  soFar,
 }: RouteExplorerProps): JSX.Element {
   const [filters, setFilters] = useState<ExplorerFilters>(initialFilters);
   const [shown, setShown] = useState(initialShown);
@@ -158,6 +213,13 @@ export function RouteExplorer({
   const sorted = useMemo(
     () => sortRoutes(matching, filters.sort, filters.dir, minEvents),
     [matching, filters.sort, filters.dir, minEvents],
+  );
+  // The figure filters (late or early, enough data, cancellations) leave these
+  // out on their own, since an idle row has no figures to pass them. Always by
+  // route number: there is nothing else to sort them on.
+  const idle = useMemo(
+    () => sortRoutes(filterRoutes(idleRows, filters, runningSet ?? null), "route", "asc"),
+    [idleRows, filters, runningSet],
   );
   const hero = useMemo(
     () => ({
@@ -249,13 +311,18 @@ export function RouteExplorer({
     () => filterRoutes(rows, { ...DEFAULT_FILTERS, school: filters.school }).length,
     [rows, filters.school],
   );
-  const page = sorted.slice(0, shown);
-  // Where the routes too thin to rank begin, so a divider can say why they sit last.
-  const firstUnranked = page.findIndex((r) => unranked(r, filters.sort, minEvents));
+  const listed = useMemo(() => [...sorted, ...idle], [sorted, idle]);
+  const page = listed.slice(0, shown);
+  // Where the routes too thin to rank begin, so a divider can say why they sit
+  // last, and where the routes with no data at all begin, for a second one.
+  const firstUnranked = sorted
+    .slice(0, shown)
+    .findIndex((r) => unranked(r, filters.sort, minEvents));
+  const firstIdle = idle.length > 0 && sorted.length < shown ? sorted.length : -1;
 
   return (
     <div className="space-y-4">
-      <FleetSummary data={hero} />
+      <FleetSummary data={hero} soFar={soFar} />
 
       <Panel aria-label="Search and filter routes" pad="sm" className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -350,7 +417,7 @@ export function RouteExplorer({
               summary={schoolFilterSummary}
             />
             <RadioFilter
-              label="Running"
+              label="Late or early"
               options={DELAY_OPTIONS}
               value={filters.direction}
               defaultKey={null}
@@ -381,6 +448,7 @@ export function RouteExplorer({
               {sorted.length === baseCount
                 ? `${formatCount(baseCount)} routes`
                 : `${formatCount(sorted.length)} of ${formatCount(baseCount)} routes`}
+              {idle.length > 0 && `, plus ${formatCount(idle.length)} with no arrivals`}
             </span>
             {!isDefault && (
               <button
@@ -402,9 +470,9 @@ export function RouteExplorer({
         )}
       </Panel>
 
-      {sorted.length === 0 ? (
+      {listed.length === 0 ? (
         <EmptyState>
-          {rows.length === 0
+          {rows.length === 0 && idleRows.length === 0
             ? "No routes have recorded arrivals in this window yet."
             : "No routes match these filters."}
         </EmptyState>
@@ -425,7 +493,7 @@ export function RouteExplorer({
               <SortHeader
                 onClick={() => sortBy("ontime")}
                 dir={dirOf("ontime")}
-                className={PHONE_FIGURE + " w-20 sm:w-28"}
+                className={PHONE_FIGURE + " w-20 sm:w-32 lg:w-36"}
               >
                 On time
               </SortHeader>
@@ -478,8 +546,9 @@ export function RouteExplorer({
           </thead>
           <tbody>
             {page.map((r, i) => {
-              const thin = firstUnranked !== -1 && i >= firstUnranked;
-              const name = routeSubtitle(r);
+              const isIdle = firstIdle !== -1 && i >= firstIdle;
+              const thin = isIdle || (firstUnranked !== -1 && i >= firstUnranked);
+              const name = rowLongName(r);
               const live = runningSet?.has(r.slug) ?? false;
               const op = r.operator ? (operatorName.get(r.operator) ?? null) : null;
               const where = r.areas.map((a) => AREA_LABEL[a]).join(", ");
@@ -487,9 +556,14 @@ export function RouteExplorer({
               return [
                 i === firstUnranked && (
                   <tr key="unranked" className={cn(ROW_CLASS, "no-stripe")}>
-                    <td colSpan={COLUMNS} className="bg-at-bg px-3 py-2 text-xs text-at-muted">
-                      Not ranked: fewer than {formatCount(minEvents)} arrivals in this window
-                    </td>
+                    <DividerCells>
+                      {`Not ranked: fewer than ${formatCount(minEvents)} arrivals in this window`}
+                    </DividerCells>
+                  </tr>
+                ),
+                i === firstIdle && (
+                  <tr key="idle" className={cn(ROW_CLASS, "no-stripe")}>
+                    <DividerCells>No arrivals in this window</DividerCells>
                   </tr>
                 ),
                 <tr
@@ -509,8 +583,8 @@ export function RouteExplorer({
                         colour={r.colour}
                         className="mt-px h-5 w-5 shrink-0"
                       />
-                      <div className="min-w-0">
-                        <div className="flex min-w-0 items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center gap-2">
                           {/* The link covers the row, so the whole row opens the route. */}
                           <Link
                             href={routeHref(r.slug, routeParams)}
@@ -522,15 +596,23 @@ export function RouteExplorer({
                           >
                             {routeDisplayName(r)}
                           </Link>
-                          {name && <span className="min-w-0 truncate text-at-muted">{name}</span>}
                           {live && (
                             <span className="shrink-0">
                               <Badge tone="live" label="LIVE" />
                               <span className="sr-only"> running now</span>
                             </span>
                           )}
+                          {/* From sm the end points fill the room the wide Route
+                              column leaves beside the number; a phone has none
+                              to spare there, so it gets them under the operator. */}
+                          {name && (
+                            <span className="hidden min-w-0 truncate text-at-muted sm:inline">
+                              {name}
+                            </span>
+                          )}
                         </div>
                         {meta && <p className="truncate text-xs text-at-muted">{meta}</p>}
+                        {name && <p className="truncate text-xs text-at-muted sm:hidden">{name}</p>}
                       </div>
                     </div>
                   </th>
@@ -563,7 +645,7 @@ export function RouteExplorer({
                     <OffScheduleValue signedSec={r.avg_delay_sec} absSec={null} mode={r.mode} />
                   </td>
                   <td className={cn(WIDE_FIGURE, "hidden text-right tabular-nums md:table-cell")}>
-                    {formatCount(r.events)}
+                    {formatCount(measuredArrivals(r))}
                   </td>
                   <td
                     className={cn(
@@ -584,9 +666,9 @@ export function RouteExplorer({
         </DataTable>
       )}
 
-      {sorted.length > shown && (
+      {listed.length > shown && (
         <ShowMore
-          remaining={sorted.length - shown}
+          remaining={listed.length - shown}
           onClick={() => setShown((n) => n + LIST_PAGE_SIZE)}
         />
       )}

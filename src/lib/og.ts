@@ -98,10 +98,9 @@ export interface TripCard {
 }
 
 /** What a stop page's card describes: one day, or today when null. */
-export interface StopCard {
+export interface StopCard extends Pick<HomeCard, "window" | "day" | "period"> {
   kind: "stop";
   id: string;
-  day: string | null;
 }
 
 /** Which shame board a card is for. */
@@ -172,12 +171,12 @@ export function parseTripCard(id: string, tripId: string, d: string | undefined)
 /**
  * Validate a stop page's query into its card.
  * @param id - The decoded stop id.
- * @param sp - The page's raw query.
- * @param sp.day - The day param.
+ * @param sp - The page's raw query: its window, day and period, read as the home page reads them.
  * @returns The card state.
  */
-export function parseStopCard(id: string, sp: { day?: string }): StopCard {
-  return { kind: "stop", id, day: resolveRequestedDay(sp.day) };
+export function parseStopCard(id: string, sp: HomeCardParams): StopCard {
+  const { window, day, period } = parseHomeCard(sp);
+  return { kind: "stop", id, window, day, period };
 }
 
 /**
@@ -228,7 +227,13 @@ export function cardPath(card: Card): string {
         day: card.day ?? undefined,
       });
     case "stop":
-      return buildHref("/api/og", { card: "stop", id: card.id, day: card.day ?? undefined });
+      return buildHref("/api/og", {
+        card: "stop",
+        id: card.id,
+        window: card.window === "day" ? undefined : card.window,
+        day: card.day ?? undefined,
+        period: card.period ?? undefined,
+      });
     case "home":
     case "shame":
     case "list":
@@ -289,7 +294,7 @@ export function parseCardQuery(query: URLSearchParams): Card {
     const tripId = cleanId(query.get("trip"));
     if (tripId) return { kind: "trip", id, tripId, day: resolveRequestedDay(get("day")) };
   }
-  if (kind === "stop" && id) return parseStopCard(id, { day: get("day") });
+  if (kind === "stop" && id) return parseStopCard(id, pickParams(query, SECTION_PARAMS));
   const windowed: HomeCardParams = pickParams(query, SECTION_PARAMS);
   const board = SHAME_BOARDS.find((b) => b === get("board"));
   if (kind === "shame" && board) return parseShameCard(board, windowed);
@@ -298,6 +303,26 @@ export function parseCardQuery(query: URLSearchParams): Card {
     return parseListCard(page, windowed);
   }
   return { kind: "home", ...parseHomeCard(windowed) };
+}
+
+/**
+ * The canonical card URL for a request whose query is not already in canonical
+ * form, or null when it is. Canonical means exactly the params {@link cardPath}
+ * writes for the parsed card, in its order: an extra, unknown, invalid or
+ * reordered param would otherwise render (and be cached as) one more copy of the
+ * same card, so any variation is sent to the one URL instead. Compared as
+ * decoded pairs rather than as strings, so a client that re-encodes a value
+ * differently cannot loop on the redirect.
+ * @param query - The `/api/og` request's search params.
+ * @returns The path to redirect to, or null to render.
+ */
+export function nonCanonicalCardRedirect(query: URLSearchParams): string | null {
+  const canonical = cardPath(parseCardQuery(query));
+  const want = [...new URLSearchParams(canonical.split("?")[1] ?? "")];
+  const got = [...query];
+  const same =
+    want.length === got.length && want.every(([k, v], i) => got[i]?.[0] === k && got[i][1] === v);
+  return same ? null : canonical;
 }
 
 /**
@@ -444,16 +469,22 @@ export function defaultShareCard(): ShareCard {
  *   layout's default (a template does not reach its own segment).
  * @param page.description - The tab and shared-link description.
  * @param page.card - The page's own card, when it has one.
+ * @param page.path - The page's canonical path (`/route/70`), resolved against
+ *   the layout's `metadataBase`. Left out, the page names no canonical: the
+ *   layout must not set one, since a child without its own would inherit it and
+ *   point every page at the home page.
  * @returns The metadata.
  */
 export function pageMetadata({
   title,
   description,
   card,
+  path,
 }: {
   title?: string;
   description: string;
   card?: ShareCard;
+  path?: string;
 }): Metadata {
   const image = card ?? defaultShareCard();
   const shared = card?.title ?? title ?? SITE_NAME;
@@ -461,6 +492,7 @@ export function pageMetadata({
   return {
     // A title key set to undefined would still replace the layout's default.
     ...(title === undefined ? {} : { title }),
+    ...(path === undefined ? {} : { alternates: { canonical: path } }),
     description,
     openGraph: { title: shared, description, siteName: SITE_NAME, type: "website", images },
     twitter: { card: "summary_large_image", title: shared, description, images },

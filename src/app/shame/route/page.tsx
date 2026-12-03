@@ -1,6 +1,7 @@
 // src/app/shame/route/page.tsx
 // Worst-route page listing the most off-schedule route per hour (day view) or per day (week view).
 
+import { ChevronRight } from "@/components/icons";
 import { LoadingBlock } from "@/components/Loading";
 import { FlameCount } from "@/components/shame/FlameCount";
 import {
@@ -28,6 +29,7 @@ import {
   getRouteBoardOfWeek,
   getShameDayHours,
   MIN_ROUTE_EVENTS_HOUR,
+  MIN_ROUTE_TRIPS_HOUR,
   PERIOD_REVALIDATE,
   SHAME_RANKED_LIMIT,
   TODAY_REVALIDATE,
@@ -66,6 +68,7 @@ import {
   type ShameFilter,
   type ShameSearchParams,
 } from "@/lib/page/shame";
+import { viewQuery } from "@/lib/route/explorer";
 import { routeDisplayName, routeSlug, routeSubtitle } from "@/lib/route/slug";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
 import { requestServiceDay } from "@/lib/time/request-now";
@@ -77,6 +80,7 @@ import {
   singleHourRange,
   type HourRange,
 } from "@/lib/time/time-of-day";
+import { buildHref } from "@/lib/utils";
 import type { ShameRouteRow } from "@/types/dashboard";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -114,6 +118,7 @@ export async function generateMetadata({
   const description =
     "The most off-schedule route of each hour or day on Auckland's buses, trains and ferries.";
   return pageMetadata({
+    path: BASE,
     title: hours ? rankedTitle(hours) : shameHeading("route", view),
     description,
     card: hours ? { title: rankedTitle(hours), path: cardPath(card) } : listShareCard(card),
@@ -121,6 +126,45 @@ export async function generateMetadata({
 }
 
 const BASE = "/shame/route";
+
+/**
+ * The line under the board to the Routes page's whole list for the same window,
+ * sorted most off-schedule first: this board keeps only each hour's or day's
+ * worst, and the full ranking is the next question.
+ * @param props - Component props.
+ * @param props.period - The window as a word ("day", "week" or "month").
+ * @param props.window - The window params the Routes page reads (`day`, or `window` and `period`).
+ * @param props.filter - The board's mode and school filter, carried across.
+ * @returns The link line.
+ */
+function FullRankingLink({
+  period,
+  window,
+  filter,
+}: {
+  period: "day" | "week" | "month";
+  window: Record<string, string | undefined>;
+  filter: ShameFilter;
+}): JSX.Element {
+  return (
+    <p className="text-sm">
+      <Link
+        href={buildHref("/routes", {
+          ...window,
+          ...viewQuery("off", {
+            mode: filter.mode,
+            school: filter.schools,
+            direction: filter.direction,
+          }),
+        })}
+        className="at-link inline-flex items-center font-semibold"
+      >
+        Full ranking for this {period}
+        <ChevronRight aria-hidden className="h-4 w-4" />
+      </Link>
+    </p>
+  );
+}
 
 /**
  * Week/month board body: runs the per-day worst-route fan-out and renders one
@@ -177,7 +221,7 @@ async function RouteRangeBoard({
               linkLabel={`Worst ${SHAME_RANKED_LIMIT} routes on ${serviceDayLabel(r.date)}`}
             />
           ) : (
-            <span className="w-16 shrink-0" />
+            <span className="w-20 shrink-0" />
           )
         }
       >
@@ -315,7 +359,7 @@ async function RouteDayBoard({
   const renderHourSlot = hourSlotRenderer(renderDayRow, {
     serviceDate,
     title: "No route fits this hour",
-    reason: `No route had ${MIN_ROUTE_EVENTS_HOUR} arrivals from trips starting this hour`,
+    reason: `No route had ${MIN_ROUTE_EVENTS_HOUR} arrivals over ${MIN_ROUTE_TRIPS_HOUR} trips starting this hour`,
   });
 
   return (
@@ -394,7 +438,7 @@ async function RouteHoursBoard({
       emptyMessage={
         noHourStarted(hoursInRange(hours), serviceDate)
           ? notStartedMessage(hours)
-          : `No route had ${MIN_ROUTE_EVENTS_HOUR} arrivals from trips starting ${hoursNoun(hours)}.`
+          : `No route had ${MIN_ROUTE_EVENTS_HOUR} arrivals over ${MIN_ROUTE_TRIPS_HOUR} trips starting ${hoursNoun(hours)}.`
       }
       footerMessage={`Showing the worst ${SHAME_RANKED_LIMIT} of ${formatCount(total)} routes.`}
       showFooter={total > rows.length}
@@ -467,6 +511,11 @@ export default async function RoutesShamePage({
             periodParam={periodParam}
           />
         </Suspense>
+        <FullRankingLink
+          period={view}
+          window={{ window: view, period: periodParam ?? undefined }}
+          filter={filter}
+        />
       </main>
     );
   }
@@ -524,6 +573,7 @@ export default async function RoutesShamePage({
           />
         )}
       </Suspense>
+      <FullRankingLink period="day" window={{ day: linkDay }} filter={filter} />
     </main>
   );
 }

@@ -32,6 +32,11 @@ export interface RangeControlsProps {
   nav: RangeNav;
   /** The window tabs to offer; every window when omitted. */
   windows?: readonly RangeWindow[];
+  /**
+   * A tab that opens another page rather than this one in that window, by its
+   * full href: the Day by day page's Day tab opens the Overview for that day.
+   */
+  tabHrefs?: Partial<Record<RangeWindow, string>>;
 }
 
 const TABS: ReadonlyArray<{ key: RangeWindow; label: string }> = [
@@ -58,9 +63,15 @@ function withCarried(href: string, carried: Record<string, string>): string {
  * @param props.basePath - The page path the links point at.
  * @param props.nav - The stepper state for the active window.
  * @param props.windows - The window tabs to offer; every window when omitted.
+ * @param props.tabHrefs - Tabs that open another page, by their full href.
  * @returns The controls.
  */
-export function RangeControls({ basePath, nav, windows }: RangeControlsProps): JSX.Element {
+export function RangeControls({
+  basePath,
+  nav,
+  windows,
+  tabHrefs,
+}: RangeControlsProps): JSX.Element {
   const searchParams = useSearchParams();
   const carried = omitParams(searchParams, NOT_CARRIED);
   // A neighbouring week or month is a whole period of boards, and a full
@@ -75,14 +86,17 @@ export function RangeControls({ basePath, nav, windows }: RangeControlsProps): J
           <ChipTab
             key={t.key}
             active={nav.window === t.key}
-            href={buildHref(basePath, {
-              ...carried,
-              window: t.key === "day" ? undefined : t.key,
-              // Each tab carries the date being read across, so switching
-              // window keeps the day/week/month instead of jumping to now.
-              day: t.key === "day" ? nav.tabs.day : undefined,
-              period: t.key === "day" ? undefined : nav.tabs[t.key],
-            })}
+            href={
+              tabHrefs?.[t.key] ??
+              buildHref(basePath, {
+                ...carried,
+                window: t.key === "day" ? undefined : t.key,
+                // Each tab carries the date being read across, so switching
+                // window keeps the day/week/month instead of jumping to now.
+                day: t.key === "day" ? nav.tabs.day : undefined,
+                period: t.key === "day" ? undefined : nav.tabs[t.key],
+              })
+            }
           >
             {t.label}
           </ChipTab>

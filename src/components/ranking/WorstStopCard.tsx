@@ -2,7 +2,13 @@
 // Render a card for the window's worst-performing stop.
 
 import { OffScheduleLine } from "@/components/OffScheduleLine";
-import { NoWorst, WorstCard, WorstCardBucket, WorstCardTitle } from "@/components/ui/WorstCard";
+import {
+  NoWorst,
+  WorstCard,
+  WorstCardBucket,
+  WorstCardTitle,
+  worstSliceEyebrow,
+} from "@/components/ui/WorstCard";
 import { stopHref } from "@/lib/page/hrefs";
 import { dayLinkParam } from "@/lib/time/day-url";
 import type { HourRange } from "@/lib/time/time-of-day";
@@ -75,7 +81,11 @@ export function WorstStopCard({
   // Today's `?day` is dropped, as on the route card: the stop page redirects it.
   const href = hrefProp ?? stopHref(stop.stop_id, { day: dayLinkParam(day) });
   return (
-    <WorstCard tone="worst" eyebrow="Worst stop" href={href}>
+    <WorstCard
+      tone="worst"
+      eyebrow={worstSliceEyebrow("stop", { date: "date" in stop ? stop.date : undefined, hours })}
+      href={href}
+    >
       <WorstCardTitle>{stop.name}</WorstCardTitle>
       <OffScheduleLine
         signedSec={stop.avg_delay_sec}

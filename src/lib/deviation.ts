@@ -16,7 +16,6 @@
 // A wide bound still guards the reads that cannot wait for classification: the
 // current service day, and a completed day whose nightly pass has not run yet.
 // Once every day in a window is classified the bound comes off.
-import { median } from "@/lib/collections";
 import type { Prisma } from "@prisma/client";
 
 /**
@@ -37,6 +36,12 @@ export interface ArrivalWrite {
   source?: string | undefined;
   /** The run's own NZ service date (`YYYY-MM-DD`). */
   serviceDate?: string | undefined;
+  /**
+   * When the poll that produced this reading ran, as epoch millis. A spooled
+   * batch keeps the stamp of the poll that held it, so a replay carries the
+   * original time rather than the moment it was replayed.
+   */
+  polledAtMs?: number | undefined;
 }
 
 /**
@@ -58,20 +63,46 @@ export interface ArrivalWrite {
  * same rule for a second reason - taken as a name it would read as a different
  * vehicle, and refuse a perfectly ordinary revision as block reuse.
  *
+ * Before any of that, a write older than the row is refused outright. A spool
+ * replay or a late write that missed its poll's deadline can land after a newer
+ * poll has already revised the visit, and "newest reading wins" must mean newest
+ * poll, not newest to arrive. Each taken write stores its poll's instant as
+ * `polledAt`; a write whose `polledAtMs` is earlier than the stored one changes
+ * nothing, not even the block-reuse mark. Rows written before the stamp existed,
+ * and writes that carry none, skip the check, so neither side of the change is
+ * stranded.
+ *
  * No extended JSON inside an expression: every `{ $date }` in this codebase sits
- * in a query, never in a `$cond` branch, so `actualAtMs` arrives as epoch millis
- * and is rebuilt with `$toDate`, which needs no conversion.
+ * in a query, never in a `$cond` branch, so `actualAtMs` and `polledAtMs` arrive
+ * as epoch millis and are rebuilt with `$toDate`, which needs no conversion.
  * @param doc - The incoming arrival values, with `actualAtMs` as epoch millis.
  * @returns The pipeline for the update entry's `u`.
  */
 export function arrivalWriteStages(doc: ArrivalWrite): Prisma.InputJsonObject[] {
   const vehicle = doc.vehicleId || null;
   const dev = doc.deviationSec;
+  const polledAt = typeof doc.polledAtMs === "number" ? doc.polledAtMs : null;
   return [
+    {
+      $set: {
+        // `$lt` against a missing field would compare with null and read as stale,
+        // so the stored stamp's type is checked first.
+        _stale:
+          polledAt === null
+            ? { $literal: false }
+            : {
+                $and: [
+                  { $eq: [{ $type: "$polledAt" }, "date"] },
+                  { $lt: [{ $toDate: polledAt }, "$polledAt"] },
+                ],
+              },
+      },
+    },
     {
       $set: {
         _reuse: {
           $and: [
+            { $not: ["$_stale"] },
             { $ne: [{ $type: "$vehicleId" }, "missing"] },
             { $ne: [vehicle, null] },
             { $ne: ["$vehicleId", vehicle] },
@@ -82,7 +113,13 @@ export function arrivalWriteStages(doc: ArrivalWrite): Prisma.InputJsonObject[] 
     },
     {
       $set: {
-        _take: { $cond: ["$_reuse", { $lt: [Math.abs(dev), { $abs: "$deviationSec" }] }, true] },
+        _take: {
+          $cond: [
+            "$_stale",
+            false,
+            { $cond: ["$_reuse", { $lt: [Math.abs(dev), { $abs: "$deviationSec" }] }, true] },
+          ],
+        },
       },
     },
     {
@@ -100,9 +137,13 @@ export function arrivalWriteStages(doc: ArrivalWrite): Prisma.InputJsonObject[] 
         // the wrong day.
         serviceDate: { $cond: ["$_take", doc.serviceDate || "$serviceDate", "$serviceDate"] },
         blockReuse: { $cond: ["$_reuse", true, "$blockReuse"] },
+        // Only a taken write moves the stamp: a refused one is not the row's reading.
+        ...(polledAt === null
+          ? {}
+          : { polledAt: { $cond: ["$_take", { $toDate: polledAt }, "$polledAt"] } }),
       },
     },
-    { $unset: ["_reuse", "_take"] },
+    { $unset: ["_stale", "_reuse", "_take"] },
   ];
 }
 
@@ -131,10 +172,10 @@ export interface TripObservation {
  *
  * Each place contributes only its observation nearest its own schedule: where a
  * stop carries both the real arrival and a ghost re-report, that picks the real
- * one. The median of those resists the case where ghosts still outnumber real
- * readings.
+ * one. The level is then taken from those per-place readings by
+ * {@link runLevelFromBests}.
  * @param observations - Every observation recorded for one trip on one day.
- * @returns The run's median deviation in seconds, or null when there are none.
+ * @returns The run's level in seconds, or null when there are none.
  */
 export function runDeviationLevel(observations: TripObservation[]): number | null {
   const bestByPlace = new Map<string, number>();
@@ -144,19 +185,140 @@ export function runDeviationLevel(observations: TripObservation[]): number | nul
       bestByPlace.set(o.stationId, o.deviationSec);
     }
   }
-  return medianDeviation([...bestByPlace.values()]);
+  return runLevelFromBests([...bestByPlace.values()]);
 }
 
 /**
- * Median of a set of signed deviations: the element at `floor(n / 2)` of the
- * sorted list. The nightly pass computes the same element inside its pipeline
- * (see `ghostLevelStages` in cron/ghost-pass.ts), so both paths agree on a run's
- * level.
- * @param deviations - Signed deviations, one per place.
- * @returns The median, or null when the set is empty.
+ * A run's level from its per-place best readings (one signed deviation per
+ * place, as {@link runDeviationLevel} collapses them).
+ *
+ * When the same vehicle reports a later cycle under this trip id, "newest
+ * reading wins" lets the later cycle overwrite the real reading at any stop it
+ * passes, so the ghost side can hold most of the stops (route 161 on 3 Dec 2026:
+ * 7 of 12 readings near +55 min while the same bus was seen on time on the
+ * next run). A plain median then picks the ghost side. So the sorted readings
+ * are first split wherever two neighbours sit more than {@link GHOST_GAP_SEC}
+ * apart, and the level is the median of the side holding the reading nearest
+ * the schedule - the same "nearer the schedule is the real run" rule the ingest
+ * upsert applies to a second vehicle (see {@link arrivalWriteStages}). Ghosts
+ * can sit on either side of a run (an earlier cycle reads about an hour early),
+ * so "the lower side" would not do.
+ *
+ * Without such a split, which covers every accumulating delay and every
+ * uniformly late run, the side is the whole run and the level is its plain
+ * median, so a genuinely catastrophic delay still sets its own level. The median
+ * is the element at `floor(n / 2)` of the sorted side; {@link runLevelExpr}
+ * computes the same element inside a pipeline, so every path agrees on a run's
+ * level. A tie for nearest the schedule takes the lower reading, as the
+ * pipeline's left-to-right reduce over the sorted list does.
+ * @param bests - Signed deviations, one per place.
+ * @returns The level, or null when the set is empty.
  */
-export function medianDeviation(deviations: number[]): number | null {
-  return median(deviations, "upper");
+export function runLevelFromBests(bests: readonly number[]): number | null {
+  const sorted = [...bests].sort((a, b) => a - b);
+  const first = sorted[0];
+  const last = sorted.at(-1);
+  if (first === undefined || last === undefined) return null;
+  let anchor = first;
+  for (const d of sorted) if (Math.abs(d) < Math.abs(anchor)) anchor = d;
+  // The anchor is in the list, so every break lies wholly below or wholly
+  // above it; the nearest break on each side bounds the anchor's side.
+  let lower = first;
+  let upper = last;
+  for (let i = 1; i < sorted.length; i++) {
+    const lo = sorted[i - 1] as number;
+    const hi = sorted[i] as number;
+    if (hi - lo <= GHOST_GAP_SEC) continue;
+    if (hi <= anchor) lower = hi;
+    else if (lo < upper) upper = lo;
+  }
+  const side = sorted.filter((d) => d >= lower && d <= upper);
+  return side[Math.floor(side.length / 2)] ?? null;
+}
+
+/**
+ * One end of each break that passes a test, inside {@link runLevelExpr}'s `$let`
+ * where `$$breaks` holds the `{ lo, hi }` neighbour pairs.
+ * @param cond - The test on a break, as `$$b`.
+ * @param end - Which end to keep, `"$$b.lo"` or `"$$b.hi"`.
+ * @returns The expression, evaluating to an array of deviations.
+ */
+function breakEnds(cond: Prisma.InputJsonObject, end: string): Prisma.InputJsonObject {
+  return { $map: { input: { $filter: { input: "$$breaks", as: "b", cond } }, as: "b", in: end } };
+}
+
+/**
+ * The aggregation expression for {@link runLevelFromBests}: a run's level from
+ * an array of per-stop best readings. Shared by the nightly ghost pass and the
+ * live-day board stages, so every path picks the same side and element.
+ *
+ * Nested `$let`s, because a `$let` cannot read a variable declared in its own
+ * `vars`: the sorted list; then the anchor (a left-to-right reduce keeping the
+ * strictly nearer value, so a tie keeps the lower one) and the breaks
+ * (neighbouring pairs more than {@link GHOST_GAP_SEC} apart); then the anchor
+ * side's bounds; then the side and its `floor(n / 2)` element. Each bound folds
+ * the list's own end in through `$concatArrays`, so `$max` and `$min` never
+ * see an empty array.
+ * @param bests - Expression for the array of signed per-stop deviations, such as `"$bests"`.
+ * @returns The expression, evaluating to the level.
+ */
+export function runLevelExpr(bests: string): Prisma.InputJsonObject {
+  const anchor = {
+    $reduce: {
+      input: "$$s",
+      initialValue: { $first: "$$s" },
+      in: { $cond: [{ $lt: [{ $abs: "$$this" }, { $abs: "$$value" }] }, "$$this", "$$value"] },
+    },
+  };
+  const breaks = {
+    $filter: {
+      input: {
+        $map: {
+          input: { $range: [1, { $size: "$$s" }] },
+          as: "i",
+          in: {
+            lo: { $arrayElemAt: ["$$s", { $subtract: ["$$i", 1] }] },
+            hi: { $arrayElemAt: ["$$s", "$$i"] },
+          },
+        },
+      },
+      as: "b",
+      cond: { $gt: [{ $subtract: ["$$b.hi", "$$b.lo"] }, GHOST_GAP_SEC] },
+    },
+  };
+  const bounds = {
+    lower: {
+      $max: {
+        $concatArrays: [[{ $first: "$$s" }], breakEnds({ $lte: ["$$b.hi", "$$anchor"] }, "$$b.hi")],
+      },
+    },
+    upper: {
+      $min: {
+        $concatArrays: [[{ $last: "$$s" }], breakEnds({ $gte: ["$$b.lo", "$$anchor"] }, "$$b.lo")],
+      },
+    },
+  };
+  const side = {
+    $filter: {
+      input: "$$s",
+      as: "d",
+      cond: { $and: [{ $gte: ["$$d", "$$lower"] }, { $lte: ["$$d", "$$upper"] }] },
+    },
+  };
+  const middle = {
+    $arrayElemAt: ["$$side", { $toInt: { $floor: { $divide: [{ $size: "$$side" }, 2] } } }],
+  };
+  return {
+    $let: {
+      vars: { s: { $sortArray: { input: bests, sortBy: 1 } } },
+      in: {
+        $let: {
+          vars: { anchor, breaks },
+          in: { $let: { vars: bounds, in: { $let: { vars: { side }, in: middle } } } },
+        },
+      },
+    },
+  };
 }
 
 /**
@@ -169,12 +331,95 @@ export function isGhostDeviation(deviationSec: number, runLevel: number): boolea
   return Math.abs(deviationSec - runLevel) > GHOST_GAP_SEC;
 }
 
+/** The reading fields {@link unclassifiedRunLevelStages} carries through to the stages after it. */
+const RUN_LEVEL_FIELDS = [
+  "tripId",
+  "stopId",
+  "routeId",
+  "scheduledAt",
+  "serviceDate",
+  "deviationSec",
+] as const;
+
+/**
+ * Pipeline stages that apply the per-run level rule to readings the nightly
+ * pass has not classified yet, so a board ranked on the live day drops the same
+ * readings the trip page drops (see {@link runDeviationLevel} and
+ * {@link isGhostDeviation}). Each run, keyed by trip and service date so a
+ * reused trip id on another day is its own run, takes the reading nearest the
+ * schedule at each stop; the level comes from those through {@link runLevelExpr}
+ * (the side nearest the schedule when the run splits); and every reading more
+ * than {@link GHOST_GAP_SEC} off that level goes. A classified
+ * window needs none of this: the pass has already flagged those readings, so
+ * the stages are empty there.
+ *
+ * Runs over the readings the caller's `$match` already let through (one
+ * indexed day), two groups and an unwind: no extra collection read. Only the
+ * fields in {@link RUN_LEVEL_FIELDS} survive, which is every field the shame
+ * boards read after their match.
+ * @param classified - Whether every day in the window has been through the ghost pass.
+ * @returns The stages, to follow the reading `$match`.
+ */
+export function unclassifiedRunLevelStages(classified: boolean): Prisma.InputJsonObject[] {
+  if (classified) return [];
+  const reading = Object.fromEntries(RUN_LEVEL_FIELDS.map((f) => [f, `$${f}`]));
+  return [
+    { $addFields: { _absDev: { $abs: "$deviationSec" } } },
+    {
+      $group: {
+        _id: { trip: "$tripId", day: "$serviceDate", stop: "$stopId" },
+        best: { $top: { sortBy: { _absDev: 1 }, output: "$deviationSec" } },
+        readings: { $push: reading },
+      },
+    },
+    {
+      $group: {
+        _id: { trip: "$_id.trip", day: "$_id.day" },
+        bests: { $push: "$best" },
+        readings: { $push: "$readings" },
+      },
+    },
+    { $set: { level: runLevelExpr("$bests") } },
+    { $unwind: "$readings" },
+    { $unwind: "$readings" },
+    {
+      $match: {
+        $expr: {
+          $lte: [{ $abs: { $subtract: ["$readings.deviationSec", "$level"] } }, GHOST_GAP_SEC],
+        },
+      },
+    },
+    { $replaceRoot: { newRoot: "$readings" } },
+  ];
+}
+
 /**
  * `source` marking a row captured under `?loose=1`, where the feed carried no
  * delay at all. Those rows store `deviationSec: 0`, so counting them would read
  * as a perfectly on-time arrival that was never actually observed.
  */
 export const NO_DELAY_SOURCE = "AT_GTFSRT_NO_DELAY";
+
+/**
+ * Slack for clock drift between AT's feed and this server before a reading counts
+ * as timed in the future. A minute is well under the gap between two stops.
+ */
+const PREDICTION_TOLERANCE_MS = 60_000;
+
+/**
+ * Whether a stop time update is timed after the poll that read it: a prediction
+ * for a stop not yet reached, not an arrival. AT seeds every train trip that has
+ * not left with one such update for its first stop, delay 0 at the timetabled
+ * minute, and never revisits that stop once the train is moving, so storing it
+ * would leave an on-time arrival that was never observed. The stop is stored when
+ * a poll sees it passed.
+ * @param timeSec - The update's arrival (or departure) time, epoch seconds.
+ * @param pollMs - When the poll ran, epoch millis.
+ * @returns True when the update is still ahead of the poll.
+ */
+export function isPrediction(timeSec: number, pollMs: number): boolean {
+  return timeSec * 1000 > pollMs + PREDICTION_TOLERANCE_MS;
+}
 
 /**
  * Mongo `$match` fragment keeping only observations that count towards the

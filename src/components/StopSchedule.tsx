@@ -14,8 +14,14 @@ import type { StopDepartures } from "@/lib/feed/at-stop-trips";
 import { UNKNOWN_VALUE } from "@/lib/format";
 import type { Mode } from "@/lib/mode";
 import { type LinkQuery, routeHref, tripHref } from "@/lib/page/hrefs";
-import { routeSlug } from "@/lib/route/slug";
+import { compareRouteNumbers, routeSlug } from "@/lib/route/slug";
 import { departuresFromNow } from "@/lib/stop/departure-board";
+import {
+  LIVE_TONE_CLASS,
+  type LiveDepartureStatus,
+  liveStatusText,
+  platformCellLabel,
+} from "@/lib/stop/live-departures";
 import { formatGtfsTime } from "@/lib/time/format";
 import {
   afterMidnightNote,
@@ -48,6 +54,22 @@ export interface StopScheduleProps {
   allHref: string;
   /** Params each route link carries, from `routeLinkParams`, so a route opens on the same day. */
   routeParams?: LinkQuery;
+  /** The route slug the reader narrowed the list to, or null for every route. */
+  routeFilter?: string | null;
+  /** This page narrowed to one route (by slug), or to every route for null. */
+  routeFilterHref?: (slug: string | null) => string;
+  /**
+   * A station's platform id > its label, for the Platform column. Empty or
+   * omitted for a single stop, which has no platforms to tell apart.
+   */
+  platformLabels?: ReadonlyMap<string, string>;
+  /** What the station calls its platforms ("platform", "stop"), heading that column. */
+  platformNoun?: string;
+  /**
+   * Trip id > realtime status, for the departures in the next hour. Omitted on
+   * any day but today, which drops the Live column.
+   */
+  live?: ReadonlyMap<string, LiveDepartureStatus>;
 }
 
 /**
@@ -55,9 +77,15 @@ export interface StopScheduleProps {
  * @param result - The lookup's outcome.
  * @param serviceDate - The service date being shown.
  * @param shown - How many departures the current view draws.
+ * @param routeName - The route the list is narrowed to, or null for every route.
  * @returns The notice, or null when there are departures to draw instead.
  */
-function noticeFor(result: StopDepartures, serviceDate: string, shown: number): string | null {
+function noticeFor(
+  result: StopDepartures,
+  serviceDate: string,
+  shown: number,
+  routeName: string | null,
+): string | null {
   if (result.status === "unavailable") {
     return "Could not reach AT's timetable just now.";
   }
@@ -73,7 +101,11 @@ function noticeFor(result: StopDepartures, serviceDate: string, shown: number): 
   }
   // The day has departures but none of them are ahead of the reader. Said as a
   // fact about the rest of today, with the whole-day chip still beside it.
-  if (shown === 0) return "Nothing more is scheduled here today.";
+  if (shown === 0) {
+    return routeName
+      ? `Nothing more is scheduled here today on route ${routeName}.`
+      : "Nothing more is scheduled here today.";
+  }
   return null;
 }
 
@@ -91,6 +123,11 @@ function noticeFor(result: StopDepartures, serviceDate: string, shown: number): 
  * @param props.nowHref - This page without the whole-day param.
  * @param props.allHref - This page with it.
  * @param props.routeParams - Params each route link carries.
+ * @param props.routeFilter - The route slug the list is narrowed to, or null.
+ * @param props.routeFilterHref - This page narrowed to a route, or to every route.
+ * @param props.platformLabels - A station's platform id > label, for the Platform column.
+ * @param props.platformNoun - The station's word for its platforms, heading that column.
+ * @param props.live - Trip id > realtime status for the next hour, today only.
  * @returns The schedule table, or a notice in place of it.
  */
 export function StopSchedule({
@@ -103,17 +140,30 @@ export function StopSchedule({
   nowHref,
   allHref,
   routeParams,
+  routeFilter = null,
+  routeFilterHref,
+  platformLabels,
+  platformNoun = "platform",
+  live,
 }: StopScheduleProps): JSX.Element {
   const isToday = nowSeconds !== null;
   const heading = isToday ? "Today's schedule" : `Schedule for ${serviceDayLabel(serviceDate)}`;
-  const all = result.status === "ok" ? result.departures : [];
+  const every = result.status === "ok" ? result.departures : [];
+  // The routes calling here, by number, for the route chips: a busy station's
+  // whole day runs to hundreds of rows, and a rider wants one route's.
+  const routes = [...new Map(every.map((d) => [routeSlug(d.routeId), d.routeId])).entries()]
+    .map(([slug, routeId]) => ({ slug, name: routeNames.get(routeId) ?? slug }))
+    .sort((a, b) => compareRouteNumbers(a.name, b.name));
+  // A slug no departure carries is dropped rather than emptying the list.
+  const picked = routes.find((r) => r.slug === routeFilter) ?? null;
+  const all = picked ? every.filter((d) => routeSlug(d.routeId) === picked.slug) : every;
   // A day that is over or has not started has no "now" to count from, so the
   // whole day is the only view of it and there is nothing to offer a chip for.
   const showingAll = showAll || nowSeconds === null;
   // Counted even while the whole day is shown, because the other chip names it.
   const fromNow = nowSeconds === null ? all : departuresFromNow(all, nowSeconds);
   const departures = showingAll ? all : fromNow;
-  const notice = noticeFor(result, serviceDate, departures.length);
+  const notice = noticeFor(result, serviceDate, departures.length, picked?.name ?? null);
   // In today's whole-day view, the row where what is still to come begins: the
   // list gets a "Now" line there and the rows above it are dimmed, so the day's
   // gone departures do not read as the next ones. -1 when there is no split.
@@ -123,9 +173,19 @@ export function StopSchedule({
   const firstAfterMidnight = departures.findIndex(
     (d) => d.departureTime !== null && (gtfsServiceSeconds(d.departureTime) ?? 0) >= SEC_PER_DAY,
   );
+  // A platform only earns a column when the departures leave from more than one.
+  const showPlatform =
+    platformLabels !== undefined &&
+    new Set(every.map((d) => platformLabels.get(d.stopId)).filter(Boolean)).size > 1;
+  // Dropped when the feed knows nothing of any listed run (late at night, say),
+  // rather than drawn as a column of blanks.
+  const showLive =
+    live !== undefined && nowSeconds !== null && departures.some((d) => live.has(d.tripId));
+  const columns = 3 + (showPlatform ? 1 : 0) + (showLive ? 1 : 0);
 
   return (
-    <section className="space-y-3">
+    // Capped: five short columns stretched across a wide screen read as gaps.
+    <section id="departures" className="max-w-280 scroll-mt-24 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SectionHeading>{heading}</SectionHeading>
         {nowSeconds !== null && all.length > 0 && (
@@ -142,6 +202,18 @@ export function StopSchedule({
           </ChipGroup>
         )}
       </div>
+      {routeFilterHref && routes.length > 1 && (
+        <ChipGroup label="Route">
+          <ChipLink href={routeFilterHref(null)} active={picked === null}>
+            All routes
+          </ChipLink>
+          {routes.map((r) => (
+            <ChipLink key={r.slug} href={routeFilterHref(r.slug)} active={picked?.slug === r.slug}>
+              {r.name}
+            </ChipLink>
+          ))}
+        </ChipGroup>
+      )}
       {notice !== null ? (
         <EmptyState>{notice}</EmptyState>
       ) : (
@@ -157,6 +229,16 @@ export function StopSchedule({
               <th scope="col" className={CELL_CLASS}>
                 Departs
               </th>
+              {showPlatform && (
+                <th scope="col" className={CELL_CLASS}>
+                  {platformNoun.replace(/^./, (c) => c.toUpperCase())}
+                </th>
+              )}
+              {showLive && (
+                <th scope="col" className={CELL_CLASS}>
+                  Live
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -170,14 +252,14 @@ export function StopSchedule({
                 <Fragment key={dep.tripId || i}>
                   {i === firstUpcoming && i > 0 && (
                     <tr className="no-stripe border-b border-at-shore">
-                      <td colSpan={3} className="at-eyebrow px-3 pt-3 pb-1 text-at-shore">
+                      <td colSpan={columns} className="at-eyebrow px-3 pt-3 pb-1 text-at-shore">
                         Now
                       </td>
                     </tr>
                   )}
                   {i === firstAfterMidnight && (
                     <tr className="no-stripe border-b border-at-border/40">
-                      <td colSpan={3} className="px-3 pt-3 pb-1 text-xs text-at-muted">
+                      <td colSpan={columns} className="px-3 pt-3 pb-1 text-xs text-at-muted">
                         {afterMidnightNote(serviceDate)}
                       </td>
                     </tr>
@@ -213,6 +295,22 @@ export function StopSchedule({
                     <td className={cn(CELL_CLASS, "text-at-ink tabular-nums")}>
                       {formatGtfsTime(dep.departureTime) ?? UNKNOWN_VALUE}
                     </td>
+                    {showPlatform && (
+                      <td className={cn(CELL_CLASS, "whitespace-nowrap text-at-ink tabular-nums")}>
+                        {platformCellLabel(
+                          platformLabels?.get(dep.stopId) ?? UNKNOWN_VALUE,
+                          platformNoun,
+                        )}
+                      </td>
+                    )}
+                    {showLive && (
+                      <td className={cn(CELL_CLASS, "whitespace-nowrap")}>
+                        <LiveCell
+                          status={live.get(dep.tripId)}
+                          mode={routeModes.get(dep.routeId) ?? "BUS"}
+                        />
+                      </td>
+                    )}
                   </tr>
                 </Fragment>
               );
@@ -222,4 +320,24 @@ export function StopSchedule({
       )}
     </section>
   );
+}
+
+/**
+ * One departure's Live cell: blank when the feed knows nothing of the run, which
+ * includes every run more than an hour out.
+ * @param props - Component props.
+ * @param props.status - The run's realtime status, if any.
+ * @param props.mode - The route's mode, which sets the on-time window.
+ * @returns The cell's content, or null.
+ */
+export function LiveCell({
+  status,
+  mode,
+}: {
+  status: LiveDepartureStatus | undefined;
+  mode: Mode;
+}): JSX.Element | null {
+  if (!status) return null;
+  const { text, tone } = liveStatusText(status, mode);
+  return <span className={cn("font-semibold", LIVE_TONE_CLASS[tone])}>{text}</span>;
 }

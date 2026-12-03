@@ -28,6 +28,7 @@ import { readFallback } from "@/lib/db";
 import { formatCount, formatDuration, formatPct, plural, UNKNOWN_VALUE } from "@/lib/format";
 import { parseMode, type Mode } from "@/lib/mode";
 import { pageMetadata } from "@/lib/og";
+import { resolveRequestedDay } from "@/lib/page/nav";
 import {
   parseRangeWindow,
   periodForCarriedDay,
@@ -54,6 +55,7 @@ import {
   MIN_JUDGED_TRIPS,
   PUNCTUAL_BASIS,
   PUNCTUAL_DEFINITION,
+  PUNCTUAL_LABEL,
   punctualPct,
   type PunctualityCounts,
 } from "@/lib/trip/punctuality";
@@ -70,13 +72,17 @@ import { Suspense, type JSX } from "react";
 export const instant = false;
 
 export const metadata: Metadata = pageMetadata({
+  path: "/days",
   title: "Day by day",
   description:
     "How each day of the week or month went on Auckland's buses, trains and ferries, one verdict per day.",
 });
 
-/** One day is one column, so the page offers no Day tab. */
-const WINDOWS: readonly RangeWindow[] = ["week", "month"];
+/**
+ * Every window, as on every other page. One day is one column here, so the Day
+ * tab opens the Overview for that day instead (see the tab's href below).
+ */
+const WINDOWS: readonly RangeWindow[] = ["day", "week", "month"];
 
 /** Query params for the Day by day page. */
 interface DaysSearchParams {
@@ -142,16 +148,15 @@ export default async function DaysPage({
   // redirect below, which needs it to place a carried day in its week.
   const today = await requestServiceDay();
   // One day is one column here, so there is no day view to honour and a
-  // `?window=day` would render a week under a URL saying otherwise. It becomes the
-  // week holding the day it was reading, before any read runs. The segment's
-  // loading shell has already flushed by the time a page component runs, so Next
-  // lands this as a client navigation rather than a status code - the same way the
-  // home page drops a `?day=<today>`.
+  // `?window=day` would render a week under a URL saying otherwise. It goes where
+  // the Day tab goes, the Overview for the day it was reading, before any read
+  // runs. The segment's loading shell has already flushed by the time a page
+  // component runs, so Next lands this as a client navigation rather than a status
+  // code - the same way the home page drops a `?day=<today>`.
   if (requested === "day") {
     redirect(
-      buildHref("/days", {
-        window: "week",
-        period: periodForCarriedDay("week", sp.period, sp.day, today),
+      buildHref("/", {
+        day: dayLinkParam(resolveRequestedDay(sp.day), today),
         mode: mode ?? undefined,
         school: schoolFilterParam(schools),
       }),
@@ -224,7 +229,20 @@ export default async function DaysPage({
     <main className="space-y-4">
       <PageHeader
         title="Day by day"
-        actions={<RangeControls basePath="/days" nav={nav} windows={WINDOWS} />}
+        actions={
+          <RangeControls
+            basePath="/days"
+            nav={nav}
+            windows={WINDOWS}
+            tabHrefs={{
+              day: buildHref("/", {
+                day: nav.tabs.day ?? undefined,
+                mode: mode ?? undefined,
+                school: schoolFilterParam(schools),
+              }),
+            }}
+          />
+        }
       />
 
       <div className="flex flex-wrap items-center gap-3">
@@ -456,11 +474,11 @@ async function DaysBody({
               Arrivals
             </SortHeader>
             <SortHeader {...head("cancelled")} className="hidden sm:table-cell">
-              Flagged cancelled
+              Flagged as cancelled
             </SortHeader>
             {showPunctual && (
               <SortHeader {...head("punctual")} className="hidden sm:table-cell">
-                Punctual trips
+                {PUNCTUAL_LABEL}
               </SortHeader>
             )}
           </tr>
@@ -532,9 +550,10 @@ async function DaysBody({
           reliable share to define. */}
       {showPunctual && (
         <p className="hidden text-xs text-at-muted sm:block">
-          Punctual trips is the share of trips AT counts as punctual, the measure it tracks its own
-          punctuality by. Punctual: {PUNCTUAL_DEFINITION} {PUNCTUAL_BASIS} A dash means fewer than{" "}
-          {MIN_JUDGED_TRIPS} trips to judge that day, or no tally available.
+          {PUNCTUAL_LABEL} is the share of trips AT counts as punctual, the measure it tracks its
+          own punctuality by, judged at each trip&apos;s first and last stop only. Punctual:{" "}
+          {PUNCTUAL_DEFINITION} {PUNCTUAL_BASIS} A dash means fewer than {MIN_JUDGED_TRIPS} trips to
+          judge that day, or no tally available.
         </p>
       )}
     </div>

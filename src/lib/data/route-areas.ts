@@ -6,16 +6,32 @@
 // weekend-only and weekday-only services alike.
 import { cachedForDay } from "@/lib/data/cache";
 import { aggregateRows, dateWindow, findRows } from "@/lib/data/raw";
-import { SIX_HOUR_REVALIDATE } from "@/lib/data/revalidate";
+import { SIX_HOUR_REVALIDATE, TEN_MINUTE_REVALIDATE } from "@/lib/data/revalidate";
 import { type AreaKey, routeAreas } from "@/lib/geo/areas";
 import { fareZonesOf, zonesServed } from "@/lib/geo/fare-zone-geo";
 import type { FareZoneKey } from "@/lib/geo/fare-zones";
 import { memCache } from "@/lib/mem-cache";
 import { routeSlug } from "@/lib/route/slug";
+import { isBeforeDataStart } from "@/lib/time/data-start";
 import { nzServiceDayRange, nzServiceDayString, shiftDays } from "@/lib/time/service-day";
 
 /** Completed service days the areas are drawn from. */
 const LOOKBACK_DAYS = 7;
+
+/**
+ * The service dates the areas are drawn from: the {@link LOOKBACK_DAYS}
+ * completed days ending yesterday, less any before the archive starts. While
+ * fewer than that many completed days exist, today's running day joins them,
+ * so on the archive's first day the filters still have something to place.
+ * @param today - Today's service date (injectable for tests).
+ * @returns The dates to read, newest first.
+ */
+export function geographyDates(today: string = nzServiceDayString()): string[] {
+  const completed = Array.from({ length: LOOKBACK_DAYS }, (_, i) =>
+    shiftDays(today, -1 - i),
+  ).filter((d) => !isBeforeDataStart(d));
+  return completed.length < LOOKBACK_DAYS ? [today, ...completed] : completed;
+}
 
 /**
  * The stops each route recorded an arrival at on one service day, grouped by
@@ -64,7 +80,7 @@ export interface RouteGeography {
 
 /**
  * The areas and fare zones each route served over the last week of completed
- * service days, keyed by route slug; both are placed from the same stops, so
+ * service days (see {@link geographyDates}), keyed by route slug; both are placed from the same stops, so
  * they come from one pass. A route with no arrival in that week has no entry,
  * so it matches no area or zone filter. Held in memory for six hours on top of the
  * per-day entries, rather than in the Data Cache: a Data Cache entry around the day
@@ -72,9 +88,13 @@ export interface RouteGeography {
  * @returns Route slug to its areas and to its zones, each in display order.
  */
 export async function getRouteGeography(): Promise<RouteGeography> {
-  const yesterday = shiftDays(nzServiceDayString(), -1);
-  return memCache(`route-geography:${yesterday}`, SIX_HOUR_REVALIDATE, async () => {
-    const dates = Array.from({ length: LOOKBACK_DAYS }, (_, i) => shiftDays(yesterday, -i));
+  const today = nzServiceDayString();
+  const dates = geographyDates(today);
+  // A set that includes the running day grows through it, so it turns over in
+  // minutes rather than hours.
+  const live = dates[0] === today;
+  const ttl = live ? TEN_MINUTE_REVALIDATE : SIX_HOUR_REVALIDATE;
+  return memCache(`route-geography:${dates.join(",")}`, ttl, async () => {
     const days = await Promise.all(dates.map(routeStopsOfDay));
     const stopsBySlug = new Map<string, Set<string>>();
     for (const day of days) {

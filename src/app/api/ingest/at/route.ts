@@ -27,7 +27,12 @@ import {
   runWriteCommand,
   throwOnWriteErrors,
 } from "@/lib/db";
-import { arrivalWriteStages, NO_DELAY_SOURCE, type ArrivalWrite } from "@/lib/deviation";
+import {
+  arrivalWriteStages,
+  isPrediction,
+  NO_DELAY_SOURCE,
+  type ArrivalWrite,
+} from "@/lib/deviation";
 import { fetchATTripUpdates } from "@/lib/feed/at";
 import { claimIngestLease, releaseIngestLease, UNLEASED } from "@/lib/feed/ingest-lease";
 import { lastRecordedRun, recordIngestRun } from "@/lib/feed/ingest-run";
@@ -222,6 +227,16 @@ function cpuTimer(): CpuTimer {
   };
 }
 
+/** One route's share of the debug counters, to tell a route's missing arrivals apart by cause. */
+interface RouteDebugStats {
+  /** Stop time updates the route's trips carried. */
+  withSTU: number;
+  /** Of those, how many had an arrival or departure time. */
+  withTime: number;
+  /** Of those, how many also had a delay; the rest are dropped unless `loose=1`. */
+  withDelay: number;
+}
+
 interface DebugStats {
   seen: number;
   withTU: number;
@@ -229,9 +244,30 @@ interface DebugStats {
   withTime: number;
   withDelay: number;
   withTripDelay: number;
+  /** Stop time updates skipped as timed after the poll (see isPrediction). */
+  predicted: number;
   loose: boolean;
+  /** Stop time updates skipped for an empty or non-string trip, route or stop id. */
+  badIds?: number;
+  /**
+   * The STU counters split by route_id, so one debug poll shows whether a
+   * route's arrivals go missing for want of a time or of a delay (the ferries'
+   * open question). Debug only: a full poll's split is a few hundred keys.
+   */
+  byRoute?: Record<string, RouteDebugStats>;
   /** Sampled trips carrying a non-empty `start_date`. Peek only. */
   withStartDate?: number;
+}
+
+/**
+ * Whether a GTFS-RT id field is usable as a key: a non-empty string. The feed
+ * is JSON from upstream, so a missing or numeric id is possible, and a row
+ * keyed on one would never match a stop, trip or route anywhere else.
+ * @param v - The raw field.
+ * @returns True for a non-empty string.
+ */
+function isId(v: unknown): v is string {
+  return typeof v === "string" && v !== "";
 }
 
 /**
@@ -251,7 +287,7 @@ function toStuArray<T>(v: T | T[] | undefined): T[] {
  * Inserts stop-level rows when STU has a timestamp (and delay unless `loose=1`).
  * Falls back to trip-level rows when only `trip_update.delay` exists.
  * Query params:
- * - `debug=1` Include counters and a sample row.
+ * - `debug=1` Include counters (also split per route_id) and a sample row.
  * - `loose=1` Insert zero-delay rows when delay is missing.
  * - `peek=1`  Return feed shape info without inserting.
  * @param request - Incoming HTTP request containing optional query params.
@@ -381,12 +417,13 @@ export async function POST(request: Request): Promise<NextResponse> {
     // The tripupdates feed has no vehicle, so join the vehicle-locations feed by
     // trip_id to name each running vehicle. Best-effort: an empty map (off-peak,
     // or the feed failing) just leaves rows without a vehicle, never fails ingest.
-    const vehicles = await fetchVehicleSnapshot().catch((): VehicleSnapshot => ({
-      byTrip: new Map(),
-      carsByTrip: new Map(),
-      readings: [],
-      fleet: [],
-    }));
+    const vehicles = await fetchVehicleSnapshot().catch((err: unknown): VehicleSnapshot => {
+      // Once per poll: without this line a dead vehicle feed looks like a quiet one.
+      console.warn("[INGEST] Vehicle feed read failed; rows go unnamed this poll", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return { byTrip: new Map(), carsByTrip: new Map(), readings: [], fleet: [] };
+    });
     const vehicleByTrip = vehicles.byTrip;
     cpu.mark("vehicles");
 
@@ -396,6 +433,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     let withTime = 0;
     let withDelay = 0;
     let withTripDelay = 0;
+    let predicted = 0;
+    let badIds = 0;
+    /** Per-route STU counters, kept only when `debug=1` asked for them. */
+    const byRoute: Record<string, RouteDebugStats> | null = wantDebug ? {} : null;
 
     const stopRows: StopRow[] = [];
     const tripRows: TripRow[] = [];
@@ -407,6 +448,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     }[] = [];
     // The instant this poll ran, which is what dates a cancellation: a cancelled
     // trip carries no stop times, so there are no rows to take a run start from.
+    // It also stamps every arrival write, so a replayed batch older than what a
+    // row already holds cannot overwrite it (see arrivalWriteStages).
     const pollAt = new Date();
 
     for (const e of feed.entity ?? []) {
@@ -418,7 +461,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       // key) so the route board can flag the cancellation, then skip the rest.
       // The start time is kept so the board can place it in departure order.
       if (tu.trip.schedule_relationship === 3) {
-        if (tu.trip.trip_id && tu.trip.route_id) {
+        if (isId(tu.trip.trip_id) && isId(tu.trip.route_id)) {
           cancelledRows.push({
             tripId: tu.trip.trip_id,
             routeId: tu.trip.route_id,
@@ -438,6 +481,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       // A) Stop-level rows (handle single-object or array STU).
       const stuList = toStuArray(tu.stop_time_update);
       const rowsBefore = stopRows.length;
+      const predictedBefore = predicted;
       // Tag every stop row with the running vehicle (the trip_update's own vehicle
       // if present, else the locations-feed join) so the trip boards can name it.
       const vehicleId =
@@ -445,16 +489,34 @@ export async function POST(request: Request): Promise<NextResponse> {
         vehicleByTrip.get(tu.trip.trip_id);
       const cars = vehicles.carsByTrip.get(tu.trip.trip_id);
 
+      const routeStats = byRoute
+        ? (byRoute[String(tu.trip.route_id)] ??= { withSTU: 0, withTime: 0, withDelay: 0 })
+        : null;
       for (const stu of stuList) {
         withSTU++;
+        if (routeStats) routeStats.withSTU++;
         const a = stu.arrival ?? stu.departure;
         if (!a?.time) continue;
+        // A stop not yet reached is a prediction, not an arrival: kept out so a
+        // train's pre-departure placeholder never stands as an on-time reading.
+        if (isPrediction(a.time, pollAt.getTime())) {
+          predicted++;
+          continue;
+        }
         withTime++;
+        if (routeStats) routeStats.withTime++;
 
         const hasDelay =
           !(a.delay === undefined || a.delay === null) && typeof a.delay === "number";
-        if (hasDelay) withDelay++;
+        if (hasDelay) {
+          withDelay++;
+          if (routeStats) routeStats.withDelay++;
+        }
         if (!hasDelay && !loose) continue;
+        if (!isId(tu.trip.trip_id) || !isId(tu.trip.route_id) || !isId(stu.stop_id)) {
+          badIds++;
+          continue;
+        }
 
         const delay = hasDelay ? (a.delay as number) : 0;
         const time = a.time;
@@ -476,9 +538,11 @@ export async function POST(request: Request): Promise<NextResponse> {
 
       // B) Trip-level fallback: fires when the loop above produced no rows for
       // this trip (either no STUs at all, or every STU lacked arrival.time).
-      if (stopRows.length === rowsBefore) {
+      // A trip whose updates were all predictions has not been seen running, so
+      // its trip-level delay is a prediction too.
+      if (stopRows.length === rowsBefore && predicted === predictedBefore) {
         const tDelay = (tu as { delay?: unknown }).delay;
-        if (typeof tDelay === "number") {
+        if (typeof tDelay === "number" && isId(tu.trip.trip_id) && isId(tu.trip.route_id)) {
           withTripDelay++;
           const ts =
             typeof tu.timestamp === "number" ? tu.timestamp : Math.floor(Date.now() / 1000);
@@ -499,9 +563,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
 
       // C) Stamp this trip's rows with the run's own service date: AT's
-      // `start_date` when the feed sends one, else the service day of the run's
-      // earliest scheduled stop. One day per run, so a run crossing the
-      // boundary hour is not split across two days.
+      // `start_date` plus the run's start, put through the 04:00 rule, else the
+      // service day of the run's earliest scheduled stop. One day per run, so a
+      // run crossing the boundary hour is not split across two days.
       const runRows = stopRows.slice(rowsBefore);
       const firstRow = runRows[0];
       if (firstRow !== undefined) {
@@ -531,15 +595,18 @@ export async function POST(request: Request): Promise<NextResponse> {
         cars: r.cars ?? undefined,
         source: r.source ?? undefined,
         serviceDate: r.serviceDate ?? undefined,
+        polledAtMs: pollAt.getTime(),
       },
     }));
     // Only visits whose write moved since this instance's last poll go out; the
     // rest would rewrite a row with what it already holds. A held write spools
     // every visit, since the memo cannot vouch for rows a replay will overwrite.
+    // The poll stamp is left out of the comparison: it moves every poll, and
+    // compared it would send every visit every time.
     const arrivalPick = pollMemo.pickArrivals(
       arrivalDocs,
       (d) => `${d.tripId}|${d.stopId}|${d.scheduledAt.$date}`,
-      (d) => JSON.stringify(d.write),
+      (d) => JSON.stringify({ ...d.write, polledAtMs: undefined }),
     );
     cpu.mark("rows");
     const heldBefore = hold.writes.length;
@@ -668,6 +735,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       offRouteInserted: offRouteCount,
       fleetWritten: fleetCount,
       closuresWritten: closureCount,
+      // A poll that held writes still answers 200, so the scheduler reads these
+      // to log the outage the status line would hide.
+      held: hold.writes.length,
+      spooled,
     } as {
       inserted: number;
       tried: number;
@@ -678,6 +749,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       offRouteInserted: number;
       fleetWritten: number;
       closuresWritten: number;
+      held: number;
+      spooled: boolean;
       debug?: DebugStats;
       sample?: StopRow | TripRow | null;
     };
@@ -690,7 +763,10 @@ export async function POST(request: Request): Promise<NextResponse> {
         withTime,
         withDelay,
         withTripDelay,
+        predicted,
         loose,
+        badIds,
+        ...(byRoute ? { byRoute } : {}),
       };
       body.sample = stopRows[0] ?? tripRows[0] ?? null;
     }

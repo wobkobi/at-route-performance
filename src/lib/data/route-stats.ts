@@ -5,6 +5,7 @@ import { cachedForRange, scheduledAtWindow } from "@/lib/data/cache";
 import { aggregateRows } from "@/lib/data/raw";
 import { HOUR_REVALIDATE, LIVE_DAY_REVALIDATE } from "@/lib/data/revalidate";
 import { getRiderWaitOfDates, getRouteRiderWait } from "@/lib/data/rider-wait";
+import { closedArrivalsStages } from "@/lib/data/route-closures";
 import { routeIdsForSlug } from "@/lib/data/routes";
 import { prisma } from "@/lib/db";
 import { realDeviationMatchFor } from "@/lib/deviation";
@@ -78,6 +79,7 @@ function collapseStations(rows: RouteByStop[]): RouteByStop[] {
     .map(({ row, platforms }) => ({
       ...row,
       avg_delay_sec: weightedMean(platforms, (p) => p.avg_delay_sec, byEvents),
+      avg_abs_delay_sec: weightedMean(platforms, (p) => p.avg_abs_delay_sec, byEvents),
       on_time_pct: weightedMean(platforms, (p) => p.on_time_pct, byEvents),
     }))
     .sort((a, b) => b.events - a.events);
@@ -124,9 +126,13 @@ async function queryRouteStats(
         }
       : {}),
   };
+  // Rule 26, as the diagram applies it: arrivals timed at a stop while it was
+  // closed leave the strip and the stop table too, so the three agree.
+  const closed = await closedArrivalsStages(routeIds, { start, end });
 
   const summaryResult = await aggregateRows<RouteSummary>("ArrivalEvent", [
     { $match: match },
+    ...closed,
     {
       $group: {
         _id: null,
@@ -160,11 +166,13 @@ async function queryRouteStats(
 
   const byStopResult = await aggregateRows<RouteByStop>("ArrivalEvent", [
     { $match: match },
+    ...closed,
     {
       $group: {
         _id: "$stopId",
         events: { $sum: 1 },
         avg_delay_sec: { $avg: "$deviationSec" },
+        avg_abs_delay_sec: { $avg: { $abs: "$deviationSec" } },
         on_time_count: onTimeSingleModeSum(mode),
       },
     },
@@ -195,6 +203,7 @@ async function queryRouteStats(
         lon: "$stop.lon",
         events: 1,
         avg_delay_sec: { $round: ["$avg_delay_sec", 1] },
+        avg_abs_delay_sec: { $round: ["$avg_abs_delay_sec", 1] },
         on_time_pct: { $round: ["$on_time_pct", 1] },
         ...stationProjection,
       },

@@ -32,6 +32,290 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.61.3] - 2026-12-03
+
+### Fixed
+
+- The nightly cleanup also clears cached results nothing has asked for in two weeks, so the cache
+  folder on the server cannot keep growing.
+
+## [2.61.2] - 2026-12-03
+
+### Fixed
+
+- The compare search box has a visible Add a route or Add a stop label, not just placeholder text.
+
+## [2.61.1] - 2026-12-03
+
+### Fixed
+
+- Train figures no longer count a stop the train had not reached yet. Before a train leaves, AT's
+  feed holds its first stop at the timetabled minute with no delay, and that was stored as an
+  on-time arrival the train never made; 5.9% of train arrivals on 3 December were these, so trains
+  read as more punctual than they ran. Readings timed after the poll are now skipped and the stop is
+  stored once a poll sees it passed.
+
+## [2.61.0] - 2026-12-03
+
+### Added
+
+- Stop pages gain Day, Week and Month, a Next departures list and Platform and Live schedule
+  columns; routes show their end points; phones get folded filters, a 4-tab nav with More, and the
+  live map first; a station's own stop id now opens the station with all its platforms.
+
+## [2.60.8] - 2026-12-03
+
+### Fixed
+
+- Striped and hovered rows in the cancelled trips list and a route's trip board no longer run past
+  the panel's border on either side.
+
+## [2.60.7] - 2026-12-03
+
+### Fixed
+
+- The search box reads the page's query inside a Suspense boundary, so the statically rendered 404
+  page builds again
+
+## [2.60.6] - 2026-12-03
+
+### Fixed
+
+- A train parked off its line (Wiri depot on 2 Dec) no longer counts as a detour: each off-route
+  reading must have moved more than 50 m from the one before
+
+## [2.60.5] - 2026-12-03
+
+### Fixed
+
+- Route lines on the live map light from the map's own pointer moves, so they stop flickering as the
+  pointer crosses between neighbouring lines
+- "Near me" on the live map works again: the Permissions-Policy header lets this origin ask for the
+  reader's position
+- Early vehicles show in the dark early green with a white glyph, as the key shows them; the dots
+  are bigger and the map is taller on a wide screen
+- Network lines no longer depend on arrival history, so a rebuild before the first train of the day
+  keeps every rail line; MEX and EVNT, which the realtime feed never reports, stay off
+
+## [2.60.4] - 2026-12-03
+
+### Fixed
+
+- Stop search ranks a name that equals or starts with the text first, then a word that starts with
+  it, and stations before single platforms, so a common word no longer pushes a station off the list
+- Search results keep the period and mode for a route and the day for a stop, the Overview and
+  Routes links keep the area filter, and the day picker's hint has one full stop
+
+## [2.60.3] - 2026-12-03
+
+### Fixed
+
+- A live day's split trip takes its level from the side of the run nearest the timetable, as the
+  nightly ghost pass does, so a bus whose later cycle overwrote most of its stops (route 161 on 3
+  Dec) no longer reads 55 minutes late on the trip, shame and ranking boards
+- A route, stop or trip reads "early" or "late" only when it ran mostly one way; a mixed one reads
+  "off", and the off-schedule column sorts by the distance it prints
+- Arrivals timed at a stop while it was closed stay out of the route figures, the rankings and the
+  nightly rollups, as they already stayed out of the route page; a closure shuts every platform of
+  its station
+- The route diagram folds a ferry pier or rail platform its pattern never named onto its station, so
+  a terminal no longer reads "no arrivals"
+- Cancellations and arrivals of a trip leaving between midnight and 4am count towards the previous
+  service day, as the rest of that night does
+- Arrivals counts only the readings measured, with the stops cancelled trips missed shown as a note
+  beside it, and every arrivals count leaves out readings the ghost pass hid
+- The Route Shame board crowns a route hour only when at least three trips started in it
+- Figures for a window still running say "so far, to 12:02 pm"; "Punctual trips" is now "Punctual at
+  both ends"; "See all N ranked" says only routes with 100 arrivals are ranked; a crowned card names
+  its slice ("Worst route hour"); a thin figure says "Small sample, under 100 arrivals"; and a
+  time-range filter says why trip punctuality is not shown
+
+## [2.60.2] - 2026-12-03
+
+### Fixed
+
+- The share-card canonical-URL test decodes every encoded colon in the path, not only the first
+
+## [2.60.1] - 2026-12-03
+
+### Changed
+
+- The CRL train lines keep only the redirects from their old URLs (/route/STH to /route/S-C,
+  /route/EAST and /route/WEST to /route/E-W, /route/ONE to /route/O-W); route reads, rankings, trip
+  punctuality and the directory no longer fold a retired line into its successor, since the archive
+  holds no data from before the rename
+
+## [2.60.0] - 2026-12-03
+
+### Added
+
+- A "Find a route or stop" search sits on the home page and the 404 page and behind a Search button
+  in the header; it finds every route AT publishes, including ones with no data in the window, and
+  stops as you type
+- On a phone the nav shows Overview, Live, Routes and Shame, with the rest behind a More button, so
+  the tabs fit one row
+- The route page has a Month view beside Day and Week
+- An empty day, week or month says why and offers a way on: when records only started recently it
+  says so, and it links to what is running now and, on a past day, to today so far
+- The stop page can narrow its departures to one route with a row of route chips, and links straight
+  to its departures
+- The live map takes a route number and narrows the map to that route's vehicles and line (also from
+  `/live?route=`), and on a touch screen it pans with two fingers so a page scroll no longer drags
+  the map
+- The Routes, Operators and Compare pages list the routes and operators with no data in the window
+  last, rather than leaving them out, so a search still finds them
+- Clearer wording: "Flagged as cancelled" with "Includes trips that ran anyway", a "Late or early"
+  filter, "On a trip now" on the vehicles page, and the verdict scale written out under the fleet
+  verdict
+- On a phone the header search, the route table's dividers, the operators table and the stop page
+  fit the screen without overflowing
+- Before today has enough arrivals to show, the day stepper's note links to the live page, the way
+  to what is happening today
+
+## [2.59.8] - 2026-12-03
+
+### Fixed
+
+- Secondary text is darker, at 6.5:1 or better on every ground it sits on, and the site's greys
+  follow the 75%, 15%, 10% and 5% tints of Ocean from the AT brand guide
+- Early arrivals are drawn in the darker green everywhere a mark carries meaning (bar segments, key
+  dots, rings and the stop colours on maps and diagrams), since the brand green is 2.1:1 on white;
+  the faintest stop colour now clears 3:1, and a stop with no data is drawn muted rather than in the
+  near-invisible border grey
+- The route strip's stop links are one tab stop that the arrow keys, Home and End move along, so a
+  60-stop route no longer takes 60 presses of Tab to get past
+- Popover panels keep Tab inside them until closed, tooltips stay open while the mouse is over them
+  and close on Escape, and the split bar's notes do the same
+- The date picker's calendar moves by arrow keys, Home, End and Page Up or Down on one tab stop, in
+  the Day, Week and Month views alike
+- The stop and route maps are named for what they show
+
+## [2.59.7] - 2026-12-03
+
+### Changed
+
+- The Gotham Narrow fonts load as woff2 files cut to the Latin ranges the site uses (macrons
+  included), about a sixth of the size of the OTFs, and only the body weight is preloaded; the
+  unused Light weight is no longer loaded at all
+- Maps open their connections to the tile servers while the map code is still loading, and take
+  standard-resolution tiles on a phone-width screen, about a quarter of the bytes of the sharper
+  ones
+- Maps are named regions for screen readers, so a keyboard user landing on one hears what it shows
+- The network lines the live map draws are cached in the browser for a day as well as on the CDN
+- Pages name their own canonical URL, so a link with extra query parameters is not indexed as a page
+  of its own
+
+## [2.59.6] - 2026-12-03
+
+### Security
+
+- The cron endpoints refuse to run (500) when `CRON_SECRET` is shorter than 32 characters, so a
+  guessable secret fails closed; generate one with `openssl rand -base64 32`
+- A refused cron call logs the client address from Cloudflare's `cf-connecting-ip` header first,
+  which the tunnel sets to the real client, rather than a forwarded-for header the client can write
+- The Docker containers drop every Linux capability, since the site and scheduler need none
+- The Docker publish workflow pins its actions to commit hashes rather than movable tags
+
+## [2.59.5] - 2026-12-03
+
+### Fixed
+
+- The route diagram keeps every timetabled stop until the archive holds enough days to tell a stop
+  the route never serves from one it has not reached yet, so a new archive no longer drops real
+  stops from the diagram
+- The area filters on the Routes page draw on the completed days since the archive started, plus
+  today's running day while there are too few of them, so on the archive's first days they still
+  place routes in their areas
+- A week or month that ends before the archive starts redirects to the first one on record, rather
+  than showing an empty window
+- Shame streaks stop counting back at the archive's start, and the share card, the rank arrows and
+  the nightly warm-up skip windows that predate it, so the arrows no longer rank every route as new
+  against a part-empty previous window
+- The route stats endpoint clamps its window to the archive and to today and answers at most 31
+  days, and the route endpoints answer 404 for an id that could not be a route
+- A share-card URL not in the form pages link to redirects to that form, so only one copy of each
+  card is rendered and cached
+
+## [2.59.4] - 2026-12-03
+
+### Fixed
+
+- The lines that replaced the retired train lines in the CRL rename are listed in the route
+  directory whether or not they have carried traffic yet, and a retired line's page sends readers to
+  its successor straight away
+- The route directory lists the routes in AT's current timetable, read off the newest sync, rather
+  than every route seen in the last two days; this applies to the directory only
+- Route slug lookups are answered from the in-memory route table, so a junk or full-id URL no longer
+  creates a cache entry of its own
+- A stop search that finds nothing is not cached, so a stop added by a sync shows up at once
+- The list of busiest routes is not held for a day when it comes back empty, so one bad read no
+  longer leaves the route pages without prerendered entries until the next day
+
+## [2.59.3] - 2026-12-03
+
+### Fixed
+
+- `/api/health` now answers 503 when no realtime poll has landed in the last ten minutes, with the
+  age of the newest one in `lastIngestAgeSec`, so an uptime monitor sees a stalled ingest rather
+  than a healthy database; the smoke test accepts that 503 as long as the database itself is up
+- The scheduler logs a warning when a poll answers 200 but held writes back because the database was
+  unreachable or too slow, saying whether they were spooled for replay or lost
+- A realtime poll with `?debug=1` breaks its stop-time counts down by route and counts the updates
+  it skipped for a missing trip, route or stop id, to tell why a route (such as a ferry) has no
+  arrivals
+- The ingest spool is capped in size and age and clears stale temporary files, so a long database
+  outage cannot fill the disk
+- The nightly aggregate catches up to three earlier days from the last month that have arrivals but
+  did not roll up whole, so a missed night or a failed sub-pass is retried rather than lost, and a
+  day whose sub-pass failed is recorded as failed
+- An arrival replayed from an older poll no longer overwrites a newer reading of the same arrival
+- Stop-time updates with an empty or non-text trip, route or stop id are skipped rather than stored
+- The route and pattern sync checks every batch's write errors and records the sync as failed when
+  any batch failed, instead of reporting it complete
+- The cleanup job's guard against a jump in its cutoff allows for the nights since its last run, so
+  a gap of a few nights no longer leaves it refusing every night until forced
+- The cron setup notes describe the catch-up rule and the held-writes warning
+
+## [2.59.2] - 2026-12-03
+
+### Fixed
+
+- The smoke test checks the archive's first day, first month and the day-before-the-archive redirect
+  against 3 December 2026 rather than 11 September, and skips the first-day checks on 3 December
+  itself, when that day is today and the site drops a `?day=` that names today.
+
+## [2.59.1] - 2026-12-03
+
+### Fixed
+
+- Records now start on 3 December 2026. Data collection was down from 9 November to 2 December, so
+  the history before the gap was removed rather than shown with a three-week hole in it; a backup is
+  kept off the site.
+
+## [2.59.0] - 2026-12-03
+
+### Added
+
+- Visits to the site are counted again, now by Cloudflare Web Analytics in place of Vercel's: the
+  beacon Cloudflare adds to each page was blocked by the site's content security policy, which now
+  allows it. It sets no cookies
+
+## [2.58.4] - 2026-12-03
+
+### Changed
+
+- The map key's setting is now named CARTO_API_KEY, in the repo variables and in .env.local alike.
+  Nothing changes on the site: the key still ships to the browser in each map tile request
+
+## [2.58.3] - 2026-12-03
+
+### Fixed
+
+- The self-hosted site could not reach its database: on the server's IPv6-enabled app network,
+  Docker's host gateway resolved to an IPv6 address first, and the database connection failed there.
+  The site now reaches the database through the server's own LAN address, so the traffic still never
+  leaves the server
+
 ## [2.58.2] - 2026-12-03
 
 ### Changed

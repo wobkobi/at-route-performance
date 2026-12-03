@@ -66,6 +66,7 @@ export function summariseRows(rows: RouteRow[]): FleetSummary {
   return {
     events,
     route_count: rows.length,
+    missed_stops: rows.reduce((n, r) => n + (r.missed_stops ?? 0), 0),
     avg_delay_sec: mean((r) => r.avg_delay_sec),
     avg_abs_delay_sec: mean((r) => r.avg_abs_delay_sec),
     on_time_pct: mean((r) => r.on_time_pct),

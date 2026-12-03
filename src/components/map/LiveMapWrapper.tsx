@@ -6,10 +6,12 @@
 
 import { ChipGroup, ChipToggle } from "@/components/Chip";
 import { cn } from "@/lib/cn";
+import { TILE_ORIGINS } from "@/lib/map/tiles";
 import { MODES, type Mode } from "@/lib/mode";
 import type { ReadingBand } from "@/lib/on-time";
 import dynamic from "next/dynamic";
-import { useState, type JSX } from "react";
+import { useId, useState, type JSX } from "react";
+import { preconnect } from "react-dom";
 
 /**
  * Placeholder while the Leaflet chunk loads; fills the wrapper's height.
@@ -31,11 +33,14 @@ const LiveMap = dynamic(() => import("@/components/map/LiveMap"), {
   loading: MapPlaceholder,
 });
 
-/** The dot toggles, in the order the key reads, each with its dot's colour. */
+/**
+ * The dot toggles, in the order the key reads, each with its dot's colour. Early
+ * takes the strong green, since the brand green is 2.12:1 on the white chip.
+ */
 const DOT_TOGGLES: ReadonlyArray<{ band: ReadingBand; label: string; dot: string }> = [
   { band: "ontime", label: "On time", dot: "bg-at-ontime" },
   { band: "late", label: "Late", dot: "bg-at-late" },
-  { band: "early", label: "Early", dot: "bg-at-early" },
+  { band: "early", label: "Early", dot: "bg-at-early-strong" },
   { band: "none", label: "No reading", dot: "bg-at-muted" },
 ];
 
@@ -48,7 +53,12 @@ const TOGGLE_OFF =
   "border-at-border bg-at-surface text-at-muted line-through decoration-at-muted hover:border-at-shore";
 
 /** The props every layer toggle shares. */
-const TOGGLE = { activeClass: TOGGLE_ON, offClass: TOGGLE_OFF, className: "gap-1.5 border" };
+const TOGGLE = {
+  activeClass: TOGGLE_ON,
+  offClass: TOGGLE_OFF,
+  // Kept whole, since a phone scrolls the row rather than wrapping or squeezing it.
+  className: "shrink-0 gap-1.5 border whitespace-nowrap",
+};
 
 /**
  * A set with one value added, or taken out if it was in.
@@ -70,7 +80,9 @@ function flip<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
  * of a peak's thousand, and a last one hides the route lines altogether. They
  * are view settings for this visit, not filters, so they stay out of the URL.
  * Which vehicle types show is the page's own mode filter, which narrows the
- * dots, the route lines and the table together.
+ * dots, the route lines and the table together. The route box narrows the map
+ * to one route's dots and line and frames them; it matches a route number
+ * exactly, ignoring case, so "1" does not light route 11.
  *
  * "All vehicles" is the master switch: with every band on it hides every dot,
  * otherwise it turns every band on. Vehicles on a trip with no history stored
@@ -78,22 +90,39 @@ function flip<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
  * trip's vehicle shows once its first arrival lands.
  * @param props - Component props.
  * @param props.mode - The page's mode filter, or null for every mode.
+ * @param props.initialRoute - A route number to narrow to, from the page's `route` param; a
+ *   change to the param re-seeds the route box.
  * @param props.className - Height classes for the map's box.
  * @returns The toggles and the sized map.
  */
 export default function LiveMapWrapper({
   mode,
+  initialRoute = null,
   className,
 }: {
   mode: Mode | null;
+  initialRoute?: string | null;
   className?: string;
 }): JSX.Element {
+  const routeId = useId();
+  const [routeText, setRouteText] = useState(initialRoute ?? "");
+  // A link that changes the page's `route` param (the table's Map buttons)
+  // re-renders this wrapper in place rather than remounting it, so the box is
+  // re-seeded here, during render, whenever the param itself changes.
+  const [seededRoute, setSeededRoute] = useState(initialRoute);
+  if (seededRoute !== initialRoute) {
+    setSeededRoute(initialRoute);
+    setRouteText(initialRoute ?? "");
+  }
+  const route = routeText.trim().toUpperCase() || null;
   const [bands, setBands] = useState<ReadonlySet<ReadingBand>>(
     () => new Set(DOT_TOGGLES.map((t) => t.band)),
   );
   const [lines, setLines] = useState(true);
   const everything = bands.size === DOT_TOGGLES.length;
   const modes: ReadonlySet<Mode> = new Set(mode ? [mode] : MODES);
+  // Open the tile hosts' connections while the Leaflet chunk is still loading.
+  for (const origin of TILE_ORIGINS) preconnect(origin);
 
   /**
    * Show or hide one band's dots.
@@ -110,7 +139,28 @@ export default function LiveMapWrapper({
 
   return (
     <div className="space-y-2">
-      <ChipGroup label="Show on the map">
+      <div className="flex items-center gap-2">
+        <label htmlFor={routeId} className="text-sm font-semibold text-at-ink">
+          Route
+        </label>
+        <input
+          id={routeId}
+          type="search"
+          value={routeText}
+          onChange={(e) => setRouteText(e.target.value)}
+          placeholder="All routes"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={10}
+          className="min-h-11 w-32 border border-at-border bg-at-surface px-2 text-sm text-at-ink placeholder:text-at-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-at-shore"
+        />
+      </div>
+      {/* One row that scrolls sideways on a phone: wrapped, the six toggles took
+          two or three rows above the map. */}
+      <ChipGroup
+        label="Show on the map"
+        className="max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-1"
+      >
         <ChipToggle on={everything} onClick={toggleAll} {...TOGGLE}>
           All vehicles
         </ChipToggle>
@@ -127,7 +177,7 @@ export default function LiveMapWrapper({
             </ChipToggle>
           );
         })}
-        {/* Hidden on phones, where the row wraps and it would lead the second line. */}
+        {/* Hidden on phones, where the scrolled row is tight enough without it. */}
         <span aria-hidden className="mx-1 hidden h-5 w-px bg-at-border sm:inline-block" />
         <ChipToggle on={lines} onClick={() => setLines((v) => !v)} {...TOGGLE}>
           <span
@@ -137,8 +187,14 @@ export default function LiveMapWrapper({
           Route lines
         </ChipToggle>
       </ChipGroup>
-      <div className={className}>
-        <LiveMap modes={modes} bands={bands} showLines={lines} className="h-full w-full" />
+      <div className={className} data-map-label="Live map of vehicles on the network">
+        <LiveMap
+          modes={modes}
+          bands={bands}
+          showLines={lines}
+          route={route}
+          className="h-full w-full"
+        />
       </div>
     </div>
   );

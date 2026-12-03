@@ -8,6 +8,7 @@ import type { ShameFilter } from "@/lib/data/shame-filter";
 import { getRouteBoardOfDay } from "@/lib/data/shame-routes";
 import { getTripBoardOfDay } from "@/lib/data/shame-trips";
 import { crownedRow } from "@/lib/page/shame";
+import { isBeforeDataStart } from "@/lib/time/data-start";
 import {
   type DateRange,
   nzServiceDayRange,
@@ -98,9 +99,12 @@ export async function getShameStreaks(
   // hour off the 4am boundary across a DST change and skips a day.
   const firstEarlier = shiftDays(nzServiceDayString(range.start), -1);
   walk: for (let d = 0; d < STREAK_DAYS && running(); d += batch) {
+    // Nothing exists before the archive starts, so the walk ends there rather
+    // than reading empty boards it would only break on.
     const dates = Array.from({ length: Math.min(batch, STREAK_DAYS - d) }, (_, i) =>
       shiftDays(firstEarlier, -(d + i)),
-    );
+    ).filter((date) => !isBeforeDataStart(date));
+    if (dates.length === 0) break;
     const boards = await Promise.all(
       dates.map((date) => readDay(nzServiceDayRange(date), filter, TODAY_REVALIDATE)),
     );

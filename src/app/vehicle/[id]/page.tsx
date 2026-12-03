@@ -171,6 +171,7 @@ export async function generateMetadata({
   ]);
   const name = vehicleName(fleet.get(id)?.label ?? live.get(id)?.label, id);
   return pageMetadata({
+    path: vehicleHref(id),
     title: name,
     description: `${name}: where it is now and how hard it was worked, trip by trip.`,
   });

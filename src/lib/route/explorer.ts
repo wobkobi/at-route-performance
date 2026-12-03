@@ -14,6 +14,7 @@ import {
   MIN_MODE_EVENTS,
   parseDelayDirection,
 } from "@/lib/rankings";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { lineName } from "@/lib/route/line-name";
 import { compareRouteNumbers, routeDisplayName } from "@/lib/route/slug";
 import {
@@ -38,6 +39,8 @@ export interface ExplorerRoute extends RouteRow {
   school: boolean;
   /** Slug of the operator that runs it, or null when none is recorded. */
   operator: string | null;
+  /** Its end points ("Britomart - Botany") from its trip headsigns, or null when none name two places. */
+  ends: string | null;
 }
 
 /** A sortable measure. */
@@ -251,7 +254,7 @@ function sortValue(r: ExplorerRoute, sort: Exclude<ExplorerSort, "route">): numb
     case "early":
       return r.early_pct ?? null;
     case "arrivals":
-      return r.events;
+      return measuredArrivals(r);
     case "cancelled":
       return r.cancelled;
   }

@@ -86,6 +86,28 @@ export function ChevronDown({ className, ...props }: IconProps): JSX.Element {
 }
 
 /**
+ * Magnifying glass, for a search box or the button that opens one (uses
+ * `currentColor`).
+ * @param props - Component props.
+ * @param props.className - Extra classes; overrides the default `h-4 w-4` size.
+ * @param props.props - Any other SVG attribute, passed to the `<svg>`.
+ * @returns The magnifier SVG.
+ */
+export function SearchIcon({ className, ...props }: IconProps): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="currentColor"
+      aria-hidden
+      {...props}
+      className={cn("h-4 w-4", className)}
+    >
+      <path d="M8.5 2a6.5 6.5 0 0 1 5.18 10.43l4.2 4.2-1.06 1.06-4.2-4.2A6.5 6.5 0 1 1 8.5 2Zm0 1.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z" />
+    </svg>
+  );
+}
+
+/**
  * A small triangle for a sorted list or column: down for high to low, up for low
  * to high. A faint down one marks a column that can be sorted but is not, so the
  * headings read as pressable; it is left off phones, where its width pushes a

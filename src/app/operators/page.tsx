@@ -11,9 +11,10 @@ import { ModeIcon } from "@/components/ModeIcon";
 import { SchoolAdded } from "@/components/SchoolAdded";
 import { SortHeader } from "@/components/SortHeader";
 import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { NoRecords } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { cn } from "@/lib/cn";
+import { MEASURED_ARRIVALS_COPY } from "@/lib/copy";
 import {
   getCancelledByRoute,
   getEarliestDataDay,
@@ -40,6 +41,7 @@ import {
 } from "@/lib/page/range";
 import { sortRows, tableSort, type SortColumn } from "@/lib/page/table-sort";
 import { MIN_BOARD_EVENTS } from "@/lib/rankings";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { parseSchoolFilter, rowAllowedBySchool, schoolFilterParam } from "@/lib/school-bus";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
 import { requestServiceDay } from "@/lib/time/request-now";
@@ -54,6 +56,7 @@ import type { JSX } from "react";
 export const instant = false;
 
 export const metadata: Metadata = pageMetadata({
+  path: "/operators",
   title: "Operators",
   description:
     "The companies that run Auckland's buses, trains and ferries for AT, compared on punctuality, cancellations and fleet.",
@@ -88,7 +91,7 @@ const COLUMNS: SortColumn<OperatorRow>[] = [
   { key: "off", value: "avg_abs_delay_sec" },
   { key: "routes", value: "routes" },
   { key: "vehicles", value: "vehicles" },
-  { key: "arrivals", value: "events" },
+  { key: "arrivals", value: measuredArrivals },
   { key: "cancelled", value: "cancelled" },
 ];
 
@@ -180,8 +183,42 @@ export default async function OperatorsPage({
   const { sort, head, keep } = tableSort(sp, COLUMNS, "ontime", (p) =>
     buildHref("/operators", { ...view, ...filters, ...p }),
   );
-  // Too-thin operators stay at the bottom whatever the sort, as the note says.
-  const table = sortRows(ranked, COLUMNS, sort, (o) => o.events < MIN_BOARD_EVENTS);
+  // The known operators with nothing in the window, listed with no figures so
+  // a quiet window reads as quiet rather than as a site with no operators. Only
+  // with every mode shown: a stored operator carries no modes to filter on.
+  const seen = new Set(ranked.map((o) => o.operator.code));
+  const idle: OperatorRow[] =
+    mode === null
+      ? directory
+          .filter((op) => op.current && !seen.has(op.code))
+          .map((operator) => ({
+            operator,
+            routes: 0,
+            events: 0,
+            missed_stops: 0,
+            on_time_pct: null,
+            avg_abs_delay_sec: null,
+            avg_delay_sec: null,
+            early_pct: null,
+            late_pct: null,
+            cancelled: 0,
+            vehicles: null,
+            modes: [],
+          }))
+          .sort((a, b) => a.operator.name.localeCompare(b.operator.name, "en-NZ"))
+      : [];
+  // Too-thin operators stay at the bottom whatever the sort, as the note says,
+  // and the idle ones after them.
+  const table = [
+    ...sortRows(ranked, COLUMNS, sort, (o) => measuredArrivals(o) < MIN_BOARD_EVENTS),
+    ...idle,
+  ];
+  const phrase = windowPhrase(nav, period);
+  const empty = (
+    <NoRecords range={range} nav={nav} todayHref={buildHref("/operators", filters)}>
+      No operator recorded an arrival {phrase}.
+    </NoRecords>
+  );
 
   return (
     <main className="space-y-4">
@@ -205,9 +242,8 @@ export default async function OperatorsPage({
         />
       </div>
 
-      {table.length === 0 ? (
-        <EmptyState>No operators recorded {windowPhrase(nav, period)}.</EmptyState>
-      ) : (
+      {ranked.length === 0 && empty}
+      {table.length === 0 ? null : (
         <DataTable caption="Operators by on-time share">
           <thead>
             <tr className="at-th-row">
@@ -232,12 +268,15 @@ export default async function OperatorsPage({
           </thead>
           <tbody>
             {table.map((o) => {
-              const thin = o.events < MIN_BOARD_EVENTS;
+              const thin = measuredArrivals(o) < MIN_BOARD_EVENTS;
+              const none = o.events === 0 && o.routes === 0;
               return (
                 <tr key={o.operator.code} className={cn(ROW_CLASS, thin && "text-at-muted")}>
                   <th scope="row" className="p-3 text-left font-semibold">
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="flex items-center gap-1">
+                    {/* Not wrapped: a long name wraps beside its mode icons rather
+                        than dropping below them onto a line of its own. */}
+                    <span className="flex items-center gap-x-2">
+                      <span className="flex shrink-0 items-center gap-1">
                         {o.modes.map((m) => (
                           <ModeIcon key={m} mode={m} className="h-4 w-4" />
                         ))}
@@ -260,12 +299,16 @@ export default async function OperatorsPage({
                       : formatDuration(o.avg_abs_delay_sec)}
                   </td>
                   <td className="hidden p-3 text-right tabular-nums sm:table-cell">
-                    <Link
-                      href={buildHref("/routes", { ...view, ...filters, op: o.operator.slug })}
-                      className="at-link"
-                    >
-                      {o.routes}
-                    </Link>
+                    {none ? (
+                      UNKNOWN_VALUE
+                    ) : (
+                      <Link
+                        href={buildHref("/routes", { ...view, ...filters, op: o.operator.slug })}
+                        className="at-link"
+                      >
+                        {o.routes}
+                      </Link>
+                    )}
                     <SchoolAdded n={added(o, "routes")} />
                   </td>
                   <td className="hidden p-3 text-right tabular-nums sm:table-cell">
@@ -286,11 +329,11 @@ export default async function OperatorsPage({
                     <SchoolAdded n={added(o, "vehicles")} />
                   </td>
                   <td className="hidden p-3 text-right tabular-nums md:table-cell">
-                    {formatCount(o.events)}
+                    {none ? UNKNOWN_VALUE : formatCount(measuredArrivals(o))}
                     <SchoolAdded n={added(o, "events")} />
                   </td>
                   <td className="hidden p-3 text-right tabular-nums md:table-cell">
-                    {formatCount(o.cancelled)}
+                    {none ? UNKNOWN_VALUE : formatCount(o.cancelled)}
                     <SchoolAdded n={added(o, "cancelled")} />
                   </td>
                 </tr>
@@ -303,8 +346,9 @@ export default async function OperatorsPage({
       <p className="text-xs text-at-muted">
         Each operator&apos;s on-time share and average are weighted by how many arrivals each of its
         routes recorded. Operators with fewer than {MIN_BOARD_EVENTS} arrivals are greyed and listed
-        last. Vehicles counts every vehicle that ran one of the operator&apos;s routes. Operators
-        are as AT lists them in its timetable feed.
+        last, and operators with none at all show a dash. Vehicles counts every vehicle that ran one
+        of the operator&apos;s routes. Operators are as AT lists them in its timetable feed.{" "}
+        {MEASURED_ARRIVALS_COPY}
       </p>
     </main>
   );

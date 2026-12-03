@@ -146,6 +146,12 @@ describe("stop cards", () => {
     expect(reparse(cardPath(card))).toEqual(card);
     expect(cardWhenSuffix(card)).toBe(", Sun 20 Sep");
   });
+
+  it("keeps a week or month window, dropping the day it does not read", () => {
+    const card = parseStopCard("133-a1", { window: "week", period: "2026-09-14", day: "x" });
+    expect(card).toMatchObject({ window: "week", period: "2026-09-14", day: null });
+    expect(reparse(cardPath(card))).toEqual(card);
+  });
 });
 
 describe("parseCardQuery", () => {
@@ -243,5 +249,14 @@ describe("pageMetadata", () => {
 
   it("leaves the title key out so the layout's default applies", () => {
     expect("title" in pageMetadata({ description: "D." })).toBe(false);
+  });
+
+  it("names the canonical path when given one", () => {
+    const meta = pageMetadata({ title: "Route 70", description: "D.", path: "/route/70" });
+    expect(meta.alternates).toEqual({ canonical: "/route/70" });
+  });
+
+  it("names no canonical without a path, so the layout's fallback sets none", () => {
+    expect("alternates" in pageMetadata({ description: "D." })).toBe(false);
   });
 });

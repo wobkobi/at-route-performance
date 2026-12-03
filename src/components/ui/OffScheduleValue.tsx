@@ -17,7 +17,8 @@ export interface OffScheduleValueProps {
 /**
  * An average delay as the site prints it everywhere: "4m 8s late" in the band's
  * colour, semibold, with tabular figures so a column of them lines up. Mixed
- * early-and-late averages read "3m off" in ink.
+ * early-and-late averages read "3m off" in the mixed tone, a colour of its own,
+ * so every value in a list is coloured by the same rule.
  * @param props - Component props.
  * @param props.signedSec - Signed average delay.
  * @param props.absSec - Average absolute delay.

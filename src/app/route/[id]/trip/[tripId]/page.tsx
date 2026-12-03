@@ -34,7 +34,7 @@ import { formatCount } from "@/lib/format";
 import { metresBetween } from "@/lib/geo/distance";
 import { modeOrBus, modeWord } from "@/lib/mode";
 import { cardPath, pageMetadata, parseTripCard } from "@/lib/og";
-import { routeHref, stopHref, vehicleHref } from "@/lib/page/hrefs";
+import { routeHref, stopHref, tripHref, vehicleHref } from "@/lib/page/hrefs";
 import { routeDisplayName, routeSlug } from "@/lib/route/slug";
 import { buildRouteView, type MapStop } from "@/lib/route/view";
 import { isSchoolBus } from "@/lib/school-bus";
@@ -56,6 +56,7 @@ import { tripBoardView } from "@/lib/trip/board";
 import { arrivedBeforeFlag, cancellationStage } from "@/lib/trip/cancellation";
 import { boundFor } from "@/lib/trip/departure-label";
 import { buildTripLine } from "@/lib/trip/line";
+import { tripOriginBack } from "@/lib/trip/origin";
 import { vehicleName } from "@/lib/vehicle/detail";
 import type { TripStop } from "@/types/api";
 import type { Metadata } from "next";
@@ -98,6 +99,7 @@ export async function generateMetadata({
   const title = `${routeSlug(id)} trip${dayPart}`;
   const description = `Stop-by-stop punctuality of one ${routeSlug(id)} trip ${MEASURED_AGAINST}`;
   return pageMetadata({
+    path: tripHref(id, tripId),
     title,
     description,
     card: { title, path: cardPath(parseTripCard(id, tripId, d)) },
@@ -269,17 +271,28 @@ export default async function TripPage({
     null,
   );
 
+  const routeBack = routeHref(slug, {
+    // Today's day is left off, since the route page redirects it away.
+    day: linkDay,
+    // The board's sort, page and filters, as the run's link brought them.
+    ...tripBoardView(sp),
+  });
+  // Opened from the Cancellations list or the worst trips board: the way back
+  // goes there, and the route stays one link away beside it.
+  const originBack = tripOriginBack(sp);
+
   return (
     <main className="space-y-4">
-      <BackLink
-        href={routeHref(slug, {
-          // Today's day is left off, since the route page redirects it away.
-          day: linkDay,
-          // The board's sort, page and filters, as the run's link brought them.
-          ...tripBoardView(sp),
-        })}
-        to={title}
-      />
+      {originBack ? (
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <BackLink href={originBack.href} to={originBack.label} />
+          <Link href={routeBack} className="at-link text-sm">
+            Route {title}
+          </Link>
+        </p>
+      ) : (
+        <BackLink href={routeBack} to={title} />
+      )}
 
       <PageHeader
         title={title}

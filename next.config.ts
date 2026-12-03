@@ -6,14 +6,16 @@ import path from "node:path";
 const isDev = process.env.NODE_ENV !== "production";
 
 // Fonts are bundled locally (next/font/local) and the map is Leaflet + CARTO basemap
-// tiles, so the only external origin needed is the CARTO tile CDN (loaded as images).
+// tiles (loaded as images). The other outside origin is Cloudflare Web Analytics:
+// Cloudflare injects its beacon script into pages it proxies, and the beacon
+// reports visits to cloudflareinsights.com. Production only, as dev is never proxied.
 const cspProd =
   "default-src 'self'; " +
-  "script-src 'self' 'unsafe-inline' blob:; " +
+  "script-src 'self' 'unsafe-inline' blob: https://static.cloudflareinsights.com; " +
   "style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob: https://*.basemaps.cartocdn.com; " +
   "font-src 'self' data:; " +
-  "connect-src 'self'; " +
+  "connect-src 'self' https://cloudflareinsights.com; " +
   "worker-src 'self' blob:; " +
   "manifest-src 'self'; " +
   "frame-ancestors 'none'; " +
@@ -79,6 +81,13 @@ const nextConfig: NextConfig = {
    * next major, so the steppers need checking against it before then.
    */
   partialPrefetching: false,
+  /**
+   * Inlined into the client bundle at build time, where the map's tile URL needs
+   * it. Passed through here rather than named NEXT_PUBLIC_ so the env name stays
+   * plain; either way the key ships to the browser, which is why CARTO restricts
+   * it by host.
+   */
+  env: { CARTO_API_KEY: process.env.CARTO_API_KEY ?? "" },
   // Drop the X-Powered-By: Next.js header so responses don't advertise the framework/version.
   poweredByHeader: false,
   output: "standalone",
@@ -139,7 +148,8 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "same-origin" },
-          { key: "Permissions-Policy", value: "geolocation=(), microphone=()" },
+          // The live map's "Near me" asks for the reader's position, so this origin keeps geolocation.
+          { key: "Permissions-Policy", value: "geolocation=(self), microphone=()" },
           {
             key: "Strict-Transport-Security",
             value: "max-age=63072000; includeSubDomains; preload",

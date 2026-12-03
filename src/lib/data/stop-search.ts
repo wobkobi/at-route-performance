@@ -18,14 +18,40 @@ export interface StopMatch {
   code: string | null;
 }
 
-/** Raw rows read per search, before platforms fold into their station. */
+/** Raw rows read per match tier, before platforms fold into their station. */
 const SCAN_LIMIT = 80;
+
+/**
+ * How well a stop's name matches the search text: 0 equals it, 1 starts with
+ * it, 2 has a word that starts with it, 3 only contains it.
+ * @param name - The stop or station name.
+ * @param q - The lower-cased search text.
+ * @returns The tier, lower is better.
+ */
+function nameRank(name: string, q: string): number {
+  const n = name.toLowerCase();
+  if (n === q) return 0;
+  if (n.startsWith(q)) return 1;
+  return ` ${n}`.includes(` ${q}`) ? 2 : 3;
+}
+
+/**
+ * Thrown inside a search's Data Cache entry when it finds nothing. A throw
+ * stores nothing, so text that matches no stop - most of what a typing rider or
+ * a crawler sends - leaves no day-long entry behind per string.
+ */
+class NoStopMatchesError extends Error {
+  override name = "NoStopMatchesError";
+}
 
 /**
  * Stops whose name contains `q` (any case) or whose AT stop code is `q`,
  * folded to one row per station. Codes are what riders read off the pole, so an
- * exact code comes first. Cached for a day: stop names change with the GTFS
- * sync, not by the hour.
+ * exact code comes first. The scan reads the closest name matches (starts with,
+ * then word starts with) as their own indexed-size queries, so a common word
+ * cannot push a station out of the {@link SCAN_LIMIT} rows before ranking. Cached for a day: stop names change with the GTFS
+ * sync, not by the hour. Only a search that finds something is cached (see
+ * {@link NoStopMatchesError}); one that finds nothing reads again each time.
  *
  * Two kinds of row need folding beyond what {@link stationId} does alone. A
  * station's own parent row ("Waitemata Train Station", code 133) carries no
@@ -35,64 +61,106 @@ const SCAN_LIMIT = 80;
  * the same name is already in the list, so a station shows once.
  * @param q - The search text; under two characters finds nothing.
  * @param limit - Most matches to return.
- * @returns The matches, exact code first, then by name.
+ * @returns The matches: exact code first, then name equals, starts with, a word
+ *   starts with and contains the text; stations before single stops within a
+ *   tier, then by name.
  */
 export async function searchStops(q: string, limit = 12): Promise<StopMatch[]> {
   const text = q.trim();
   if (text.length < 2) return [];
-  return unstable_cache(
-    async () => {
-      const rows = await prisma.stop.findMany({
-        where: {
-          OR: [{ code: text }, { name: { contains: text, mode: "insensitive" } }],
-        },
-        select: { id: true, name: true, code: true, parentStation: true, platformCode: true },
-        take: SCAN_LIMIT,
-      });
-      const loose = rows.filter((r) => !r.parentStation).map((r) => r.id);
-      const parents = new Set(
-        loose.length === 0
-          ? []
-          : (
-              await prisma.stop.findMany({
-                where: { parentStation: { in: loose } },
-                select: { parentStation: true },
-                distinct: ["parentStation"],
-              })
-            ).map((p) => p.parentStation),
-      );
-      const byId = new Map<string, StopMatch & { exact: boolean }>();
-      for (const r of rows) {
-        const parts = { parentStation: r.parentStation, platformCode: r.platformCode };
-        const id = parents.has(r.id) ? `${STATION_PREFIX}${r.id}` : stationId(r.id, r.name, parts);
-        const station = id !== r.id;
-        const prev = byId.get(id);
-        const exact = r.code === text;
-        if (prev) {
-          prev.exact ||= exact;
-          continue;
+  const lower = text.toLowerCase();
+  try {
+    return await unstable_cache(
+      async () => {
+        const select = {
+          id: true,
+          name: true,
+          code: true,
+          parentStation: true,
+          platformCode: true,
+        } as const;
+        const tiers = await Promise.all([
+          prisma.stop.findMany({
+            where: {
+              OR: [{ code: text }, { name: { startsWith: text, mode: "insensitive" } }],
+            },
+            select,
+            orderBy: { name: "asc" },
+            take: SCAN_LIMIT,
+          }),
+          prisma.stop.findMany({
+            where: { name: { contains: ` ${text}`, mode: "insensitive" } },
+            select,
+            orderBy: { name: "asc" },
+            take: SCAN_LIMIT,
+          }),
+          prisma.stop.findMany({
+            where: { name: { contains: text, mode: "insensitive" } },
+            select,
+            take: SCAN_LIMIT,
+          }),
+        ]);
+        // Tiers overlap; the first (closest) read of a row wins
+        const seen = new Set<string>();
+        const rows = tiers.flat().filter((r) => !seen.has(r.id) && seen.add(r.id));
+        const loose = rows.filter((r) => !r.parentStation).map((r) => r.id);
+        const parents = new Set(
+          loose.length === 0
+            ? []
+            : (
+                await prisma.stop.findMany({
+                  where: { parentStation: { in: loose } },
+                  select: { parentStation: true },
+                  distinct: ["parentStation"],
+                })
+              ).map((p) => p.parentStation),
+        );
+        const byId = new Map<string, StopMatch & { exact: boolean }>();
+        for (const r of rows) {
+          const parts = { parentStation: r.parentStation, platformCode: r.platformCode };
+          const id = parents.has(r.id)
+            ? `${STATION_PREFIX}${r.id}`
+            : stationId(r.id, r.name, parts);
+          const station = id !== r.id;
+          const prev = byId.get(id);
+          const exact = r.code === text;
+          if (prev) {
+            prev.exact ||= exact;
+            continue;
+          }
+          byId.set(id, {
+            id,
+            name: station ? stationName(r.name, parts) : r.name,
+            code: station ? null : r.code,
+            exact,
+          });
         }
-        byId.set(id, {
-          id,
-          name: station ? stationName(r.name, parts) : r.name,
-          code: station ? null : r.code,
-          exact,
-        });
-      }
-      const keyedNames = new Set(
-        [...byId.values()]
-          .filter((m) => m.id.startsWith(STATION_PREFIX) && !isLegacyStationId(m.id))
-          .map((m) => m.name.toLowerCase()),
-      );
-      return [...byId.values()]
-        .filter((m) => !isLegacyStationId(m.id) || !keyedNames.has(m.name.toLowerCase()))
-        .sort((a, b) => Number(b.exact) - Number(a.exact) || a.name.localeCompare(b.name, "en-NZ"))
-        .slice(0, limit)
-        .map((m) => ({ id: m.id, name: m.name, code: m.code }));
-    },
-    ["stop-search-v2", text.toLowerCase(), String(limit)],
-    { revalidate: DAY_REVALIDATE },
-  )();
+        const keyedNames = new Set(
+          [...byId.values()]
+            .filter((m) => m.id.startsWith(STATION_PREFIX) && !isLegacyStationId(m.id))
+            .map((m) => m.name.toLowerCase()),
+        );
+        const matches = [...byId.values()]
+          .filter((m) => !isLegacyStationId(m.id) || !keyedNames.has(m.name.toLowerCase()))
+          .sort(
+            (a, b) =>
+              Number(b.exact) - Number(a.exact) ||
+              nameRank(a.name, lower) - nameRank(b.name, lower) ||
+              Number(b.id.startsWith(STATION_PREFIX)) - Number(a.id.startsWith(STATION_PREFIX)) ||
+              a.name.localeCompare(b.name, "en-NZ"),
+          )
+          .slice(0, limit)
+          .map((m) => ({ id: m.id, name: m.name, code: m.code }));
+        if (matches.length === 0) throw new NoStopMatchesError();
+        return matches;
+      },
+      ["stop-search-v3", lower, String(limit)],
+      { revalidate: DAY_REVALIDATE },
+    )();
+  } catch (err) {
+    if (err instanceof NoStopMatchesError) return [];
+    throw err;
+  }
 }
 
 /** One row of the stop directory. */

@@ -5,7 +5,6 @@ import { DAY_MARKER, tripPunctualityOfDay } from "@/lib/cron/trip-punctuality";
 import { cachedForDay, cachedForRange, dayEntryRevalidate } from "@/lib/data/cache";
 import { aggregateRows, dateWindow, toIso, type BsonDate } from "@/lib/data/raw";
 import { readFallback } from "@/lib/db";
-import { predecessorSlugs } from "@/lib/route/lineage";
 import { routeSlug } from "@/lib/route/slug";
 import {
   nzServiceDayRange,
@@ -92,9 +91,7 @@ function liveDayPunctuality(date: string, revalidate: number): Promise<RoutePunc
 }
 
 /**
- * Sum the tallies of every timetable version of the given routes, each CRL line's retired
- * predecessors included (see {@link predecessorSlugs}), so the trip figure covers the same
- * trips as the line's other figures.
+ * Sum the tallies of every timetable version of the given routes.
  * @param byRoute - Tallies keyed by versioned route id.
  * @param slugs - The routes' slugs.
  * @returns The total.
@@ -103,10 +100,9 @@ export function punctualityForSlugs(
   byRoute: Readonly<RoutePunctuality>,
   slugs: ReadonlySet<string>,
 ): PunctualityCounts {
-  const lines = new Set([...slugs].flatMap((slug) => [slug, ...predecessorSlugs(slug)]));
   return sumCounts(
     byRoute,
-    Object.keys(byRoute).filter((id) => lines.has(routeSlug(id))),
+    Object.keys(byRoute).filter((id) => slugs.has(routeSlug(id))),
   );
 }
 

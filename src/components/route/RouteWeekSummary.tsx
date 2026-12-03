@@ -7,10 +7,11 @@ import { Panel } from "@/components/ui/Panel";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
 import { formatCount, formatPct } from "@/lib/format";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { serviceDayLabel } from "@/lib/time/service-day";
 import type { RouteDay } from "@/types/api";
 import Link from "next/link";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 
 /**
  * Compact per-day history table for a single route: each service day's event
@@ -22,6 +23,8 @@ import type { JSX } from "react";
  * @param props.mode - Route mode for the per-mode delay colour banding.
  * @param props.label - Section heading (defaults to "Last 7 days").
  * @param props.dayHref - The route's own page for one of the days.
+ * @param props.empty - What to show in place of the table when no day has an
+ *   arrival; a plain "none recorded" line when omitted.
  * @returns The summary table, or the empty-state section.
  */
 export function RouteWeekSummary({
@@ -29,19 +32,23 @@ export function RouteWeekSummary({
   mode,
   label = "Last 7 days",
   dayHref,
+  empty,
 }: {
   days: RouteDay[];
   mode: string;
   label?: string;
   dayHref: (date: string) => string;
+  empty?: ReactNode;
 }): JSX.Element {
   if (days.length === 0) {
     return (
       <Panel>
         <SectionHeading className="border-b border-at-border px-4 py-3">{label}</SectionHeading>
-        <EmptyState inset className="px-4 py-6">
-          No arrivals were recorded for this route in this period.
-        </EmptyState>
+        {empty ?? (
+          <EmptyState inset className="px-4 py-6">
+            No arrivals were recorded for this route in this period.
+          </EmptyState>
+        )}
       </Panel>
     );
   }
@@ -75,7 +82,7 @@ export function RouteWeekSummary({
                 </Link>
               </th>
               <td className={cn(CELL_CLASS, "text-right tabular-nums")}>
-                {formatCount(day.events)}
+                {formatCount(measuredArrivals(day))}
               </td>
               <td className={cn(CELL_CLASS, "text-right tabular-nums")}>
                 <OffScheduleValue signedSec={day.avg_delay_sec} absSec={null} mode={mode} />

@@ -63,6 +63,44 @@ describe("runServiceDate", () => {
     expect(runServiceDate(trip(), new Date("2026-09-14T15:59:00Z"))).toBe("2026-09-14");
   });
 
+  it("files an 00:00-03:59 run AT dates on its calendar day under the previous service day", () => {
+    // AT dates a 02:05 run 3 Dec; the site's 3 Dec starts at 04:00, so it is a 2 Dec run.
+    const runStart = new Date("2026-12-02T13:05:00Z");
+    expect(runServiceDate(trip({ start_date: "20261203", start_time: "02:05:00" }), runStart)).toBe(
+      "2026-12-02",
+    );
+    // No start_time: the trip id's start seconds (7500 = 02:05) place it instead.
+    expect(
+      runServiceDate(
+        trip({ trip_id: "1060-14804-7500-2-efb6f52a", start_date: "20261203" }),
+        runStart,
+      ),
+    ).toBe("2026-12-02");
+    // The same run written AT's other way, 26:05 on the 2nd, agrees.
+    expect(runServiceDate(trip({ start_date: "20261202", start_time: "26:05:00" }), runStart)).toBe(
+      "2026-12-02",
+    );
+  });
+
+  it("keeps AT's date for a run leaving at or after 04:00", () => {
+    const runStart = new Date("2026-12-02T15:00:00Z");
+    expect(runServiceDate(trip({ start_date: "20261203", start_time: "04:00:00" }), runStart)).toBe(
+      "2026-12-03",
+    );
+    expect(runServiceDate(trip({ start_date: "20261203", start_time: "03:59:00" }), runStart)).toBe(
+      "2026-12-02",
+    );
+  });
+
+  it("keeps AT's date when there is no start to place", () => {
+    expect(
+      runServiceDate(
+        trip({ trip_id: "not-a-trip-id", start_date: "20261203" }),
+        new Date("2026-12-02T13:05:00Z"),
+      ),
+    ).toBe("2026-12-03");
+  });
+
   it("falls through on every shape that is not eight real digits", () => {
     const runStart = new Date("2026-09-14T18:30:00Z");
     for (const start_date of ["2026-09-13", "20260931", "", "2026091", "abcdefgh"]) {
@@ -187,6 +225,43 @@ describe("cancelledServiceDate", () => {
         4,
       ),
     ).toBe("2026-09-12");
+  });
+
+  it("puts AT's start_date and start time through the 04:00 rule", () => {
+    // 258-880013-7500, an E-W run AT dates 3 Dec leaving at 02:05: still the
+    // night of service day 2 Dec on the site's 04:00 to 04:00 day.
+    expect(
+      cancelledServiceDate(
+        {
+          tripId: "258-880013-7500-2-W002540-3403f60b",
+          startTime: "02:05:00",
+          startDate: "20261203",
+          detectedAt: new Date("2026-12-02T13:02:00.781Z"),
+        },
+        4,
+      ),
+    ).toBe("2026-12-02");
+    // A start past 24:00 on AT's date is the same night, so the same day.
+    expect(
+      cancelledServiceDate(
+        {
+          tripId: "258-880013-94500-2-W002540-3403f60b",
+          startTime: "26:15:00",
+          startDate: "20261202",
+          detectedAt: new Date("2026-12-02T13:02:00Z"),
+        },
+        4,
+      ),
+    ).toBe("2026-12-02");
+  });
+
+  it("keeps AT's start_date when no start time places the run", () => {
+    expect(
+      cancelledServiceDate(
+        { tripId: "manual-flag", startTime: null, startDate: "20261203", detectedAt: new Date() },
+        4,
+      ),
+    ).toBe("2026-12-03");
   });
 
   it("takes the detection day when nothing places the run", () => {

@@ -1,7 +1,13 @@
 // tests/lib/data/route-closures.test.ts
 // How a stored closure reads for one day, and rule 26's filter over the arrivals timed at a stop
 // while it was closed.
-import { closedArrivalsMatch, toDayClosure } from "@/lib/data/route-closures";
+import {
+  closedArrivalsMatch,
+  networkClosedArrivalsMatch,
+  platformCanonMap,
+  toDayClosure,
+} from "@/lib/data/route-closures";
+import { prisma, runCommand } from "@/lib/db";
 import type { DayClosure } from "@/lib/strip/marks";
 import type { StopClosure } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
@@ -144,5 +150,121 @@ describe("closedArrivalsMatch (rule 26)", () => {
       $nor: Array<{ stopId: { $in: string[] } }>;
     };
     expect(match.$nor[0]!.stopId.$in.toSorted()).toEqual(["9101", "9102"]);
+  });
+});
+
+/**
+ * One Downtown Ferry Terminal pier as the Stop collection stores it.
+ * @param n - The pier number.
+ * @returns The stop row.
+ */
+function pier(n: number): Record<string, string> {
+  return {
+    id: `970${n}`,
+    name: `Downtown Ferry Terminal Pier ${n}`,
+    parentStation: "96001-8c54fcdf",
+    platformCode: String(n),
+  };
+}
+
+describe("platformCanonMap", () => {
+  it("folds every pier of a terminal onto its station, named or not", async () => {
+    const findMany = vi
+      .fn()
+      .mockResolvedValueOnce([pier(3)])
+      .mockResolvedValueOnce([pier(3), pier(4), pier(5)]);
+    Object.assign(prisma, { stop: { findMany } });
+    vi.mocked(runCommand).mockImplementation((fn: () => Promise<unknown>) => fn());
+    const map = await platformCanonMap(["9703"]);
+    expect([...map.values()]).toEqual([
+      "station:96001-8c54fcdf",
+      "station:96001-8c54fcdf",
+      "station:96001-8c54fcdf",
+    ]);
+    expect(map.get("9704")).toBe("station:96001-8c54fcdf");
+  });
+
+  it("reads nothing for no stops", async () => {
+    expect((await platformCanonMap([])).size).toBe(0);
+  });
+});
+
+describe("networkClosedArrivalsMatch (rule 26 across every route)", () => {
+  /**
+   * Point the mocked collections at fixed rows.
+   * @param closures - The StopClosure rows.
+   * @param trips - The tripMeta rows a one-way closure reads.
+   */
+  function seed(
+    closures: StopClosure[],
+    trips: { id: string; routeId: string; directionId: number }[] = [],
+  ): void {
+    Object.assign(prisma, {
+      stopClosure: { findMany: vi.fn().mockResolvedValue(closures) },
+      tripMeta: { findMany: vi.fn().mockResolvedValue(trips) },
+      stop: { findMany: vi.fn().mockResolvedValue([]) },
+    });
+    vi.mocked(runCommand).mockImplementation((fn: () => Promise<unknown>) => fn());
+  }
+
+  it("adds nothing when no stop was closed", async () => {
+    seed([row({})]);
+    expect(await networkClosedArrivalsMatch(DAY)).toEqual({});
+  });
+
+  it("pins each clause to its route behind a closed-stop gate", async () => {
+    seed([
+      row({
+        kind: "closed",
+        source: "alert",
+        directionId: null,
+        stopIds: ["a"],
+        routeId: "70-203",
+      }),
+      row({
+        kind: "closed",
+        source: "alert",
+        directionId: null,
+        stopIds: ["b"],
+        routeId: "OUT-202",
+      }),
+    ]);
+    expect(await networkClosedArrivalsMatch(DAY)).toEqual({
+      $or: [
+        { stopId: { $nin: ["a", "b"] } },
+        {
+          $nor: [
+            {
+              stopId: { $in: ["a"] },
+              actualAt: { $gte: { $date: "2026-09-22T20:00:00.000Z" } },
+              routeId: "70-203",
+            },
+            {
+              stopId: { $in: ["b"] },
+              actualAt: { $gte: { $date: "2026-09-22T20:00:00.000Z" } },
+              routeId: "OUT-202",
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("names a one-way closure's trips instead of joining every reading", async () => {
+    seed(
+      [row({ kind: "closed", source: "alert", directionId: 1, stopIds: ["a"], routeId: "70-203" })],
+      [
+        { id: "t1", routeId: "70-203", directionId: 1 },
+        { id: "t2", routeId: "70-203", directionId: 1 },
+      ],
+    );
+    const match = (await networkClosedArrivalsMatch(DAY)) as {
+      $or: [unknown, { $nor: Record<string, unknown>[] }];
+    };
+    expect(match.$or[1].$nor[0]).toMatchObject({
+      routeId: "70-203",
+      tripId: { $in: ["t1", "t2"] },
+    });
+    expect(match.$or[1].$nor[0]).not.toHaveProperty("meta.directionId");
   });
 });

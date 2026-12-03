@@ -1,25 +1,26 @@
 // src/app/stop/[id]/page.tsx
 // Stop detail page showing a single stop's punctuality, worst routes,
-// and map location for a service day. Day-focused like the route page: it opens
-// on the same day as every other day page (see resolveShownDay), and the
+// and map location over a day, week or month, like the route page. The day view
+// opens on the same day as every other day page (see resolveShownDay), and the
 // net-average wording stays mode-less because a stop mixes modes
-// (no single on-time window). A station page stands for several GTFS stops, so
+// (no single on-time window). `?mode` filters nothing here; it is only carried on
+// to the stop lists and other stops the page links to. A station page stands for several GTFS stops, so
 // its alerts are resolved across every platform behind it: AT keys those to raw
 // stop ids, and matching the station's own id hit nothing. Its departures are
 // the other way round - AT's schedule answers the parent id for every platform
 // at once, so the board asks once.
 
 import { AlertBanner } from "@/components/AlertBanner";
-import { DayNav } from "@/components/date/DayNav";
-import { ChevronLeft } from "@/components/icons";
+import { RangeControls } from "@/components/date/RangeControls";
 import { LoadingBlock } from "@/components/Loading";
 import { StopDotKey } from "@/components/map/MapLegend";
 import StopMapWrapper from "@/components/map/StopMapWrapper";
 import { PunctualityStat, StatCell, type PunctualityBreakdown } from "@/components/PunctualityStat";
 import { RankBoard } from "@/components/ranking/RankBoard";
+import { NextDepartures } from "@/components/stop/NextDepartures";
 import { StopSchedule } from "@/components/StopSchedule";
 import { CELL_CLASS, DataTable, ROW_CLASS } from "@/components/ui/DataTable";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { NoRecords } from "@/components/ui/EmptyState";
 import { OffScheduleValue } from "@/components/ui/OffScheduleValue";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -28,12 +29,16 @@ import { cn } from "@/lib/cn";
 import { MEASURED_AGAINST, ON_TIME_CAPTION } from "@/lib/copy";
 import {
   getEarliestDataDay,
+  getLatestEventDate,
   getRouteModeMap,
   getRouteNames,
   getStationSiblings,
   getStopIdentity,
+  getStopLiveStatus,
   getStopStats,
   LIVE_DAY_REVALIDATE,
+  revalidateFor,
+  stationIdForParent,
 } from "@/lib/data";
 import { readFallback } from "@/lib/db";
 import {
@@ -42,16 +47,31 @@ import {
   getUpcomingAlerts,
   type ServiceAlert,
 } from "@/lib/feed/at-alerts";
-import { getStopDepartures } from "@/lib/feed/at-stop-trips";
+import { getStopDepartures, type StopDepartures } from "@/lib/feed/at-stop-trips";
 import { formatCount, formatDuration, formatPct, UNKNOWN_VALUE } from "@/lib/format";
 import { fareZonesOf } from "@/lib/geo/fare-zone-geo";
 import { FARE_ZONE_LABEL } from "@/lib/geo/fare-zones";
+import { parseMode, type Mode } from "@/lib/mode";
 import { cardPath, cardWhenSuffix, pageMetadata, parseStopCard } from "@/lib/og";
 import { routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
 import { resolveRequestedDay, resolveShownDay } from "@/lib/page/nav";
-import { dayRangeNav, routeLinkParams, windowPhrase } from "@/lib/page/range";
-import { serviceClockNow } from "@/lib/stop/departure-board";
+import {
+  dayRangeNav,
+  parseRangeWindow,
+  periodForCarriedDay,
+  periodRangeNav,
+  rangeViewParams,
+  routeLinkParams,
+  windowPhrase,
+  type RangeNav,
+} from "@/lib/page/range";
+import { departuresFromNow, serviceClockNow } from "@/lib/stop/departure-board";
 import { dominantStopMode, stopGrain } from "@/lib/stop/grain";
+import {
+  departuresWithinHorizon,
+  nextDeparturesCount,
+  type LiveDepartureStatus,
+} from "@/lib/stop/live-departures";
 import {
   MIN_PLATFORM_EVENTS,
   platformNoun,
@@ -60,10 +80,11 @@ import {
 } from "@/lib/stop/station-platforms";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
 import { requestServiceDay } from "@/lib/time/request-now";
+import type { DateRange } from "@/lib/time/service-day";
 import { buildHref } from "@/lib/utils";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { Fragment, Suspense, type JSX } from "react";
 
 // Not yet converted to a prerendered shell: this segment still reads its
@@ -73,9 +94,17 @@ export const instant = false;
 
 /** Query params for the stop detail page. */
 interface StopSearchParams {
+  /** `week` or `month`; the day view when absent. */
+  window?: string;
   day?: string;
+  /** The week's Monday or the month (`YYYY-MM`) a week or month view shows. */
+  period?: string;
+  /** The mode the reader arrived filtering by, carried to the worst-stops board and other stops. */
+  mode?: string;
   /** `all` asks the departures board for the whole service day. */
   sched?: string;
+  /** A route slug to narrow the departures board to. */
+  sroute?: string;
 }
 
 /**
@@ -122,6 +151,7 @@ export async function generateMetadata({
   const card = parseStopCard(id, sp);
   const description = `On-time performance at ${name} ${MEASURED_AGAINST}`;
   return pageMetadata({
+    path: stopHref(id),
     title: name,
     description,
     card: { title: `${name}${cardWhenSuffix(card)}`, path: cardPath(card) },
@@ -129,13 +159,15 @@ export async function generateMetadata({
 }
 
 /**
- * Stop detail page: how a single stop performed across every route on a service
- * day - overall punctuality, the worst routes calling there, and the stop's spot
- * on the map. Day-focused like the route page, opening on the day every other
- * day page opens on.
+ * Stop detail page: how a single stop performed across every route over a day,
+ * week or month - overall punctuality, the worst routes calling there, and the
+ * stop's spot on the map - with the next departures and the schedule below. The
+ * window controls match the route page's, so a route > stop hop keeps the
+ * window being read; the schedule stays about one day, today unless a past day
+ * is shown.
  * @param root0 - Page props.
  * @param root0.params - Promise resolving to the dynamic params `{ id }`.
- * @param root0.searchParams - Optional query params (`day`).
+ * @param root0.searchParams - Optional query params (`window`, `day`, `period`, `mode`, `sched`, `sroute`).
  * @returns Page markup.
  */
 export default async function StopPage({
@@ -147,36 +179,97 @@ export default async function StopPage({
 }): Promise<JSX.Element> {
   const id = decodeSegment((await params).id);
   const sp = (await searchParams) ?? {};
+  const station = await stationIdForParent(id);
+  if (station) permanentRedirect(buildHref(stopHref(station), { ...sp }));
+  const window = parseRangeWindow(sp.window);
+  const periodWindow = window === "day" ? null : window;
+  const mode = parseMode(sp.mode);
 
   // One request-time clock read for the whole render, taken before the day-param redirects below
   // so none of them reads the clock during the static prerender (see lib/time/request-now.ts).
   const today = await requestServiceDay();
   const stopPath = stopHref(id);
-  clampDayParam(stopPath, sp, today);
-  dropTodayParam(stopPath, sp, today);
+  if (periodWindow === null) {
+    clampDayParam(stopPath, sp, today);
+    dropTodayParam(stopPath, sp, today);
+  }
 
   // Start the alerts fetch early so it overlaps the stats query. The banner is
   // awaited rather than streamed: it sits above the page's content, and letting
   // it pop in afterwards shoved everything below it down as the reader arrived.
   const alertsPromise = getServiceAlerts();
-  // The stop query waits only on the shown day; the archive's first day and the
-  // sibling lookup, which need neither, run beside both.
-  const shownRead = resolveShownDay(resolveRequestedDay(sp.day), today);
-  const [shown, earliestDay, stats, siblings] = await Promise.all([
+  // The stop query waits only on the window's range; the archive's first day
+  // and the sibling lookup, which need neither, run beside both. A week or
+  // month needs the first day for its range, so it waits on that too.
+  const earliestRead = getEarliestDataDay(1);
+  const shownRead =
+    periodWindow === null ? resolveShownDay(resolveRequestedDay(sp.day), today) : null;
+  const periodRead =
+    periodWindow === null
+      ? null
+      : Promise.all([getLatestEventDate(), earliestRead]).then(([latest, earliest]) =>
+          periodRangeNav(
+            stopPath,
+            periodWindow,
+            // A link carrying only a day (the nav, a route's day view) lands on
+            // the week or month holding it rather than on the current one.
+            periodForCarriedDay(periodWindow, sp.period, sp.day, today),
+            latest ?? new Date(),
+            earliest,
+            today,
+          ),
+        );
+  const rangeRead: Promise<DateRange> = shownRead
+    ? shownRead.then((s) => s.range)
+    : periodRead!.then((p) => p.range);
+  const revalidate = periodWindow === null ? LIVE_DAY_REVALIDATE : revalidateFor(periodWindow);
+  const [shown, periodView, earliestDay, stats, siblings] = await Promise.all([
     shownRead,
-    getEarliestDataDay(1),
-    shownRead.then((s) => getStopStats(id, s.range, LIVE_DAY_REVALIDATE)),
+    periodRead,
+    earliestRead,
+    rangeRead.then((r) => getStopStats(id, r, revalidate)),
     getStationSiblings(id),
   ]);
-  const { serviceDate } = shown;
   if (!stats) notFound();
 
-  const nav = dayRangeNav(shown, earliestDay, today);
+  let range: DateRange;
+  let nav: RangeNav;
+  let period: string | null = null;
+  // The shown day on the day view; null on a week or month.
+  let serviceDate: string | null = null;
+  if (shown) {
+    range = shown.range;
+    nav = dayRangeNav(shown, earliestDay, today);
+    serviceDate = shown.serviceDate;
+  } else {
+    ({ range, nav, period } = periodView!);
+  }
   // Today's links stay clean (no ?day) so they don't bounce through the redirect.
-  const linkDay = dayLinkParam(serviceDate, today);
+  const linkDay = serviceDate === null ? undefined : dayLinkParam(serviceDate, today);
+  const rangeParams = rangeViewParams(window, linkDay, period);
+  // What a link to another stop, or to a stop list, carries: the window and the
+  // reader's mode, so the hop lands on the same view.
+  const stopParams = { ...rangeParams, mode: mode ?? undefined };
+  const routeParams = routeLinkParams(window, serviceDate, period, today);
+  const phrase = windowPhrase(nav, period);
+  // Whether the window is over, so the alerts read as past: a past day, or a
+  // stepped-back week or month (the rolling ones reach today).
+  const pastWindow = periodWindow === null ? linkDay !== undefined : period !== null;
+  // The schedule is one day: the shown day on the day view, today otherwise.
+  const scheduleDate = serviceDate ?? today;
 
   const { stop, summary, routes, routes_count } = stats;
   const zones = fareZonesOf(stop.lat, stop.lon);
+  // A station's platform ids beside their labels, in the same order the group
+  // resolved them; empty for a single stop.
+  const platformLabels = new Map(
+    stats.platform_labels.length === stats.platform_ids.length
+      ? stats.platform_ids.map((pid, i) => [pid, stats.platform_labels[i]!] as const)
+      : [],
+  );
+  const noun = platformNoun(stats.platform_labels.map((label) => ({ label })));
+  const board = loadStopBoard(stats.schedule_stop_id, stats.platform_ids, scheduleDate);
+  const nextRows = nextDeparturesCount(routes.length);
   // Net-average wording stays mode-less: a stop mixes modes, so no single window.
   const punctuality: PunctualityBreakdown = {
     on_time_pct: summary?.on_time_pct ?? null,
@@ -193,19 +286,6 @@ export default async function StopPage({
 
   return (
     <main className="space-y-4">
-      {/* The worst-stops board is the only page on the site that lists stops, so
-          it is the one way up from here. Without it a reader who arrived from a
-          shame board or a route's stop table had the top bar and nothing else, and
-          the top bar has no stops in it. Not "back to": a reader may equally have
-          come from a route page or a shared link. */}
-      <Link
-        href={buildHref("/shame/stop", { day: linkDay })}
-        className="at-link inline-flex items-center gap-1 text-sm"
-      >
-        <ChevronLeft className="h-3.5 w-3.5" />
-        The worst stops {windowPhrase(nav, null)}
-      </Link>
-
       <PageHeader
         // What the figures below cover: one pole, or every pole of a place
         // averaged together. A grouped page says how many, because its single
@@ -217,19 +297,7 @@ export default async function StopPage({
           stats.platform_ids.length,
         )}
         title={stop.name}
-        actions={
-          <DayNav
-            basePath={stopPath}
-            serviceDate={serviceDate}
-            preservedParams={{}}
-            hasPrev={nav.hasPrev}
-            atFloor={nav.atFloor}
-            hasNext={nav.hasNext}
-            nextHref={nav.nextIsToday ? stopPath : undefined}
-            nextPending={nav.nextPending}
-            calendar={nav.calendar}
-          />
-        }
+        actions={<RangeControls basePath={stopPath} nav={nav} />}
       >
         {zones.length > 0 && (
           <p className="mt-0.5 text-sm text-at-muted">
@@ -237,7 +305,7 @@ export default async function StopPage({
             {zones.map((z, i) => (
               <Fragment key={z}>
                 {i > 0 && " and "}
-                <Link href={buildHref("/routes", { day: linkDay, zone: z })} className="at-link">
+                <Link href={buildHref("/routes", { ...stopParams, zone: z })} className="at-link">
                   {FARE_ZONE_LABEL[z]}
                 </Link>
               </Fragment>
@@ -255,19 +323,29 @@ export default async function StopPage({
             {siblings.siblings.map((s, i) => (
               <Fragment key={s.id}>
                 {i > 0 && ", "}
-                <Link href={stopHref(s.id, { day: linkDay })} className="at-link">
+                <Link href={stopHref(s.id, stopParams)} className="at-link">
                   {s.name}
                 </Link>
               </Fragment>
             ))}
           </p>
         )}
-        <p className="mt-1 text-sm">
+        {/* The ways on from a stop: most readers arrive from a search or a
+            route and want the timetable, so it is a jump rather than a scroll
+            past the map. The worst-stops board stays as the one page that lists
+            other stops. */}
+        <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <a href="#departures" className="at-link">
+            Departures
+          </a>
           <Link
-            href={buildHref("/compare", { kind: "stops", ids: id, day: linkDay })}
+            href={buildHref("/compare", { kind: "stops", ids: id, ...rangeParams })}
             className="at-link"
           >
             Compare with other stops
+          </Link>
+          <Link href={buildHref("/shame/stop", stopParams)} className="at-link">
+            Worst stops {phrase}
           </Link>
         </p>
       </PageHeader>
@@ -275,7 +353,7 @@ export default async function StopPage({
       <StopAlertBanner
         alertsPromise={alertsPromise}
         stopIds={[...stats.platform_ids, id]}
-        pastWindow={linkDay !== undefined}
+        pastWindow={pastWindow}
       />
 
       <Panel>
@@ -307,9 +385,15 @@ export default async function StopPage({
             returns no summary row only when nothing matched, so this names which
             it is rather than leaving the strip to be read either way. */}
         {summary === null && (
-          <EmptyState inset className="border-t border-at-border px-4 py-3">
-            No arrivals recorded at this stop on this day, so there is nothing to average.
-          </EmptyState>
+          <NoRecords
+            inset
+            range={range}
+            nav={nav}
+            todayHref={stopPath}
+            className="border-t border-at-border px-4 py-3"
+          >
+            {`No arrivals were recorded at this stop ${phrase}, so there is nothing to average.`}
+          </NoRecords>
         )}
       </Panel>
 
@@ -318,13 +402,47 @@ export default async function StopPage({
           says is about the strip: the single figure above covers platforms that
           did not agree. */}
       {stats.platforms.length > 0 && (
-        <PlatformTable stopName={stop.name} rows={stats.platforms} linkDay={linkDay} />
+        <PlatformTable
+          stopName={stop.name}
+          rows={stats.platforms}
+          stopParams={stopParams}
+          routeParams={routeParams}
+          phrase={phrase}
+        />
       )}
 
       {/* The map shares a row with the worst-routes board on a wide screen: one
           stop's dot in a full-width strip is mostly empty street. The map takes
-          the board's height. */}
+          the column's height, and a short board leaves room under it for the
+          next departures (see nextDeparturesCount). The board comes first, so a
+          phone reaches the routes calling here before a screenful of map. */}
       <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0">
+        <div className="space-y-4">
+          <RankBoard
+            title="Worst routes here"
+            headingLevel="h2"
+            accentClass="text-at-ink"
+            rows={routes}
+            metric="delay"
+            caption={ON_TIME_CAPTION}
+            routeParams={routeParams}
+            compactKey
+          />
+          {nextRows > 0 && (
+            // No fallback: the list joins the column when the departures land,
+            // which only stretches the map beside it.
+            <Suspense fallback={null}>
+              <NextDeparturesSection
+                board={board}
+                rows={nextRows}
+                platformLabels={platformLabels}
+                platformNoun={noun}
+                routeParams={routeParams}
+              />
+            </Suspense>
+          )}
+        </div>
+
         <Panel pad="sm" className="lg:flex lg:flex-col">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <SectionHeading>Where it is</SectionHeading>
@@ -346,30 +464,23 @@ export default async function StopPage({
             className="h-[min(25rem,60svh)] lg:h-auto lg:min-h-80 lg:flex-1"
           />
           <p className="mt-2 text-xs text-at-muted">
-            The dot is this stop, coloured by how early or late arrivals here were on average over
-            the day shown.
+            {`The dot is this stop, coloured by how early or late arrivals here were on average ${phrase}.`}
           </p>
         </Panel>
-
-        <RankBoard
-          title="Worst routes here"
-          headingLevel="h2"
-          accentClass="text-at-ink"
-          rows={routes}
-          metric="delay"
-          caption={ON_TIME_CAPTION}
-          routeParams={routeLinkParams("day", linkDay, null)}
-        />
       </div>
 
       <Suspense fallback={<LoadingBlock label="Loading the departures" />}>
         <StopScheduleSection
-          scheduleStopId={stats.schedule_stop_id}
-          serviceDate={serviceDate}
+          board={board}
+          serviceDate={scheduleDate}
           showAll={sp.sched === "all"}
           nowHref={buildHref(stopPath, { ...sp, sched: undefined })}
           allHref={buildHref(stopPath, { ...sp, sched: "all" })}
-          routeParams={routeLinkParams("day", linkDay, null)}
+          routeParams={routeParams}
+          routeFilter={/^[A-Za-z0-9-]{1,30}$/.test(sp.sroute ?? "") ? sp.sroute! : null}
+          routeFilterHref={(slug) => buildHref(stopPath, { ...sp, sroute: slug ?? undefined })}
+          platformLabels={platformLabels}
+          platformNoun={noun}
         />
       </Suspense>
     </main>
@@ -383,19 +494,24 @@ export default async function StopPage({
  * @param root0 - Props.
  * @param root0.stopName - The station's name, for the sentence above the table.
  * @param root0.rows - The platforms to list.
- * @param root0.linkDay - The day shown, carried by each platform and route link; undefined for today.
+ * @param root0.stopParams - Params each platform link carries (the window and mode).
+ * @param root0.routeParams - Params each route link carries.
+ * @param root0.phrase - The window as words ("today", "over the last 7 days").
  * @returns The section.
  */
 function PlatformTable({
   stopName,
   rows,
-  linkDay,
+  stopParams,
+  routeParams,
+  phrase,
 }: {
   stopName: string;
   rows: PlatformRow[];
-  linkDay: string | undefined;
+  stopParams: LinkQuery;
+  routeParams: LinkQuery;
+  phrase: string;
 }): JSX.Element {
-  const routeParams = routeLinkParams("day", linkDay, null);
   const noun = platformNoun(rows);
   // Two different facts get a station here, so the sentence names the one that
   // applies: platforms that ran differently, or platforms that agree and differ
@@ -440,8 +556,16 @@ function PlatformTable({
           {rows.map((p) => {
             return (
               <tr key={p.stop_id} className={ROW_CLASS}>
-                <th scope="row" className={cn(CELL_CLASS, "text-left font-semibold tabular-nums")}>
-                  <Link href={stopHref(p.stop_id, { day: linkDay })} className="at-link">
+                {/* Kept on one line: "Stop D" or "Platform 2" broken in two reads
+                    as two labels, and the table scrolls sideways on a phone anyway. */}
+                <th
+                  scope="row"
+                  className={cn(
+                    CELL_CLASS,
+                    "text-left font-semibold whitespace-nowrap tabular-nums",
+                  )}
+                >
+                  <Link href={stopHref(p.stop_id, stopParams)} className="at-link">
                     {p.label}
                   </Link>
                 </th>
@@ -490,15 +614,29 @@ function PlatformTable({
         </tbody>
       </DataTable>
       <p className="border-t border-at-border px-4 py-3 text-xs text-at-muted">
-        {`${MIN_PLATFORM_EVENTS} arrivals needed to be listed, so a ${noun} used a handful of times that day is not shown.`}
+        {`${MIN_PLATFORM_EVENTS} arrivals needed to be listed, so a ${noun} used only a handful of times ${phrase} is not shown.`}
       </p>
     </Panel>
   );
 }
 
+/** A stop's departures for one service day, with what the board needs to draw them. */
+interface StopBoardData {
+  /** The lookup's outcome: the departures, or why there are none. */
+  result: StopDepartures;
+  /** Route id to short name. */
+  routeNames: Map<string, string | null>;
+  /** Route id to mode. */
+  routeModes: Map<string, Mode>;
+  /** Now on the day's GTFS clock, or null when the day is not today. */
+  nowSeconds: number | null;
+  /** Trip id > realtime status for the next hour; undefined on any day but today. */
+  live: Map<string, LiveDepartureStatus> | undefined;
+}
+
 /**
- * Streamed departures board. Awaits the external AT call off the critical path
- * so the stop shell and stats render without waiting on it.
+ * Load the departures once for both the "Next departures" list and the schedule
+ * table, so the two render from one read and one instant.
  *
  * One call covers a whole station: AT's schedule answers a parent id with every
  * platform's departures, already in order. Since no trip can appear twice once
@@ -510,51 +648,153 @@ function PlatformTable({
  * from "routes with a departure" in both directions: a thirteenth route, or one
  * whose every trip was cancelled, has a departure and no row there, and would
  * have printed its raw GTFS id. One cached read covers the whole table.
- * Today opens on what is still to come: a busy station is roughly 844 boardable
- * rows and a platform over 100, so the reader starts at the part of the day they
- * can still catch. The clock is read here rather than in the component so the
- * whole board renders from one instant.
+ *
+ * The clock is read here rather than in the components so everything drawn from
+ * the board places "now" at the same instant. Only today reads the realtime
+ * status, and only for the departures in the next hour.
+ * @param scheduleStopId - The id AT's schedule answers on for this page.
+ * @param platformIds - The raw GTFS stop ids behind the page, for the stored predictions.
+ * @param serviceDate - The service date to load.
+ * @returns The board's data.
+ */
+async function loadStopBoard(
+  scheduleStopId: string,
+  platformIds: string[],
+  serviceDate: string,
+): Promise<StopBoardData> {
+  const result = await getStopDepartures(scheduleStopId, serviceDate);
+  const departures = result.status === "ok" ? result.departures : [];
+  const routeIds = [...new Set(departures.map((d) => d.routeId))];
+  const nowSeconds = serviceClockNow(serviceDate);
+  const soon =
+    nowSeconds === null
+      ? []
+      : departuresWithinHorizon(departures, nowSeconds)
+          .map((d) => d.tripId)
+          .filter(Boolean);
+  // A route's mode decides how its headsign is read, so it is looked up beside
+  // the names, from the same table and under its own single cache key.
+  const [names, modes, live] = await Promise.all([
+    getRouteNames(routeIds),
+    getRouteModeMap(),
+    nowSeconds === null
+      ? undefined
+      : getStopLiveStatus(platformIds, soon, serviceDate).catch(
+          readFallback("stop-live", new Map<string, LiveDepartureStatus>()),
+        ),
+  ]);
+  return {
+    result,
+    routeNames: new Map(Object.entries(names)),
+    routeModes: modes,
+    nowSeconds,
+    live,
+  };
+}
+
+/**
+ * The next few departures under the worst-routes board, streamed in once the
+ * board loads. Today only: a past day has no "next", and nothing is listed when
+ * nothing more is scheduled.
  * @param root0 - Props.
- * @param root0.scheduleStopId - The id AT's schedule answers on for this page.
- * @param root0.serviceDate - The resolved service date being shown.
+ * @param root0.board - The departures, still loading.
+ * @param root0.rows - How many rows the column has room for.
+ * @param root0.platformLabels - A station's platform id > label.
+ * @param root0.platformNoun - The station's word for its platforms.
+ * @param root0.routeParams - Params each route link carries.
+ * @returns The list, or null.
+ */
+async function NextDeparturesSection({
+  board,
+  rows,
+  platformLabels,
+  platformNoun,
+  routeParams,
+}: {
+  board: Promise<StopBoardData>;
+  rows: number;
+  platformLabels: ReadonlyMap<string, string>;
+  platformNoun: string;
+  routeParams: LinkQuery;
+}): Promise<JSX.Element | null> {
+  const { result, routeNames, routeModes, nowSeconds, live } = await board;
+  if (nowSeconds === null || result.status !== "ok") return null;
+  const upcoming = departuresFromNow(result.departures, nowSeconds).filter(
+    (d) => d.departureTime !== null,
+  );
+  if (upcoming.length === 0) return null;
+  return (
+    <NextDepartures
+      departures={upcoming.slice(0, rows)}
+      more={upcoming.length > rows}
+      routeNames={routeNames}
+      routeModes={routeModes}
+      platformLabels={platformLabels}
+      platformNoun={platformNoun}
+      live={live ?? new Map()}
+      routeParams={routeParams}
+    />
+  );
+}
+
+/**
+ * Streamed departures board. Awaits the external AT call off the critical path
+ * so the stop shell and stats render without waiting on it. Today opens on what
+ * is still to come: a busy station is roughly 844 boardable rows and a platform
+ * over 100, so the reader starts at the part of the day they can still catch.
+ * @param root0 - Props.
+ * @param root0.board - The departures, still loading (see {@link loadStopBoard}).
+ * @param root0.serviceDate - The service date the schedule covers.
  * @param root0.showAll - Whether the reader asked for the whole day.
  * @param root0.nowHref - This page without the whole-day param.
  * @param root0.allHref - This page with it.
  * @param root0.routeParams - Params each route link carries.
+ * @param root0.routeFilter - The route slug the board is narrowed to, or null.
+ * @param root0.routeFilterHref - This page narrowed to a route, or to every route.
+ * @param root0.platformLabels - A station's platform id > label, for the Platform column.
+ * @param root0.platformNoun - The station's word for its platforms.
  * @returns The departures board.
  */
 async function StopScheduleSection({
-  scheduleStopId,
+  board,
   serviceDate,
   showAll,
   nowHref,
   allHref,
   routeParams,
+  routeFilter,
+  routeFilterHref,
+  platformLabels,
+  platformNoun,
 }: {
-  scheduleStopId: string;
+  board: Promise<StopBoardData>;
   serviceDate: string;
   showAll: boolean;
   nowHref: string;
   allHref: string;
   routeParams: LinkQuery;
+  routeFilter: string | null;
+  routeFilterHref: (slug: string | null) => string;
+  platformLabels: ReadonlyMap<string, string>;
+  platformNoun: string;
 }): Promise<JSX.Element> {
-  const result = await getStopDepartures(scheduleStopId, serviceDate);
-  const departures = result.status === "ok" ? result.departures : [];
-  const routeIds = [...new Set(departures.map((d) => d.routeId))];
-  // A route's mode decides how its headsign is read, so it is looked up beside
-  // the names, from the same table and under its own single cache key.
-  const [names, modes] = await Promise.all([getRouteNames(routeIds), getRouteModeMap()]);
+  const { result, routeNames, routeModes, nowSeconds, live } = await board;
   return (
     <StopSchedule
       result={result}
-      routeNames={new Map(Object.entries(names))}
-      routeModes={modes}
+      routeNames={routeNames}
+      routeModes={routeModes}
       serviceDate={serviceDate}
-      nowSeconds={serviceClockNow(serviceDate)}
+      nowSeconds={nowSeconds}
       showAll={showAll}
       nowHref={nowHref}
       allHref={allHref}
       routeParams={routeParams}
+      routeFilter={routeFilter}
+      routeFilterHref={routeFilterHref}
+      platformLabels={platformLabels}
+      platformNoun={platformNoun}
+      live={live}
     />
   );
 }

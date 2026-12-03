@@ -47,6 +47,7 @@ export type { DayRiderWait } from "@/lib/data/rider-wait";
 export { getRouteGeography } from "@/lib/data/route-areas";
 export type { RouteGeography } from "@/lib/data/route-areas";
 export { getRouteClosures } from "@/lib/data/route-closures";
+export { getRouteEndsBySlug } from "@/lib/data/route-ends";
 export { getRecentStopIds, getRouteDailyStats, getRouteStats } from "@/lib/data/route-stats";
 export type { RouteStats, RouteStatsParams } from "@/lib/data/route-stats";
 export { getRouteStopSplit } from "@/lib/data/route-stop-split";
@@ -59,8 +60,6 @@ export {
   getRouteModeMap,
   getRouteNames,
   getRouteOperators,
-  ownRouteIds,
-  routeHasTraffic,
   routeIdsForSlug,
 } from "@/lib/data/routes";
 export type { DirectoryRoute } from "@/lib/data/routes";
@@ -68,6 +67,7 @@ export { getShameDayHours } from "@/lib/data/shame-day-hours";
 export type { ShameFilter } from "@/lib/data/shame-filter";
 export {
   MIN_ROUTE_EVENTS_HOUR,
+  MIN_ROUTE_TRIPS_HOUR,
   cachedRouteBoardOfDay,
   getRouteBoardInHours,
   getRouteBoardOfDay,
@@ -90,6 +90,7 @@ export {
   getTripBoardOfDay,
   getTripBoardOfWeek,
 } from "@/lib/data/shame-trips";
+export { getStopLiveStatus } from "@/lib/data/stop-live";
 export {
   listStops,
   searchStops,
@@ -97,7 +98,12 @@ export {
   type StopMatch,
   type StopPage,
 } from "@/lib/data/stop-search";
-export { getStationSiblings, getStopIdentity, getStopStats } from "@/lib/data/stops";
+export {
+  getStationSiblings,
+  getStopIdentity,
+  getStopStats,
+  stationIdForParent,
+} from "@/lib/data/stops";
 export {
   getTripPunctuality,
   getTripPunctualityOf,

@@ -1,9 +1,8 @@
 // tests/app/api/health/route.test.ts
 // Handler test for GET /api/health: the deployed version, the cleanup window,
-// the rule that a database outage answers `database: "down"` while `ok` stays
-// true - the build being up and the database being reachable are separate
-// questions - and that the probe is a real collection read, because a ping
-// answers while the read path behind it is degraded.
+// the 503 an outage or a stalled ingest answers (the uptime monitor's signal),
+// and that the probe is one real collection read - the newest successful
+// realtime poll - because a ping answers while the read path behind it is degraded.
 import { GET } from "@/app/api/health/route";
 import { recentCleanupRuns, type RecordedCleanupRun } from "@/lib/cron/cleanup";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,7 +22,7 @@ function readFallback<T>(_read: string, fallback: T): () => T {
   return () => fallback;
 }
 
-vi.mock("@/lib/db", () => ({ prisma: { route: { findFirst } }, readFallback }));
+vi.mock("@/lib/db", () => ({ prisma: { ingestRun: { findFirst } }, readFallback }));
 
 /** The probe's JSON body. */
 interface HealthBody {
@@ -32,6 +31,8 @@ interface HealthBody {
   time: string;
   database: "up" | "down";
   databaseMs: number;
+  lastIngestAgeSec: number | null;
+  ingest: "fresh" | "stale" | "unknown";
   cleanup: { retentionDays: number; dryRun: boolean } | null;
 }
 
@@ -54,6 +55,15 @@ const recorded: RecordedCleanupRun = {
   },
 };
 
+/**
+ * The probe read's answer for a poll that finished `secondsAgo` before now.
+ * @param secondsAgo - Age of the newest successful poll.
+ * @returns The row the read resolves to.
+ */
+function pollAgo(secondsAgo: number): { completedAt: Date } {
+  return { completedAt: new Date(Date.now() - secondsAgo * 1000) };
+}
+
 describe("GET /api/health", () => {
   beforeEach(() => {
     vi.mocked(recentCleanupRuns).mockReset();
@@ -64,8 +74,8 @@ describe("GET /api/health", () => {
     vi.useRealTimers();
   });
 
-  it("reports the package version, the cleanup window and forbids caching", async () => {
-    findFirst.mockResolvedValue({ id: "NX1" });
+  it("reports the package version, the ingest age and the cleanup window, and forbids caching", async () => {
+    findFirst.mockResolvedValue(pollAgo(60));
     vi.mocked(recentCleanupRuns).mockResolvedValue([recorded]);
     const res = await GET();
     expect(res.status).toBe(200);
@@ -76,29 +86,51 @@ describe("GET /api/health", () => {
     expect(Number.isNaN(Date.parse(body.time))).toBe(false);
     expect(body.database).toBe("up");
     expect(body.databaseMs).toBeGreaterThanOrEqual(0);
+    expect(body.lastIngestAgeSec).toBeGreaterThanOrEqual(59);
+    expect(body.lastIngestAgeSec).toBeLessThanOrEqual(61);
+    expect(body.ingest).toBe("fresh");
     expect(body.cleanup).toMatchObject({ retentionDays: 3652, dryRun: true });
   });
 
-  it("probes with a collection read rather than a ping", async () => {
+  it("probes with one indexed read of the newest successful realtime poll", async () => {
     // A ping is answered by the server while the query path behind it queues, so
     // swapping this back for one would report a degraded read path as healthy.
-    findFirst.mockResolvedValue({ id: "NX1" });
+    findFirst.mockResolvedValue(pollAgo(60));
     vi.mocked(recentCleanupRuns).mockResolvedValue([recorded]);
     await GET();
     expect(findFirst).toHaveBeenCalledTimes(1);
-    expect(findFirst).toHaveBeenCalledWith({ select: { id: true } });
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { endpoint: "at", success: true },
+      orderBy: { completedAt: "desc" },
+      select: { completedAt: true },
+    });
   });
 
-  it("calls an empty collection up, because the read still answered", async () => {
+  it("answers 503 when the newest poll is older than ten minutes", async () => {
+    // The 9 Nov outage: the site served while every poll spooled and none recorded.
+    findFirst.mockResolvedValue(pollAgo(11 * 60));
+    vi.mocked(recentCleanupRuns).mockResolvedValue([recorded]);
+    const res = await GET();
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as HealthBody;
+    expect(body.ok).toBe(false);
+    expect(body.database).toBe("up");
+    expect(body.ingest).toBe("stale");
+    expect(body.lastIngestAgeSec).toBeGreaterThan(600);
+  });
+
+  it("answers 503 when the database answers but no poll has ever succeeded", async () => {
     findFirst.mockResolvedValue(null);
     vi.mocked(recentCleanupRuns).mockResolvedValue([recorded]);
     const res = await GET();
+    expect(res.status).toBe(503);
     const body = (await res.json()) as HealthBody;
     expect(body.database).toBe("up");
+    expect(body.lastIngestAgeSec).toBeNull();
   });
 
-  it("still answers ok when the cleanup read fails, with a null window", async () => {
-    findFirst.mockResolvedValue({ id: "NX1" });
+  it("still answers ok when only the cleanup read fails, with a null window", async () => {
+    findFirst.mockResolvedValue(pollAgo(30));
     vi.mocked(recentCleanupRuns).mockRejectedValue(new Error("no database"));
     const res = await GET();
     expect(res.status).toBe(200);
@@ -108,15 +140,17 @@ describe("GET /api/health", () => {
     expect(body.cleanup).toBeNull();
   });
 
-  it("calls an unreachable database down without asking it for the window", async () => {
+  it("answers 503 for an unreachable database without asking it for the window", async () => {
     findFirst.mockRejectedValue(new Error("Can't reach database server at `nas.local:27019`"));
     const res = await GET();
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(503);
     const body = (await res.json()) as HealthBody;
-    // `ok` stays true: the build is serving, which is what the deploy check asks.
-    expect(body.ok).toBe(true);
+    expect(body.ok).toBe(false);
+    expect(body.version).toBe(pkg.version);
     expect(body.database).toBe("down");
     expect(body.databaseMs).toBeGreaterThanOrEqual(0);
+    expect(body.lastIngestAgeSec).toBeNull();
+    expect(body.ingest).toBe("unknown");
     expect(body.cleanup).toBeNull();
     expect(recentCleanupRuns).not.toHaveBeenCalled();
   });
@@ -130,6 +164,7 @@ describe("GET /api/health", () => {
     const pending = GET();
     await vi.advanceTimersByTimeAsync(5_000);
     const res = await pending;
+    expect(res.status).toBe(503);
     const body = (await res.json()) as HealthBody;
     expect(body.database).toBe("down");
     expect(recentCleanupRuns).not.toHaveBeenCalled();

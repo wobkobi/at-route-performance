@@ -13,24 +13,25 @@
 // suffix on RangeControls' period label; and the home page's first-day line.
 import {
   type DateRange,
+  MS_PER_DAY,
   nzServiceDayRange,
   nzServiceDayString,
   serviceDayNoon,
 } from "@/lib/time/service-day";
 
 /** First service date with a full day of data. Readings before it do not exist. */
-export const DATA_START_DAY = "2026-09-11";
+export const DATA_START_DAY = "2026-12-03";
 
 /** Human form for page copy, kept beside the constant so the two never drift. */
-export const DATA_START_LABEL = "11 September 2026";
+export const DATA_START_LABEL = "3 December 2026";
 
 /**
- * Short form for tight controls, e.g. the period label's "(from 11 Sep)" hint.
+ * Short form for tight controls, e.g. the period label's "(from 3 Dec)" hint.
  * Written out rather than formatted from {@link DATA_START_DAY}: `en-NZ` renders
  * September as "Sept" under newer ICU data, so an `Intl` derivation is not
  * stable across Node versions. The unit test holds the three constants together.
  */
-export const DATA_START_SHORT = "11 Sep";
+export const DATA_START_SHORT = "3 Dec";
 
 /**
  * Whether a service date sits before the archive starts.
@@ -85,4 +86,19 @@ export function clampRangeToDataStart(range: DateRange): DateRange {
  */
 export function rangeIsEmpty(range: DateRange): boolean {
   return range.end <= range.start;
+}
+
+/** How long after the archive starts an empty window is put down to its newness. */
+const EARLY_ARCHIVE_DAYS = 7;
+
+/**
+ * Whether a window starts before the archive or in its first week, so an empty
+ * view there is explained by records having only just begun rather than by a
+ * gap in capture.
+ * @param range - The window shown.
+ * @returns True when the window starts before the archive's eighth day.
+ */
+export function isEarlyArchive(range: DateRange): boolean {
+  const floor = nzServiceDayRange(DATA_START_DAY).start.getTime();
+  return range.start.getTime() < floor + EARLY_ARCHIVE_DAYS * MS_PER_DAY;
 }

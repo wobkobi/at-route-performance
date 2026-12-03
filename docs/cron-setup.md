@@ -59,8 +59,10 @@ irreversible and the rollup reads the events the cleanup then removes.
   run costs time and nothing else.
 - **Timeouts and logs.** Each request is given 150 seconds. Every response is logged as
   `<status> <path> <ms>ms` (with the start of the body when it is not a 2xx), and a request that
-  throws or times out as `ERR <path> <ms>ms <message>`. Read them with `docker logs` on the
-  `scheduler` container.
+  throws or times out as `ERR <path> <ms>ms <message>`. A realtime poll that answers 200 but held
+  writes it could not make (the database unreachable or too slow) adds a
+  `WARN <path> held N write(s) ...` line saying whether they were spooled for replay or lost. Read
+  them with `docker logs` on the `scheduler` container.
 
 ## Notes
 
@@ -94,12 +96,15 @@ irreversible and the rollup reads the events the cleanup then removes.
   `[WARM] Pages failed` line in the `website` container's logs, which carries the slowest path. A
   day already cached renders in well under a second, so after the first night only yesterday's pages
   cost anything.
-- The aggregate job catches up on its own: without `?date=` it rolls up yesterday plus any of the
-  two days before it that have events but no summary yet (a night the scheduler missed, or a day
-  whose ghost pass failed). Each day records its own IngestRun row. A longer gap closes over
-  successive nights; to close one at once, POST `?date=YYYY-MM-DD` per day (or run
-  `scripts/backfill-aggregate.ts`), or run `scripts/rebuild-daily-summaries.ts` (which skips the
-  ghost pass).
+- The aggregate job catches up on its own: without `?date=` it rolls up yesterday plus up to three
+  (`CATCH_UP_MAX_DAYS`) of the 30 days before it (`CATCH_UP_LOOKBACK_DAYS`) that have events but did
+  not roll up whole, oldest first. "Whole" means the daily and hourly summaries and the trip tally's
+  and vehicle set's day markers are all in place, so a night the scheduler missed, a day whose ghost
+  pass failed and a day one sub-pass left incomplete are all retried. Each day records its own
+  IngestRun row; a day whose sub-pass failed is recorded as failed, with the pass and its error in
+  `error` and `detail.failures`. A longer gap closes three days a night; to close one at once, POST
+  `?date=YYYY-MM-DD` per day (or run `scripts/backfill-aggregate.ts`), or run
+  `scripts/rebuild-daily-summaries.ts` (which skips the ghost pass).
 - The shapes job downloads AT's full GTFS zip (~33 MB) and parses `shapes.txt`, so it is the
   memory-heaviest of the six: it peaks at 400-850 MB for about 20 seconds, which is what sets the
   `website` memory limit in `docker/compose.yaml`; watch `docker stats` around 02:10 for the figure.

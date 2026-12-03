@@ -27,23 +27,27 @@ export interface NavSection {
    * the live page is always now, so a day or window would mean nothing there.
    */
   carries?: readonly string[];
+  /** One of the few tabs a phone shows before More is opened. */
+  primary?: boolean;
 }
 
 /**
  * The top bar's tabs in three groups, shown apart: the network as a whole over
  * time (the day, the days before it, right now and its disruptions), the things it is made of
  * (routes, operators, vehicles), and the boards that pick out what went wrong,
- * with Compare beside them.
+ * with Compare beside them. A phone shows only the four `primary` tabs until
+ * More is opened, on every page, so ten tabs do not take two rows; More takes
+ * the name of a folded section the reader is in.
  */
 export const NAV_GROUPS: readonly (readonly NavSection[])[] = [
   [
-    { href: "/", label: "Overview", under: [] },
+    { href: "/", label: "Overview", under: [], primary: true },
     { href: "/days", label: "Days", under: [] },
-    { href: "/live", label: "Live", under: [], carries: ["mode"] },
+    { href: "/live", label: "Live", under: [], carries: ["mode"], primary: true },
     { href: "/alerts", label: "Alerts", under: [], carries: ["mode"] },
   ],
   [
-    { href: "/routes", label: "Routes", under: ["/route/", "/stop/"] },
+    { href: "/routes", label: "Routes", under: ["/route/", "/stop/"], primary: true },
     // A single operator's or vehicle's page is not a prefix match of the list it
     // opens from (`/operator/` against `/operators`), so each is listed.
     { href: "/operators", label: "Operators", under: ["/operator/"] },
@@ -51,7 +55,8 @@ export const NAV_GROUPS: readonly (readonly NavSection[])[] = [
   ],
   [
     // The section's own tab: /shame redirects here, and the other two boards sit beside it.
-    { href: "/shame/trip", label: "Shame", under: ["/shame"] },
+    // Named for the page it opens, as the footer names it.
+    { href: "/shame/trip", label: "Shame", under: ["/shame"], primary: true },
     { href: "/cancellations", label: "Cancellations", under: [] },
     { href: "/compare", label: "Compare", under: [] },
   ],
@@ -136,15 +141,23 @@ export function carriedHref(path: string, params: URLSearchParams): string {
   return buildHref(path, carriedParams(params));
 }
 
+/** Pages that read `area`, so their links keep it; the other boards ignore it. */
+const AREA_PAGES: ReadonlySet<string> = new Set(["/", "/routes"]);
+
 /**
  * The link to a section or directory page, carrying the current day, window,
- * period and mode, or only the params it names in `carries`.
+ * period and mode, or only the params it names in `carries`. The Overview and
+ * Routes links also keep the area filter.
  * @param section - The section or page.
  * @param params - The current URL's query params.
  * @returns The href.
  */
 export function navHref(section: SitePage, params: URLSearchParams): string {
-  if (!section.carries) return carriedHref(section.href, params);
+  if (!section.carries) {
+    const carried = carriedParams(params);
+    if (AREA_PAGES.has(section.href)) carried.area = params.get("area");
+    return buildHref(section.href, carried);
+  }
   const carried = carriedParams(params);
   return buildHref(
     section.href,

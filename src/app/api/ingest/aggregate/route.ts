@@ -1,18 +1,19 @@
 // src/app/api/ingest/aggregate/route.ts
 // Cron-only POST that rolls completed NZ service days into per-route
 // DailyRouteSummary rows (see lib/cron/aggregate.ts). Without `?date=` it covers
-// yesterday plus up to two earlier days that have events but no summary, so a
-// night the cron missed, or a day whose ghost pass failed, is caught up by the
-// next run rather than lost. Each day is its own unit: it succeeds or fails on
+// yesterday plus up to three earlier days from the last month that have events
+// but did not roll up whole, oldest first, so a night the cron missed, a day
+// whose ghost pass failed, or one a sub-pass left incomplete is caught up by a
+// later run rather than lost. Each day is its own unit: it succeeds or fails on
 // its own, records its own IngestRun row, and a failure does not stop the
 // others. The window matches the live dashboard (4am Auckland, half-open).
 import { apiError, readFailed } from "@/lib/api-error";
 import {
   aggregateDay,
-  CATCH_UP_EXTRA_DAYS,
+  catchUpCandidates,
   catchUpDates,
   dayHasEvents,
-  daySummarised,
+  dayRollupComplete,
 } from "@/lib/cron/aggregate";
 import { requireCronAuth } from "@/lib/cron/auth";
 import { recordIngestRun } from "@/lib/feed/ingest-run";
@@ -31,11 +32,12 @@ async function runAggregate(startTime: number, dates: readonly string[]): Promis
   for (const serviceDate of dates) {
     const dayStart = Date.now();
     try {
-      const { aggregated, hourly, punctuality, vehicleSets, ghosts } = await aggregateDay(
+      const { aggregated, hourly, punctuality, vehicleSets, ghosts, failures } = await aggregateDay(
         nzServiceDayRange(serviceDate),
         serviceDate,
       );
-      console.log("[AGGREGATE] Complete", {
+      const failed = Object.entries(failures);
+      console.log(failed.length > 0 ? "[AGGREGATE] Partial" : "[AGGREGATE] Complete", {
         date: serviceDate,
         aggregated,
         hourly,
@@ -44,13 +46,23 @@ async function runAggregate(startTime: number, dates: readonly string[]): Promis
         ghost_trips: ghosts.trips,
         ghost_rows: ghosts.flagged,
         ghost_runs: ghosts.hidden,
+        failed: failed.map(([pass]) => pass),
         duration_ms: Date.now() - dayStart,
       });
+      // A sub-pass failure leaves the daily rows standing but records the run as
+      // failed, so an alert on `success` sees it; the missing marker keeps the
+      // day in the next run's catch-up (see dayRollupComplete).
       await recordIngestRun({
         endpoint: "aggregate",
         startedAt: new Date(startTime),
-        success: true,
+        success: failed.length === 0,
         count: aggregated,
+        ...(failed.length > 0
+          ? {
+              error: `${serviceDate}: partial, ${failed.map(([pass, msg]) => `${pass}: ${msg}`).join("; ")}`,
+            }
+          : {}),
+        detail: { date: serviceDate, hourly, punctuality, vehicleSets, failures },
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Unknown error";
@@ -64,6 +76,7 @@ async function runAggregate(startTime: number, dates: readonly string[]): Promis
         startedAt: new Date(startTime),
         success: false,
         error: `${serviceDate}: ${msg}`,
+        detail: { date: serviceDate },
       });
     }
   }
@@ -72,9 +85,9 @@ async function runAggregate(startTime: number, dates: readonly string[]): Promis
 /**
  * Compute DailyRouteSummary for every route on one or more NZ service days.
  * With `?date=` exactly that day; otherwise the most recently completed day plus
- * any of the two before it that still lack a summary. Validates the date,
- * acknowledges, then aggregates after the response; each day's outcome is
- * recorded in IngestRun and the server log.
+ * the catch-up rule's pick from the month before it (see catchUpDates). Validates
+ * the date, acknowledges, then aggregates after the response; each day's outcome
+ * is recorded in IngestRun and the server log.
  * @param request - Request with optional `?date=YYYY-MM-DD` query param (treated as
  *   the NZ service date).
  * @returns 202 JSON `{ started, dates }`; 400/401 on bad input, 503/500 when the
@@ -100,27 +113,26 @@ export async function POST(request: Request): Promise<NextResponse> {
     dates = [parsed.data.date];
   } else {
     // The most recently completed service day (24 h ago is always done), then
-    // the catch-up rule over the two days before it.
+    // the catch-up rule over the month before it. Completeness is read first and
+    // the arrivals only for the days that are not complete, so a healthy month
+    // costs no ArrivalEvent read at all.
     const yesterday = shiftDays(nzServiceDayString(), -1);
-    const candidates = Array.from({ length: CATCH_UP_EXTRA_DAYS }, (_, i) =>
-      shiftDays(yesterday, -(i + 1)),
-    );
-    let summarised: boolean[];
-    let withEvents: boolean[];
+    const candidates = catchUpCandidates(yesterday);
+    const complete = new Map<string, boolean>();
+    const withEvents = new Map<string, boolean>();
     try {
-      [summarised, withEvents] = await Promise.all([
-        Promise.all(candidates.map(daySummarised)),
-        Promise.all(candidates.map(dayHasEvents)),
-      ]);
+      const done = await Promise.all(candidates.map(dayRollupComplete));
+      candidates.forEach((d, i) => complete.set(d, done[i] ?? true));
+      const open = candidates.filter((d) => complete.get(d) === false);
+      const hasEvents = await Promise.all(open.map(dayHasEvents));
+      open.forEach((d, i) => withEvents.set(d, hasEvents[i] ?? false));
     } catch (err) {
       return readFailed("aggregate-catch-up", err);
     }
-    const summarisedByDate = new Map(candidates.map((d, i) => [d, summarised[i] ?? true]));
-    const eventsByDate = new Map(candidates.map((d, i) => [d, withEvents[i] ?? false]));
     dates = catchUpDates(
       yesterday,
-      (date) => summarisedByDate.get(date) ?? true,
-      (date) => eventsByDate.get(date) ?? false,
+      (date) => complete.get(date) ?? true,
+      (date) => withEvents.get(date) ?? false,
     );
   }
 

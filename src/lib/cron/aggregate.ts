@@ -4,9 +4,10 @@
 // the catch-up rule that picks which days a run covers. The route handler is a thin wrapper so the pipeline, the upsert ops
 // and the catch-up choice can be tested as plain functions.
 import { classifyGhosts, type GhostPassResult } from "@/lib/cron/ghost-pass";
-import { writeTripPunctuality } from "@/lib/cron/trip-punctuality";
+import { DAY_MARKER, writeTripPunctuality } from "@/lib/cron/trip-punctuality";
 import { writeVehicleSets } from "@/lib/cron/vehicle-sets";
 import { aggregateRows, dateWindow } from "@/lib/data/raw";
+import { networkClosedArrivalsMatch } from "@/lib/data/route-closures";
 import { prisma, runCommand, throwOnWriteErrors } from "@/lib/db";
 import { NO_DELAY_SOURCE, realDeviationExprFor } from "@/lib/deviation";
 import {
@@ -44,14 +45,28 @@ export interface AggregateDayResult {
   /** Routes whose vehicles were stored, or null when that pass failed. */
   vehicleSets: number | null;
   ghosts: GhostPassResult;
+  /**
+   * The error message of each sub-pass that failed, keyed by pass. Empty when
+   * the day rolled up whole; anything here means the run is recorded as failed
+   * and the day stays incomplete for the catch-up to retry.
+   */
+  failures: Partial<Record<"hourly" | "punctuality" | "vehicleSets", string>>;
 }
 
 /**
- * Earlier completed days a default run also covers, beyond yesterday. Bounded so
- * a run that must catch up after an outage still fits one function invocation;
- * a longer gap closes over successive nights, oldest days first.
+ * How many completed days before yesterday a default run looks back over for
+ * one that has events but did not roll up whole. A month covers an outage of
+ * weeks (the NAS was unreachable from 9 Nov to 2 Dec 2026) without the read
+ * growing past a few dozen indexed point reads.
  */
-export const CATCH_UP_EXTRA_DAYS = 2;
+export const CATCH_UP_LOOKBACK_DAYS = 30;
+
+/**
+ * Most earlier days one run catches up, beside yesterday. Each costs a full
+ * day's rollup, so a long gap closes over successive nights, oldest first,
+ * rather than in one run that would collide with the cleanup at 03:00.
+ */
+export const CATCH_UP_MAX_DAYS = 3;
 
 /**
  * The aggregation that rolls a service day up per route. The initial `$match`
@@ -66,13 +81,18 @@ export const CATCH_UP_EXTRA_DAYS = 2;
  * Routes missing from the static Route collection (seen in realtime before the
  * nightly GTFS sync catches up) are kept with a bare `$unwind` that preserves
  * empties; their on-time pick falls through to the strict (bus) rule.
+ * Readings timed at a stop while it was closed stay out entirely, as the route
+ * page and the live rankings leave them out (see `networkClosedArrivalsMatch`).
  * @param range - The service-day window, half-open like every other read.
  * @param classified - Whether the day's ghost pass has run.
+ * @param closed - The day's closure filter (`networkClosedArrivalsMatch`), folded into the
+ *   reading match; `{}` for none.
  * @returns The pipeline stages.
  */
 export function dailySummaryPipeline(
   range: DateRange,
   classified: boolean,
+  closed: Prisma.InputJsonObject = {},
 ): Prisma.InputJsonObject[] {
   const plausible = realDeviationExprFor(classified);
   return [
@@ -82,13 +102,15 @@ export function dailySummaryPipeline(
         // Loose-mode rows carry no delay and store deviationSec 0; they would
         // read as perfectly on-time arrivals that were never observed.
         source: { $ne: NO_DELAY_SOURCE },
+        ...closed,
       },
     },
     {
       $group: {
         _id: "$routeId",
-        events: { $sum: 1 },
-        // Real-reading count, the denominator for the delay averages.
+        // Real-reading count: the denominator for every figure below, and the
+        // stored `events`, so a summary day weighs and reads its arrivals the
+        // way the live scan of an unsummarised day does.
         _plausible: { $sum: { $cond: [plausible, 1, 0] } },
         w_delay: { $sum: { $cond: [plausible, "$deviationSec", 0] } },
         w_abs: { $sum: { $cond: [plausible, { $abs: "$deviationSec" }, 0] } },
@@ -116,7 +138,7 @@ export function dailySummaryPipeline(
     {
       $project: {
         _id: 1,
-        events: 1,
+        events: "$_plausible",
         avg_delay_sec: 1,
         avg_abs_delay_sec: 1,
         on_time_pct: 1,
@@ -189,11 +211,14 @@ export interface HourlyStats {
  * picked by mode here, so a reader needs no route lookup to add them up.
  * @param range - The service-day window.
  * @param classified - Whether the day's ghost pass has run.
+ * @param closed - The day's closure filter (`networkClosedArrivalsMatch`), folded into the
+ *   reading match; `{}` for none.
  * @returns The pipeline stages.
  */
 export function hourlySummaryPipeline(
   range: DateRange,
   classified: boolean,
+  closed: Prisma.InputJsonObject = {},
 ): Prisma.InputJsonObject[] {
   const plausible = realDeviationExprFor(classified);
   return [
@@ -201,6 +226,7 @@ export function hourlySummaryPipeline(
       $match: {
         scheduledAt: dateWindow(range),
         source: { $ne: NO_DELAY_SOURCE },
+        ...closed,
       },
     },
     {
@@ -293,12 +319,16 @@ export const HOURLY_SUMMARY_INDEXES: Prisma.InputJsonObject = {
  * day's ghost pass (so `classified` holds); the backfill script calls it alone
  * for days whose daily rollup already exists.
  * @param range - The service-day window.
+ * @param closed - The day's closure filter, when the caller has already read it.
  * @returns How many route-hours were written.
  */
-export async function writeHourlySummary(range: DateRange): Promise<number> {
+export async function writeHourlySummary(
+  range: DateRange,
+  closed?: Prisma.InputJsonObject,
+): Promise<number> {
   const stats = await aggregateRows<HourlyStats>(
     "ArrivalEvent",
-    hourlySummaryPipeline(range, true),
+    hourlySummaryPipeline(range, true, closed ?? (await networkClosedArrivalsMatch(range))),
   );
   if (stats.length === 0) return 0;
   // A no-op once the indexes exist; without the unique one every upsert below
@@ -316,26 +346,41 @@ export async function writeHourlySummary(range: DateRange): Promise<number> {
 }
 
 /**
- * The service dates a default run covers, oldest first: yesterday always, plus
- * each of the {@link CATCH_UP_EXTRA_DAYS} days before it that has arrival events
- * but no summary yet. A day an earlier run already rolled up is left alone, and
- * a day with no events (a purge, or retention) is nothing to catch up.
+ * The earlier service dates a default run looks back over, oldest first: the
+ * {@link CATCH_UP_LOOKBACK_DAYS} days before yesterday.
  * @param yesterday - The most recently completed service date (`YYYY-MM-DD`).
- * @param hasSummary - Whether a date already has a `DailyRouteSummary`.
+ * @param lookback - How many earlier days to consider.
+ * @returns The candidate dates, oldest first.
+ */
+export function catchUpCandidates(yesterday: string, lookback = CATCH_UP_LOOKBACK_DAYS): string[] {
+  return Array.from({ length: lookback }, (_, i) => shiftDays(yesterday, -(lookback - i)));
+}
+
+/**
+ * The service dates a default run covers, oldest first: up to
+ * {@link CATCH_UP_MAX_DAYS} of the candidate days that have arrival events but
+ * did not roll up whole, then yesterday always. A day an earlier run completed is
+ * left alone, and a day with no events (a purge, or an outage) is nothing to
+ * catch up. Oldest first, so a long gap closes in order and a day is never left
+ * behind until it ages out of the lookback.
+ * @param yesterday - The most recently completed service date (`YYYY-MM-DD`).
+ * @param isComplete - Whether a date already rolled up whole (see {@link dayRollupComplete}).
  * @param hasEvents - Whether a date has any arrival events.
- * @param extraDays - How many earlier days to consider.
+ * @param lookback - How many earlier days to consider.
+ * @param max - Most earlier days to take.
  * @returns The dates to aggregate, oldest first.
  */
 export function catchUpDates(
   yesterday: string,
-  hasSummary: (date: string) => boolean,
+  isComplete: (date: string) => boolean,
   hasEvents: (date: string) => boolean,
-  extraDays = CATCH_UP_EXTRA_DAYS,
+  lookback = CATCH_UP_LOOKBACK_DAYS,
+  max = CATCH_UP_MAX_DAYS,
 ): string[] {
   const dates: string[] = [];
-  for (let back = extraDays; back >= 1; back--) {
-    const date = shiftDays(yesterday, -back);
-    if (!hasSummary(date) && hasEvents(date)) dates.push(date);
+  for (const date of catchUpCandidates(yesterday, lookback)) {
+    if (dates.length >= max) break;
+    if (!isComplete(date) && hasEvents(date)) dates.push(date);
   }
   dates.push(yesterday);
   return dates;
@@ -361,6 +406,34 @@ export async function daySummarised(date: string): Promise<boolean> {
 }
 
 /**
+ * Whether a service date rolled up whole: its daily summary, its hourly rows and
+ * both day markers (trip tallies and vehicle sets) are all in place. The markers
+ * are written last by their own passes, so a pass that failed part way leaves
+ * its marker absent, and the day reads as incomplete until a later run finishes
+ * it. Four indexed point reads on each collection's `date` index, ranged like
+ * {@link daySummarised}.
+ *
+ * A day whose arrivals are all no-delay rows has no summary to write and stays
+ * incomplete; the catch-up takes one of its slots for it until the day ages out
+ * of the lookback.
+ * @param date - Service date (`YYYY-MM-DD`).
+ * @returns True when nothing about the day is left to roll up.
+ */
+export async function dayRollupComplete(date: string): Promise<boolean> {
+  const { start, end } = nzServiceDayRange(date);
+  const day = { date: { gte: start, lt: end } };
+  const marked = { ...day, routeId: DAY_MARKER };
+  const select = { id: true } as const;
+  const rows = await Promise.all([
+    prisma.dailyRouteSummary.findFirst({ where: day, select }),
+    prisma.hourlyRouteSummary.findFirst({ where: day, select }),
+    prisma.dailyTripTally.findFirst({ where: marked, select }),
+    prisma.dailyVehicleSet.findFirst({ where: marked, select }),
+  ]);
+  return rows.every((row) => row !== null);
+}
+
+/**
  * Whether a service date holds any arrival events.
  * @param date - Service date (`YYYY-MM-DD`).
  * @returns True when at least one event falls in the day.
@@ -379,10 +452,12 @@ export async function dayHasEvents(date: string): Promise<boolean> {
  * upsert the rows, then write the hourly rows, the trip measures and the
  * vehicle sets. A ghost-pass failure throws out of here and so fails the day,
  * leaving it unsummarised for the next run's catch-up to retry; rolling it up
- * unclassified would pin the noise into the archive for good. An hourly failure
- * is logged and the day still counts as done: readers scan a day with no hourly
- * rows live, so the gap costs speed, not correctness, and it must not hold back
- * the daily rollup every page reads.
+ * unclassified would pin the noise into the archive for good. A failure in the
+ * hourly, trip or vehicle pass is logged and returned in `failures` rather than
+ * thrown: readers scan a day missing those rows live, so the gap costs speed,
+ * not correctness, and it must not hold back the daily rollup every page reads.
+ * The caller records such a day as failed, and {@link dayRollupComplete} keeps
+ * it in the catch-up until a run completes it.
  * @param range - The service-day window.
  * @param serviceDate - Its service date (`YYYY-MM-DD`), for the log and for the
  *   ghost pass's record of any run it hides.
@@ -402,7 +477,12 @@ export async function aggregateDay(
   const ghosts = await classifyGhosts(range, serviceDate);
   console.log("[AGGREGATE] Ghost pass complete", { date: serviceDate, ...ghosts });
 
-  const stats = await aggregateRows<DailyStats>("ArrivalEvent", dailySummaryPipeline(range, true));
+  // Read once for both rollups: a few dozen rows, against a day of arrivals.
+  const closed = await networkClosedArrivalsMatch(range);
+  const stats = await aggregateRows<DailyStats>(
+    "ArrivalEvent",
+    dailySummaryPipeline(range, true, closed),
+  );
 
   if (stats.length > 0) {
     const reply = await runCommand(() =>
@@ -415,13 +495,15 @@ export async function aggregateDay(
     throwOnWriteErrors(reply, [], "DailyRouteSummary upsert");
   }
 
+  const failures: AggregateDayResult["failures"] = {};
   let hourly: number | null = null;
   try {
-    hourly = await writeHourlySummary(range);
+    hourly = await writeHourlySummary(range, closed);
   } catch (error) {
+    failures.hourly = error instanceof Error ? error.message : String(error);
     console.error("[AGGREGATE] Hourly rollup failed", {
       date: serviceDate,
-      error: error instanceof Error ? error.message : String(error),
+      error: failures.hourly,
     });
   }
 
@@ -432,9 +514,10 @@ export async function aggregateDay(
   try {
     punctuality = await writeTripPunctuality(serviceDate);
   } catch (error) {
+    failures.punctuality = error instanceof Error ? error.message : String(error);
     console.error("[AGGREGATE] Trip punctuality failed", {
       date: serviceDate,
-      error: error instanceof Error ? error.message : String(error),
+      error: failures.punctuality,
     });
   }
 
@@ -443,11 +526,12 @@ export async function aggregateDay(
   try {
     vehicleSets = await writeVehicleSets(serviceDate);
   } catch (error) {
+    failures.vehicleSets = error instanceof Error ? error.message : String(error);
     console.error("[AGGREGATE] Vehicle sets failed", {
       date: serviceDate,
-      error: error instanceof Error ? error.message : String(error),
+      error: failures.vehicleSets,
     });
   }
 
-  return { aggregated: stats.length, hourly, punctuality, vehicleSets, ghosts };
+  return { aggregated: stats.length, hourly, punctuality, vehicleSets, ghosts, failures };
 }

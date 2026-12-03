@@ -19,6 +19,7 @@ import {
   cachedTripBoardOfDay,
   PERIOD_REVALIDATE,
 } from "@/lib/data";
+import { isBeforeDataStart } from "@/lib/time/data-start";
 import { nzServiceDayString, shiftDays } from "@/lib/time/service-day";
 import { after, NextResponse } from "next/server";
 
@@ -80,12 +81,17 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   try {
     const yesterday = shiftDays(nzServiceDayString(), -1);
-    const [trips, routes, stops] = await Promise.all([
-      cachedTripBoardOfDay(yesterday, null, "exclude", PERIOD_REVALIDATE),
-      cachedRouteBoardOfDay(yesterday, null, "exclude", PERIOD_REVALIDATE),
-      // Both directions: that is what every card and the board's own default read.
-      cachedStopBoardOfDay(yesterday, null, "exclude", null, PERIOD_REVALIDATE),
-    ]);
+    // On the archive's first day there is no completed day to warm: reading the
+    // day before would scan for rows that cannot exist and cache empty boards.
+    // The period views still render, and pageWarmPaths drops the day pages.
+    const [trips, routes, stops] = isBeforeDataStart(yesterday)
+      ? [[], [], []]
+      : await Promise.all([
+          cachedTripBoardOfDay(yesterday, null, "exclude", PERIOD_REVALIDATE),
+          cachedRouteBoardOfDay(yesterday, null, "exclude", PERIOD_REVALIDATE),
+          // Both directions: that is what every card and the board's own default read.
+          cachedStopBoardOfDay(yesterday, null, "exclude", null, PERIOD_REVALIDATE),
+        ]);
     after(() => warmPages(new URL(request.url).origin, yesterday));
     return NextResponse.json(
       {

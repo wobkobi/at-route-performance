@@ -51,12 +51,14 @@ import {
 import { ON_TIME_LATE_SEC } from "@/lib/on-time";
 import { filterLiveHours, resolveShownDay } from "@/lib/page/nav";
 import type { PeriodWindow } from "@/lib/page/range";
-import { periodRangeNav } from "@/lib/page/range";
+import { clampPeriod, periodRangeNav } from "@/lib/page/range";
 import { isCrownable, pickWorst } from "@/lib/page/shame";
 import { summariseRows, visibleRows } from "@/lib/rankings";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { routeDisplayName, routeSubtitle } from "@/lib/route/slug";
 import { aggregateWeek } from "@/lib/route/week";
 import { schoolAllows } from "@/lib/school-bus";
+import { clampRangeToDataStart, clampServiceDate } from "@/lib/time/data-start";
 import { formatGtfsTime, nzClockTime } from "@/lib/time/format";
 import {
   dayRangeLabel,
@@ -81,6 +83,17 @@ import { dayVerdict } from "@/lib/verdict";
 import type { FleetSummary, ShameRouteRow, ShameTrip } from "@/types/dashboard";
 import type { SubjectBodyProps } from "./card-layout";
 
+/**
+ * A card's asked-for day, clamped into the archive as the page's own `?day`
+ * redirect would clamp it, so an old link's card shows the day its page opens on.
+ * @param day - The validated day, or null for the shown day.
+ * @param today - Today's service date; read from the clock when omitted.
+ * @returns The day to resolve, or null.
+ */
+function cardDay(day: string | null, today: string = nzServiceDayString()): string | null {
+  return day === null ? null : clampServiceDate(day, today);
+}
+
 /** What the home card shows once its view is resolved. */
 export interface HomeCardData {
   /** The period named in the eyebrow: a day, a span of days, or a month. */
@@ -99,6 +112,21 @@ export interface SubjectCardData {
 }
 
 /**
+ * The visits an on-time share was taken over, as a card line names them:
+ * measured arrivals, plus the missed stops of cancelled trips when the share
+ * counted any, so the line never calls a missed stop an arrival.
+ * @param row - The figures behind the share.
+ * @param row.events - Every visit counted, missed stops included.
+ * @param row.missed_stops - Missed stops among them.
+ * @returns "1,234 arrivals", or "1,234 arrivals and 56 missed stops".
+ */
+function arrivalsPhrase(row: { events: number; missed_stops?: number }): string {
+  const arrivals = plural(measuredArrivals(row), "arrival");
+  const missed = row.missed_stops ?? 0;
+  return missed > 0 ? `${arrivals} and ${plural(missed, "missed stop")}` : arrivals;
+}
+
+/**
  * Resolve a home card's view the way the home page does: the shown day (see
  * {@link resolveShownDay}), or a week or month anchored on the latest day with
  * data.
@@ -109,7 +137,7 @@ export async function homeCardData(card: HomeCard): Promise<HomeCardData> {
   const today = nzServiceDayString();
   const filter = { mode: card.mode, schools: card.schools };
   if (card.window === "day") {
-    const { range, serviceDate } = await resolveShownDay(card.day, today);
+    const { range, serviceDate } = await resolveShownDay(cardDay(card.day, today), today);
     const rows = await getRankings(range, TODAY_REVALIDATE);
     return {
       when: serviceDayLabel(serviceDate),
@@ -141,7 +169,10 @@ async function resolvePeriod(
   const today = nzServiceDayString();
   const [latest, earliest] = await Promise.all([getLatestEventDate(), getEarliestDataDay(1)]);
   const anchor = latest ?? new Date();
-  const { range } = periodRangeNav("/", window, rawPeriod ?? undefined, anchor, earliest);
+  // Clamped here because the card must answer: periodRangeNav redirects a
+  // period that ends before the archive, which a page wants and an image does not.
+  const shownPeriod = clampPeriod(window, rawPeriod, today);
+  const { range } = periodRangeNav("/", window, shownPeriod ?? undefined, anchor, earliest, today);
   // Name the days the figures cover: a week's dates up to today, not beyond.
   const dates = serviceDatesInRange(range);
   const shown = dates.filter((d) => d <= today);
@@ -150,7 +181,9 @@ async function resolvePeriod(
   return {
     range,
     when:
-      window === "month" ? monthLabel(rawPeriod ?? nzMonthKey(anchor)) : dayRangeLabel(first, last),
+      window === "month"
+        ? monthLabel(shownPeriod ?? nzMonthKey(anchor))
+        : dayRangeLabel(first, last),
     complete: (dates.at(-1) ?? today) < today,
   };
 }
@@ -180,7 +213,7 @@ export async function routeCardData(card: RouteCard): Promise<SubjectCardData | 
   const slug = (await findSuccessorRouteSlug(canon)) ?? canon;
   const today = nzServiceDayString();
 
-  const { range, serviceDate: date } = await resolveShownDay(card.day, today);
+  const { range, serviceDate: date } = await resolveShownDay(cardDay(card.day, today), today);
   const stats = await getRouteStats({
     routeId: slug,
     from: range.start,
@@ -199,8 +232,11 @@ export async function routeCardData(card: RouteCard): Promise<SubjectCardData | 
   const subname = route ? routeSubtitle({ ...route, slug }) : null;
 
   if (card.window === "week") {
-    const fixed = card.period ? nzWeekRange(card.period) : null;
-    const week = aggregateWeek(await getRouteDailyStats(slug, fixed?.start, fixed?.end));
+    const period = clampPeriod("week", card.period, today);
+    const fixed = period ? nzWeekRange(period) : null;
+    // The label names the calendar week; the read starts at the archive floor.
+    const read = fixed ? clampRangeToDataStart(fixed) : null;
+    const week = aggregateWeek(await getRouteDailyStats(slug, read?.start, read?.end));
     const lastDay = fixed ? serviceDatesInRange(fixed).at(-1) : undefined;
     return {
       eyebrow: `Route · ${fixed ? weekLabel(fixed) : "Last 7 days"}`,
@@ -211,7 +247,7 @@ export async function routeCardData(card: RouteCard): Promise<SubjectCardData | 
         hero: onTimeHero(week?.on_time_pct),
         lines: week
           ? [
-              `of ${plural(week.events, "arrival")} on time`,
+              `of ${arrivalsPhrase(week)} on time`,
               week.avg_abs_delay_sec == null
                 ? ""
                 : `${formatDuration(week.avg_abs_delay_sec)} off schedule on average`,
@@ -233,7 +269,7 @@ export async function routeCardData(card: RouteCard): Promise<SubjectCardData | 
       lines:
         summary && summary.on_time_pct != null
           ? [
-              `of ${plural(summary.events, "arrival")} on time`,
+              `of ${arrivalsPhrase(summary)} on time`,
               summary.avg_abs_delay_sec == null
                 ? ""
                 : `${formatDuration(summary.avg_abs_delay_sec)} off schedule on average`,
@@ -252,7 +288,8 @@ export async function routeCardData(card: RouteCard): Promise<SubjectCardData | 
  * @returns The card, or null when nothing knows this run.
  */
 export async function tripCardData(card: TripCard): Promise<SubjectCardData | null> {
-  const day = card.day ? nzServiceDayRange(card.day) : await getLatestTripDay(card.tripId);
+  const shownDay = cardDay(card.day);
+  const day = shownDay ? nzServiceDayRange(shownDay) : await getLatestTripDay(card.tripId);
   const [timeline, flag, scheduled, headsign] = await Promise.all([
     getTripTimeline(card.tripId, card.id, day ?? undefined),
     getTripCancellation(card.tripId, day),
@@ -317,19 +354,30 @@ export async function tripCardData(card: TripCard): Promise<SubjectCardData | nu
 }
 
 /**
- * Resolve a stop's card as the stop page does, on the shown day. A stop mixes
- * modes, so its hero is the plain distance off schedule with no on-time colour.
+ * Resolve a stop's card as the stop page does, on the shown day, week or month.
+ * A stop mixes modes, so its hero is the plain distance off schedule with no
+ * on-time colour.
  * @param card - The card state.
  * @returns The card, or null when no such stop exists.
  */
 export async function stopCardData(card: StopCard): Promise<SubjectCardData | null> {
-  const { range, serviceDate: date } = await resolveShownDay(card.day);
+  let range: DateRange;
+  let when: string;
+  let complete: boolean;
+  if (card.window === "day") {
+    const shown = await resolveShownDay(cardDay(card.day));
+    range = shown.range;
+    when = serviceDayLabel(shown.serviceDate);
+    complete = shown.serviceDate < nzServiceDayString();
+  } else {
+    ({ range, when, complete } = await resolvePeriod(card.window, card.period));
+  }
   const stats = await getStopStats(card.id, range, LIVE_DAY_REVALIDATE);
   if (!stats) return null;
   const { summary } = stats;
   const abs = summary?.avg_abs_delay_sec;
   return {
-    eyebrow: `Stop · ${serviceDayLabel(date)}`,
+    eyebrow: `Stop · ${when}`,
     body: {
       route: null,
       name: stats.stop.name,
@@ -338,12 +386,12 @@ export async function stopCardData(card: StopCard): Promise<SubjectCardData | nu
       lines:
         summary && abs != null
           ? [
-              `off schedule on average, across ${plural(summary.events, "arrival")}`,
+              `off schedule on average, across ${plural(measuredArrivals(summary), "arrival")}`,
               summary.on_time_pct == null ? "" : `${formatPct(summary.on_time_pct)} on time`,
             ].filter(Boolean)
           : [],
     },
-    complete: date < nzServiceDayString(),
+    complete,
   };
 }
 
@@ -430,7 +478,7 @@ async function shameDay<T extends { hours: unknown[] }>(
   card: ShameCard,
   fetch: (range: DateRange) => Promise<T>,
 ): Promise<{ date: string; data: T }> {
-  const { range, serviceDate } = await resolveShownDay(card.day);
+  const { range, serviceDate } = await resolveShownDay(cardDay(card.day));
   return { date: serviceDate, data: await fetch(range) };
 }
 
@@ -484,7 +532,7 @@ export async function shameCardData(card: ShameCard): Promise<SubjectCardData> {
           hero: offHero(r.avg_delay_sec, r.avg_abs_delay_sec, r.mode),
           lines: [
             r.date ? `on average on ${serviceDayLabel(r.date)}` : "on average",
-            `${plural(r.events, "arrival")} that day`,
+            `${plural(measuredArrivals(r), "arrival")} that day`,
           ],
         };
     } else {
@@ -497,7 +545,7 @@ export async function shameCardData(card: ShameCard): Promise<SubjectCardData> {
           hero: { text: formatDuration(s.avg_abs_delay_sec), toneClass: "text-at-ink" },
           lines: [
             `off schedule on average on ${serviceDayLabel(s.date)}`,
-            `${plural(s.events, "arrival")} that day`,
+            `${plural(measuredArrivals(s), "arrival")} that day`,
           ],
         };
     }
@@ -536,7 +584,7 @@ export async function shameCardData(card: ShameCard): Promise<SubjectCardData> {
         hero: offHero(r.avg_delay_sec, r.avg_abs_delay_sec, r.mode),
         lines: [
           `on average in the ${nzHourLabel(r.hour)} hour`,
-          `${plural(r.events, "arrival")} in that hour`,
+          `${plural(measuredArrivals(r), "arrival")} in that hour`,
         ],
       };
   } else {
@@ -553,7 +601,7 @@ export async function shameCardData(card: ShameCard): Promise<SubjectCardData> {
         hero: { text: formatDuration(s.avg_abs_delay_sec), toneClass: "text-at-ink" },
         lines: [
           `off schedule on average in the ${nzHourLabel(s.hour)} hour`,
-          `${plural(s.events, "arrival")} in that hour`,
+          `${plural(measuredArrivals(s), "arrival")} in that hour`,
         ],
       };
   }
@@ -599,7 +647,7 @@ export async function listCardData(card: ListCard): Promise<SubjectCardData> {
   let complete: boolean;
   let data: Awaited<ReturnType<typeof fetch>>;
   if (card.window === "day") {
-    const { range, serviceDate } = await resolveShownDay(card.day, today);
+    const { range, serviceDate } = await resolveShownDay(cardDay(card.day, today), today);
     data = await fetch(range);
     when = serviceDayLabel(serviceDate);
     complete = serviceDate < today;
@@ -630,7 +678,7 @@ export async function listCardData(card: ListCard): Promise<SubjectCardData> {
         lines:
           s && s.on_time_pct != null
             ? [
-                `ran ${plural(s.events, "arrival")}, ${formatPct(s.on_time_pct)} on time`,
+                `ran ${arrivalsPhrase(s)}, ${formatPct(s.on_time_pct)} on time`,
                 s.avg_abs_delay_sec == null
                   ? ""
                   : `${formatDuration(s.avg_abs_delay_sec)} off schedule on average`,

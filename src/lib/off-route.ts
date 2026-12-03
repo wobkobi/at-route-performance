@@ -7,11 +7,11 @@
 // of the trip it is running and keeps the readings well off it. Most such
 // readings are not detours - a bus driving on to its next run or parked at a
 // depot stays signed onto the trip it finished - so a trip counts as having left
-// its route only when two readings fall between arrivals it recorded before and
-// after (see confirmedDetour).
+// its route only when two readings, each moved on from the one before, fall
+// between arrivals it recorded before and after (see confirmedDetour).
 
 import type { AtTripUpdates } from "@/lib/feed/at";
-import { M_PER_DEG } from "@/lib/geo/distance";
+import { M_PER_DEG, metresBetween } from "@/lib/geo/distance";
 
 /**
  * Metres from the trip's road path before a reading counts. The stored shapes are
@@ -176,6 +176,30 @@ export function findOffRoute(
  */
 export const MIN_ARRIVALS_AFTER = 2;
 
+/**
+ * Metres a vehicle must have moved since its previous off-route reading for the
+ * next to count. A train parked at Wiri depot before its first run read 934 m
+ * off its line at the same spot, within 3 m, across three polls (2 Dec 2026),
+ * and its run's schedule-echo arrivals bracketed them; a vehicle on a detour
+ * covers hundreds of metres in the two minutes between polls.
+ */
+export const PARKED_M = 50;
+
+/**
+ * A run's readings that show the vehicle moving: each kept only when it sits more
+ * than {@link PARKED_M} from the reading before it, so a vehicle standing still
+ * off its path (a depot, a siding, a layover) counts once at most and never
+ * reaches {@link MIN_SIGHTINGS} on its own.
+ * @param sorted - One run's readings, in time order.
+ * @returns The moving readings, in the same order.
+ */
+export function movingReadings<T extends { lat: number; lon: number }>(sorted: readonly T[]): T[] {
+  return sorted.filter((r, i) => {
+    const prev = sorted[i - 1];
+    return !prev || metresBetween([prev.lat, prev.lon], [r.lat, r.lon]) > PARKED_M;
+  });
+}
+
 /** A stored off-route reading. */
 export interface Sighting {
   /** ISO instant of the vehicle position. */
@@ -189,8 +213,9 @@ export interface Sighting {
  * The readings that show a trip left its route mid-run: each must fall after the
  * trip's first recorded arrival and before at least {@link MIN_ARRIVALS_AFTER}
  * more, so a bus still driving to its first stop, or driving on to its next run
- * while signed onto a finished trip, never counts. The trip counts only with at
- * least {@link MIN_SIGHTINGS} such readings.
+ * while signed onto a finished trip, never counts, and must have moved on from
+ * the reading before it (see {@link movingReadings}). The trip counts only with
+ * at least {@link MIN_SIGHTINGS} such readings.
  * @param sightings - The trip's stored off-route readings on one service day.
  * @param arrivals - ISO instants of the trip's real arrivals that day, any order.
  * @returns The confirming readings in time order, or empty when the trip stayed on its route.
@@ -202,11 +227,10 @@ export function confirmedDetour(
   const times = arrivals.map((a) => Date.parse(a)).sort((a, b) => a - b);
   const first = times[0];
   if (first === undefined) return [];
-  const kept = [...sightings]
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-    .filter((s) => {
-      const at = Date.parse(s.at);
-      return at > first && times.filter((t) => t > at).length >= MIN_ARRIVALS_AFTER;
-    });
+  const sorted = [...sightings].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const kept = movingReadings(sorted).filter((s) => {
+    const at = Date.parse(s.at);
+    return at > first && times.filter((t) => t > at).length >= MIN_ARRIVALS_AFTER;
+  });
   return kept.length >= MIN_SIGHTINGS ? kept : [];
 }

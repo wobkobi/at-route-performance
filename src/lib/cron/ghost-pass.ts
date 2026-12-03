@@ -18,7 +18,7 @@
 // night whose shape could qualify.
 import { aggregateRows, dateWindow, toIso, type BsonWindow } from "@/lib/data/raw";
 import { prisma, runCommand, throwOnWriteErrors } from "@/lib/db";
-import { GHOST_GAP_SEC } from "@/lib/deviation";
+import { GHOST_GAP_SEC, runLevelExpr } from "@/lib/deviation";
 import { SEC_PER_DAY, serviceDayClockSeconds, type DateRange } from "@/lib/time/service-day";
 import { tripIdPrefix, tripIdStartSeconds, tripIdVariantHash } from "@/lib/trip/id";
 import type { Prisma } from "@prisma/client";
@@ -263,10 +263,10 @@ interface LevelRow {
  * nearest that stop's own schedule, so a stop carrying both a real arrival and a
  * ghost re-report contributes the real one (`$top` keeps the signed value while
  * ranking on magnitude; a plain `$min` would return the magnitude and read a
- * uniformly early run as a late one). The level is the exact median of those
- * per-stop readings, the element at `floor(n / 2)` of the sorted list, which is
- * the same element `medianDeviation` in deviation.ts picks for the in-memory
- * path, so the two paths agree on a run's level.
+ * uniformly early run as a late one). The level comes from those per-stop
+ * readings through `runLevelExpr`, the same rule `runLevelFromBests` in
+ * deviation.ts applies in memory: the median of the side nearest the schedule
+ * when the run splits a ghost gap apart, else the plain median.
  *
  * `stops` counts distinct stops rather than rows, because the per-stop group has
  * already collapsed a visit's re-reports into one best, and `minAbs` is the
@@ -311,12 +311,7 @@ export function ghostLevelStages(): Prisma.InputJsonObject[] {
         stops: 1,
         routeId: 1,
         vehicleId: 1,
-        level: {
-          $arrayElemAt: [
-            { $sortArray: { input: "$deviations", sortBy: 1 } },
-            { $toInt: { $floor: { $divide: [{ $size: "$deviations" }, 2] } } },
-          ],
-        },
+        level: runLevelExpr("$deviations"),
       },
     },
   ];

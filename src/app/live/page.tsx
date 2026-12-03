@@ -14,6 +14,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Figure, FigureStrip } from "@/components/ui/FigureStrip";
 import { OffScheduleValue } from "@/components/ui/OffScheduleValue";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Panel } from "@/components/ui/Panel";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
 import { ON_TIME_WINDOW_NOTE } from "@/lib/copy";
@@ -22,7 +23,7 @@ import { logReadFailure, readFallback } from "@/lib/db";
 import { getLiveVehicles } from "@/lib/feed/vehicles";
 import { formatCount, formatPct } from "@/lib/format";
 import { liveRoutes, liveTotals, type LiveRouteRow, type LiveSort } from "@/lib/live-routes";
-import { parseMode, type Mode } from "@/lib/mode";
+import { modeWord, parseMode, type Mode } from "@/lib/mode";
 import { pageMetadata } from "@/lib/og";
 import { routeHref } from "@/lib/page/hrefs";
 import { ROUTE_NAME_CLASS } from "@/lib/page/row";
@@ -46,6 +47,7 @@ import { Suspense, type JSX } from "react";
 export const instant = false;
 
 export const metadata: Metadata = pageMetadata({
+  path: "/live",
   title: "Live now",
   description:
     "Every Auckland bus, train and ferry on a trip right now, on a map and by route, with how many are running late.",
@@ -59,6 +61,8 @@ interface LiveSearchParams {
   /** "1" sorts the column the other way. */
   rev?: string;
   all?: string;
+  /** A route number to open the map narrowed to. */
+  route?: string;
 }
 
 /** The table's sortable columns; the chips above offer the first two figures too. */
@@ -83,7 +87,7 @@ const SORT_LABEL: Record<LiveSort, string> = {
  * Live now page. The header, chips and map render at once; the figures and the
  * table wait on AT's feed in their own boundary.
  * @param root0 - Page props.
- * @param root0.searchParams - `mode`, sort (`sort`, `rev`) and `all`.
+ * @param root0.searchParams - `mode`, sort (`sort`, `rev`), `all` and the map's `route`.
  * @returns Page markup.
  */
 export default async function LivePage({
@@ -94,38 +98,61 @@ export default async function LivePage({
   const sp = (await searchParams) ?? {};
   const mode = parseMode(sp.mode);
   const all = sp.all === "1";
+  // Only seeds the map's route box, so anything that is not a route number is dropped.
+  const route = sp.route && /^[A-Za-z0-9-]{1,10}$/.test(sp.route) ? sp.route : null;
+  // Every link off the page keeps the map's route, so a re-sort or a mode
+  // change does not drop the route a reader narrowed the map to.
   const { sort, head, keep } = tableSort(sp, COLUMNS, "running", (p) =>
-    buildHref("/live", { mode: mode ?? undefined, ...p, all: all ? "1" : undefined }),
+    buildHref("/live", {
+      mode: mode ?? undefined,
+      ...p,
+      all: all ? "1" : undefined,
+      route: route ?? undefined,
+    }),
   );
 
+  // On a phone the map comes straight after the heading (order 1), with the
+  // mode box and the figures after it (2) and the table last (3): a screen of
+  // figures and toggles above it put the map ~760px down. From sm up the
+  // page reads in source order.
   return (
-    <main className="space-y-4">
+    <main className="flex flex-col gap-4">
       <PageHeader
         title="Live now"
         subtitle="Every bus, train and ferry on a trip right now. Refreshes every two minutes."
       />
 
-      <ModeFilter
-        active={mode}
-        basePath="/live"
-        preservedParams={stripUnset({ ...keep, all: all ? "1" : undefined })}
-      />
+      <div className="space-y-4 max-sm:order-2">
+        <ModeFilter
+          active={mode}
+          basePath="/live"
+          preservedParams={stripUnset({
+            ...keep,
+            all: all ? "1" : undefined,
+            route: route ?? undefined,
+          })}
+        />
 
-      <Suspense fallback={<LoadingBlock label="Loading the live figures" />}>
-        <LiveFigures mode={mode} />
-      </Suspense>
+        <Suspense fallback={<LoadingBlock label="Loading the live figures" />}>
+          <LiveFigures mode={mode} />
+        </Suspense>
+      </div>
 
-      <section aria-labelledby="live-map" className="space-y-3">
+      <section aria-labelledby="live-map" className="space-y-3 max-sm:order-1">
         <SectionHeading id="live-map">Where they are</SectionHeading>
-        <LiveMapWrapper mode={mode} className="at-card h-[min(27.5rem,65svh)] sm:h-140" />
+        <LiveMapWrapper
+          mode={mode}
+          initialRoute={route}
+          className="at-card h-[min(27.5rem,65svh)] sm:h-140 lg:h-[clamp(35rem,70svh,56rem)]"
+        />
         <p className="text-xs text-at-muted">
           Tap a dot for its trip and vehicle, or a line for the routes on it. Buses are the small
           dots, and each line is drawn in its route&apos;s colour. The buttons above the map show or
-          hide each kind of dot and the lines.
+          hide each kind of dot and the lines, and a route number narrows the map to that route.
         </p>
       </section>
 
-      <section aria-labelledby="live-routes" className="space-y-3">
+      <section aria-labelledby="live-routes" className="space-y-3 max-sm:order-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <SectionHeading id="live-routes">Routes running</SectionHeading>
           <ChipGroup label="Order by">
@@ -136,6 +163,7 @@ export default async function LivePage({
                   mode: mode ?? undefined,
                   sort: s === "running" ? undefined : s,
                   all: all ? "1" : undefined,
+                  route: route ?? undefined,
                 })}
                 active={s === sort?.key}
               >
@@ -145,11 +173,11 @@ export default async function LivePage({
           </ChipGroup>
         </div>
         <Suspense fallback={<LoadingBlock label="Loading the routes running" />}>
-          <LiveTable mode={mode} sort={sort} head={head} keep={keep} all={all} />
+          <LiveTable mode={mode} sort={sort} head={head} keep={keep} all={all} mapRoute={route} />
         </Suspense>
       </section>
 
-      <p className="text-xs text-at-muted">
+      <p className="text-xs text-at-muted max-sm:order-3">
         Each vehicle is placed on the same on-time window as the rest of the site, from the delay
         AT&apos;s trip feed gives for its next stop. {ON_TIME_WINDOW_NOTE} Vehicles between trips
         are left out, and one with no delay in the feed counts as running but in no band.
@@ -206,42 +234,82 @@ async function LiveFigures({ mode }: { mode: Mode | null }): Promise<JSX.Element
   }
   const t = liveTotals(rows);
   const timed = t.late + t.onTime + t.early;
-  const figures: Array<{ label: string; value: string; note?: string | null; tone?: string }> = [
-    { label: "On a trip", value: formatCount(t.vehicles) },
-    { label: "Routes running", value: formatCount(t.routes) },
+  // The shares are of the vehicles the feed gives a delay for, not of every one
+  // on a trip, so the note names that base in the mode's own word.
+  const timedNoun = mode ? modeWord(mode, true) : "vehicles";
+  const figures: Array<{
+    label: string;
+    short: string;
+    value: string;
+    note?: string | null;
+    tone?: string;
+  }> = [
+    { label: "On a trip", short: "On a trip", value: formatCount(t.vehicles) },
+    { label: "Routes running", short: "Routes", value: formatCount(t.routes) },
     {
       label: "On time",
+      short: "On time",
       value: formatCount(t.onTime),
       note: pct(t.onTime, timed),
       tone: "text-at-ontime",
     },
     {
       label: "Late",
+      short: "Late",
       value: formatCount(t.late),
       note: pct(t.late, timed),
       tone: "text-at-late",
     },
     {
       label: "Early",
+      short: "Early",
       value: formatCount(t.early),
       note: pct(t.early, timed),
       tone: "text-at-early-strong",
     },
   ];
   return (
-    <FigureStrip>
-      {figures.map((f) => (
-        <Figure
-          key={f.label}
-          label={f.label}
-          className={f.tone}
-          // A blank note under the counts keeps their values level with the bands'.
-          note={f.note === undefined ? undefined : f.note ? `${f.note} of those with a delay` : " "}
-        >
-          {f.value}
-        </Figure>
-      ))}
-    </FigureStrip>
+    <>
+      {/* A phone gets the five figures as one compact row, with the shares'
+          base said once under it, rather than a 540px two-column strip. */}
+      <div className="sm:hidden">
+        <Panel as="dl" className="grid grid-cols-5 text-center">
+          {figures.map((f) => (
+            <div key={f.label} className="min-w-0 px-1 py-2">
+              <dt className="truncate text-xs text-at-muted">{f.short}</dt>
+              <dd className={cn("text-base font-semibold tabular-nums", f.tone ?? "text-at-ink")}>
+                {f.value}
+              </dd>
+              {f.note && <dd className="text-xs text-at-muted tabular-nums">{f.note}</dd>}
+            </div>
+          ))}
+        </Panel>
+        {timed > 0 && (
+          <p className="mt-1 text-xs text-at-muted">
+            Shares are of the {formatCount(timed)} {timedNoun} reporting a time.
+          </p>
+        )}
+      </div>
+      <FigureStrip className="max-sm:hidden">
+        {figures.map((f) => (
+          <Figure
+            key={f.label}
+            label={f.label}
+            className={f.tone}
+            // A blank note under the counts keeps their values level with the bands'.
+            note={
+              f.note === undefined
+                ? undefined
+                : f.note
+                  ? `${f.note} of ${timedNoun} reporting a time`
+                  : " "
+            }
+          >
+            {f.value}
+          </Figure>
+        ))}
+      </FigureStrip>
+    </>
   );
 }
 
@@ -253,6 +321,7 @@ async function LiveFigures({ mode }: { mode: Mode | null }): Promise<JSX.Element
  * @param props.head - Each column heading's link and direction.
  * @param props.keep - The params that keep the sort, for Show all.
  * @param props.all - List every route rather than the first page.
+ * @param props.mapRoute - The route the map is narrowed to, or null for every route.
  * @returns The table.
  */
 async function LiveTable({
@@ -261,12 +330,14 @@ async function LiveTable({
   head,
   keep,
   all,
+  mapRoute,
 }: {
   mode: Mode | null;
   sort: TableSort | null;
   head: (key: SortKey) => { href: string; dir: SortDir | null };
   keep: Record<string, string | undefined>;
   all: boolean;
+  mapRoute: string | null;
 }): Promise<JSX.Element> {
   let rows: LiveRouteRow[];
   // Slug > directory row, for the line name and for AT's line colour on the icon.
@@ -310,14 +381,20 @@ async function LiveTable({
             <SortHeader {...head("delay")} className="hidden md:table-cell">
               Early or late
             </SortHeader>
+            <th scope="col" className="w-px p-3">
+              <span className="sr-only">Map</span>
+            </th>
           </tr>
         </thead>
         <tbody>
           {shown.map((r) => {
             const named = { ...routes.get(r.slug), slug: r.slug };
             const subtitle = routeSubtitle(named);
+            const name = routeDisplayName(named);
+            // The map box matches a route number ignoring case, as the URL may.
+            const onMap = mapRoute !== null && mapRoute.toUpperCase() === r.slug.toUpperCase();
             return (
-              <tr key={r.slug} className={ROW_CLASS}>
+              <tr key={r.slug} className={cn(ROW_CLASS, onMap && "bg-at-shore-pale")}>
                 <th scope="row" className="p-3 text-left font-normal">
                   <Link href={routeHref(r.slug)} className="group flex min-w-0 items-center gap-2">
                     <ModeIcon
@@ -327,7 +404,7 @@ async function LiveTable({
                       colour={named.colour}
                       className="h-4 w-4 shrink-0"
                     />
-                    <span className={ROUTE_NAME_CLASS}>{routeDisplayName(named)}</span>
+                    <span className={ROUTE_NAME_CLASS}>{name}</span>
                     {subtitle && (
                       <span className="hidden truncate text-at-muted sm:inline">{subtitle}</span>
                     )}
@@ -341,6 +418,31 @@ async function LiveTable({
                 <td className="hidden p-3 text-right tabular-nums sm:table-cell">{r.early}</td>
                 <td className="hidden p-3 text-right whitespace-nowrap md:table-cell">
                   <OffScheduleValue signedSec={r.avgDelaySec} absSec={null} mode={r.mode} />
+                </td>
+                <td className="py-1 pr-3 pl-1 text-right">
+                  {/* The route name opens the route's page; this narrows the map
+                      above to the route, or with it already narrowed, widens it
+                      back to every route. */}
+                  <Link
+                    href={`${buildHref("/live", {
+                      mode: mode ?? undefined,
+                      ...keep,
+                      all: all ? "1" : undefined,
+                      route: onMap ? undefined : r.slug,
+                    })}#live-map`}
+                    aria-current={onMap ? "true" : undefined}
+                    className={cn("chip px-2 text-xs", onMap ? "chip-on" : "chip-off")}
+                  >
+                    {onMap ? (
+                      <>
+                        All<span className="sr-only"> routes on the map</span>
+                      </>
+                    ) : (
+                      <>
+                        Map<span className="sr-only"> route {name}</span>
+                      </>
+                    )}
+                  </Link>
                 </td>
               </tr>
             );

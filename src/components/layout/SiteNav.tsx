@@ -2,22 +2,34 @@
 // src/components/layout/SiteNav.tsx
 // Primary site navigation links, highlighting the current section.
 
+import { ChevronDown } from "@/components/icons";
+import { SiteSearchButton } from "@/components/layout/SiteSearch";
 import { cn } from "@/lib/cn";
-import { isNavActive, NAV_GROUPS, navHref } from "@/lib/page/site-nav";
+import { isNavActive, NAV_GROUPS, NAV_SECTIONS, navHref } from "@/lib/page/site-nav";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense, type JSX } from "react";
+import { Suspense, useState, type JSX } from "react";
 
 /**
  * The nav links, in their groups. Each carries the current day, window and mode
  * filter (see lib/page/site-nav.ts), so moving between sections keeps the period
- * being looked at.
+ * being looked at. On a phone only the four primary tabs and More show until
+ * More is pressed, on every page, so the row never changes shape or wraps. When
+ * the current section is one of the folded tabs, More takes its name and the
+ * lit style instead. The rest stay in the markup, hidden, so the list is the
+ * same one from `sm` up.
  * @param props - Component props.
  * @param props.params - The current query params, or empty before they are read.
  * @returns The links.
  */
 function NavLinks({ params }: { params: URLSearchParams }): JSX.Element {
   const pathname = usePathname();
+  // Held as the path More was opened on, so following any link folds it again
+  // without an effect to reset it.
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const moreOpen = openOn === pathname;
+  // The folded section the reader is in, if any, which names the More button.
+  const foldedActive = NAV_SECTIONS.find((s) => !s.primary && isNavActive(s, pathname)) ?? null;
   return (
     <>
       {NAV_GROUPS.map((group, i) => (
@@ -40,10 +52,12 @@ function NavLinks({ params }: { params: URLSearchParams }): JSX.Element {
             // page's own state, which on Routes is the whole explorer (search,
             // area, sort, late or early). A section tab from one of its sub-pages stays a
             // link, since /route/20 > /routes is a real navigation.
-            // px-2 below sm keeps each group to one row on a 360px phone.
+            // px-2 below sm keeps the phone row to one line on a 360px screen;
+            // min-h-11 there holds the 44px fingertip floor whatever the pointer.
             const className = cn(
-              "inline-flex tap-h shrink-0 items-center px-2 py-1 text-xs font-semibold transition-colors sm:px-3 sm:text-sm",
+              "inline-flex tap-h shrink-0 items-center px-2 py-1 text-xs font-semibold transition-colors max-sm:min-h-11 sm:px-3 sm:text-sm",
               active ? "bg-at-shore text-white" : "text-at-ink hover:bg-at-shore-pale",
+              !s.primary && !moreOpen && "max-sm:hidden",
             );
             return pathname === s.href ? (
               <span key={s.href} aria-current="page" className={className}>
@@ -64,6 +78,31 @@ function NavLinks({ params }: { params: URLSearchParams }): JSX.Element {
           })}
         </div>
       ))}
+      {/* The one item allowed to shrink, so a long folded name ("Cancellations")
+          truncates on a 360px phone rather than pushing the row onto two lines. */}
+      <button
+        type="button"
+        onClick={() => setOpenOn(moreOpen ? null : pathname)}
+        aria-expanded={moreOpen}
+        className={cn(
+          "inline-flex tap-h min-w-0 items-center gap-1 px-2 py-1 text-xs font-semibold max-sm:min-h-11 sm:hidden",
+          foldedActive && !moreOpen
+            ? "bg-at-shore text-white"
+            : "text-at-ink hover:bg-at-shore-pale",
+        )}
+      >
+        {moreOpen ? (
+          "Fewer"
+        ) : foldedActive ? (
+          <span className="truncate">
+            <span className="sr-only">More, current section: </span>
+            {foldedActive.label}
+          </span>
+        ) : (
+          "More"
+        )}
+        <ChevronDown className={cn("size-4 shrink-0", moreOpen && "rotate-180")} />
+      </button>
     </>
   );
 }
@@ -84,15 +123,20 @@ function NavLinksWithParams(): JSX.Element {
 export function SiteNav(): JSX.Element {
   return (
     // Wrapped rather than scrolled: a tab past the edge of a scroll strip is one
-    // a reader never finds.
+    // a reader never finds. A phone's folded row never wraps (More shrinks
+    // instead); only an open More lets the extra tabs flow onto further lines.
     <nav
       aria-label="Main"
-      className="flex min-w-0 flex-wrap items-center gap-0.5 sm:gap-x-4 sm:gap-y-1 lg:gap-x-3"
+      className="flex min-w-0 flex-wrap items-center gap-0.5 max-sm:flex-nowrap max-sm:has-aria-expanded:flex-wrap sm:gap-x-4 sm:gap-y-1 lg:gap-x-3"
     >
       {/* Reading the query suspends a statically rendered page; plain links stand in. */}
       <Suspense fallback={<NavLinks params={new URLSearchParams()} />}>
         <NavLinksWithParams />
       </Suspense>
+      {/* A phone has its own Search button on the logo row (see the root layout). */}
+      <div className="max-sm:hidden lg:border-l lg:border-at-border lg:pl-3">
+        <SiteSearchButton />
+      </div>
     </nav>
   );
 }

@@ -10,6 +10,7 @@ import {
 import { aggregateRows, dateWindow, toIso } from "@/lib/data/raw";
 import { PERIOD_REVALIDATE } from "@/lib/data/revalidate";
 import { getRouteRiderWait } from "@/lib/data/rider-wait";
+import { networkClosedArrivalsMatch } from "@/lib/data/route-closures";
 import { NO_DELAY_SOURCE, realDeviationExprFor, realDeviationMatchFor } from "@/lib/deviation";
 import type { Mode } from "@/lib/mode";
 import {
@@ -20,7 +21,7 @@ import {
   pickOnTimeByRouteMode,
 } from "@/lib/on-time";
 import { applyRoutePenalties } from "@/lib/rider-wait";
-import { foldLineageRows } from "@/lib/route/lineage";
+import { foldVersionRows } from "@/lib/route/version-rows";
 import {
   type DateRange,
   mondayOf,
@@ -32,6 +33,7 @@ import {
   startedServiceDates,
 } from "@/lib/time/service-day";
 import type { RouteRow } from "@/types/api";
+import type { Prisma } from "@prisma/client";
 
 /** Parameters for {@link getTopRoutes}. */
 export interface TopRoutesParams {
@@ -134,11 +136,11 @@ async function queryTopRoutes(
 
   const result = await aggregateRows<RouteRow>("ArrivalEvent", pipeline);
 
-  // One row per line: a republish or the CRL cutover inside the week would
-  // otherwise list the same line twice. The fold can only shorten the list
+  // One row per route: a republish inside the week would otherwise list the
+  // same route twice. The fold can only shorten the list
   // and shift a merged row, so re-apply the metric order.
   const metric = p.metric === "avg_delay" ? "avg_delay_sec" : "on_time_pct";
-  return foldLineageRows(result).sort(
+  return foldVersionRows(result).sort(
     (a, b) => (b[metric] ?? Number.NEGATIVE_INFINITY) - (a[metric] ?? Number.NEGATIVE_INFINITY),
   );
 }
@@ -221,34 +223,35 @@ async function querySummaryRankings(range: DateRange): Promise<RouteRow[]> {
 }
 
 /**
- * Per-route aggregated rows scanned live from `ArrivalEvent`. Slower than
- * {@link querySummaryRankings} but always reflects the current service day.
- * Used as a fallback when today's `DailyRouteSummary` hasn't been written yet.
+ * The live per-route scan behind {@link queryLiveRankings}. One real-reading
+ * condition gates every figure, the arrivals count included: `events` is the
+ * denominator the averages and rates were taken over, so the Arrivals column,
+ * the board bar and the event-weighted merge with summary days and
+ * cancellation penalties all count the same readings. Only days without a
+ * summary reach this scan, so the window is never classified and the magnitude
+ * guard stays on. Readings timed at a closed stop are left out in the reading
+ * match, as the route page leaves them out (see {@link networkClosedArrivalsMatch}).
  * @param range - UTC half-open window.
- * @returns Rows for every route with at least one qualifying event in the window.
+ * @param closed - The closure filter from `networkClosedArrivalsMatch`, folded into the reading
+ *   match, or `{}` for none.
+ * @returns The pipeline.
  */
-async function queryLiveRankings(range: DateRange): Promise<RouteRow[]> {
-  // Inline real-reading condition used for the weighted sums. The total `events`
-  // count includes every row so no route falls below the rankings threshold;
-  // delay averages use only the readings the nightly pass kept. Only days
-  // without a summary reach this scan, so the window is never classified and
-  // the magnitude guard stays on.
+export function liveRankingsPipeline(
+  range: DateRange,
+  closed: Prisma.InputJsonObject = {},
+): Prisma.InputJsonObject[] {
   const plausible = realDeviationExprFor(false);
-  const result = await aggregateRows<RouteRow>("ArrivalEvent", [
+  return [
     {
       $match: {
         scheduledAt: scheduledAtWindow(range),
         source: { $ne: NO_DELAY_SOURCE },
-        // No deviation filter here: every event counted so ghost-run noise
-        // does not hide a route from rankings.
+        ...closed,
       },
     },
     {
       $group: {
         _id: "$routeId",
-        events: { $sum: 1 },
-        // Plausible-event count used as denominator for delay averages so
-        // ghost runs do not skew the mean.
         _plausible: { $sum: { $cond: [plausible, 1, 0] } },
         w_delay: { $sum: { $cond: [plausible, "$deviationSec", 0] } },
         w_abs: { $sum: { $cond: [plausible, { $abs: "$deviationSec" }, 0] } },
@@ -268,7 +271,7 @@ async function queryLiveRankings(range: DateRange): Promise<RouteRow[]> {
         longName: "$route.longName",
         mode: "$route.mode",
         colour: "$route.colour",
-        events: 1,
+        events: "$_plausible",
         avg_delay_sec: {
           $round: [{ $divide: ["$w_delay", { $max: [1, "$_plausible"] }] }, 1],
         },
@@ -295,8 +298,21 @@ async function queryLiveRankings(range: DateRange): Promise<RouteRow[]> {
         },
       },
     },
-  ]);
-  return result;
+  ];
+}
+
+/**
+ * Per-route aggregated rows scanned live from `ArrivalEvent`. Slower than
+ * {@link querySummaryRankings} but always reflects the current service day.
+ * Used as a fallback when today's `DailyRouteSummary` hasn't been written yet.
+ * The window's closures are one small read across every route, and add a
+ * condition only for the routes that had one.
+ * @param range - UTC half-open window.
+ * @returns Rows for every route with at least one qualifying event in the window.
+ */
+async function queryLiveRankings(range: DateRange): Promise<RouteRow[]> {
+  const closed = await networkClosedArrivalsMatch(range);
+  return aggregateRows<RouteRow>("ArrivalEvent", liveRankingsPipeline(range, closed));
 }
 
 /**
@@ -343,7 +359,7 @@ function cachedLiveRankingsOfDay(date: string, revalidate: number): Promise<Rout
 interface SummaryRankings {
   /** Service dates (`YYYY-MM-DD`) the rows cover. */
   summarised: string[];
-  /** Per-route rows over those dates, before the lineage fold. */
+  /** Per-route rows over those dates, before the version fold. */
   rows: RouteRow[];
 }
 
@@ -372,7 +388,7 @@ async function querySummaryPart(range: DateRange): Promise<SummaryRankings> {
  * for the service days the nightly aggregate has covered, plus a live
  * `ArrivalEvent` scan of each remaining day that has started (today, and any
  * earlier day whose aggregate has not run), merged by event weight and folded
- * to one row per line (see {@link foldLineageRows}). Each route's cancellations
+ * to one row per route (see {@link foldVersionRows}). Each route's cancellations
  * then join its figures as the wait for the next trip (see lib/rider-wait.ts), so
  * a route cannot improve its numbers by cancelling runs. Days that have not
  * started are skipped.
@@ -410,7 +426,7 @@ export async function getRankings(range: DateRange, revalidate: number): Promise
     pastLive.map((d) => cachedLiveRankingsOfDay(d, dayEntryRevalidate(d, today))),
   );
   return applyRoutePenalties(
-    foldLineageRows([...summary.rows, ...todayRows, ...pastSets.flat()]),
+    foldVersionRows([...summary.rows, ...todayRows, ...pastSets.flat()]),
     penalties,
   );
 }

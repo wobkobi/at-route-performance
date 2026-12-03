@@ -17,6 +17,8 @@ export interface OperatorRow {
   /** Routes with at least one arrival or cancellation. */
   routes: number;
   events: number;
+  /** Stops cancelled trips missed, counted inside `events` as rider waits. */
+  missed_stops: number;
   on_time_pct: number | null;
   avg_abs_delay_sec: number | null;
   avg_delay_sec: number | null;
@@ -76,6 +78,7 @@ export function operatorRows(
     slugs: Set<string>;
     modes: Set<string>;
     events: number;
+    missed: number;
     sums: Record<(typeof WEIGHTED)[number], number>;
     weights: Record<(typeof WEIGHTED)[number], number>;
     cancelled: number;
@@ -95,6 +98,7 @@ export function operatorRows(
         slugs: new Set(),
         modes: new Set(),
         events: 0,
+        missed: 0,
         sums: { ...zero },
         weights: { ...zero },
         cancelled: 0,
@@ -112,6 +116,7 @@ export function operatorRows(
     a.slugs.add(routeSlug(r.routeId));
     a.modes.add(r.mode);
     a.events += r.events;
+    a.missed += r.missed_stops ?? 0;
     for (const k of WEIGHTED) {
       const v = r[k];
       if (v === null || v === undefined || r.events === 0) continue;
@@ -146,6 +151,7 @@ export function operatorRows(
       operator: op,
       routes: a.slugs.size,
       events: a.events,
+      missed_stops: a.missed,
       on_time_pct: avg("on_time_pct"),
       avg_abs_delay_sec: avg("avg_abs_delay_sec"),
       avg_delay_sec: avg("avg_delay_sec"),

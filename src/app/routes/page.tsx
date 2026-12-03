@@ -11,15 +11,19 @@ import { RangeControls } from "@/components/date/RangeControls";
 import { RouteExplorer } from "@/components/route/RouteExplorer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { addTo } from "@/lib/collections";
+import { MEASURED_ARRIVALS_COPY } from "@/lib/copy";
 import {
   getCancelledRoutes,
+  getDirectoryRoutes,
   getEarliestDataDay,
   getLatestEventDate,
   getOperatorDirectory,
   getRankings,
+  getRouteEndsBySlug,
   getRouteGeography,
   revalidateFor,
 } from "@/lib/data";
+import { readFallback } from "@/lib/db";
 import { getLiveVehicles } from "@/lib/feed/vehicles";
 import { liveRouteSlugs } from "@/lib/live-routes";
 import { listShareCard, pageMetadata, parseListCard } from "@/lib/og";
@@ -35,11 +39,11 @@ import {
   type RangeNav,
 } from "@/lib/page/range";
 import { parseExplorerFilters, type ExplorerRoute } from "@/lib/route/explorer";
-import { successorSlug } from "@/lib/route/lineage";
 import { routeSlug } from "@/lib/route/slug";
 import { isSchoolBus } from "@/lib/school-bus";
 import { clampDayParam, dropTodayParam } from "@/lib/time/day-url";
-import { requestServiceDay } from "@/lib/time/request-now";
+import { soFarPhrase } from "@/lib/time/format";
+import { requestNow, requestServiceDay } from "@/lib/time/request-now";
 import type { DateRange } from "@/lib/time/service-day";
 import type { RouteRow } from "@/types/api";
 import type { Metadata } from "next";
@@ -67,7 +71,12 @@ export async function generateMetadata({
   searchParams?: Promise<Record<string, string | undefined>>;
 }): Promise<Metadata> {
   const card = parseListCard("routes", (await searchParams) ?? {});
-  return pageMetadata({ title: "Routes", description: DESCRIPTION, card: listShareCard(card) });
+  return pageMetadata({
+    path: "/routes",
+    title: "Routes",
+    description: DESCRIPTION,
+    card: listShareCard(card),
+  });
 }
 /** Row cap that returns every route with a cancellation. */
 const ALL_ROUTES = 10_000;
@@ -118,20 +127,20 @@ export default async function RoutesPage({
   }
 
   // Every mode and school services too: the explorer filters those itself.
-  const [cancelledRoutes, geo, [operators, directory]] = await Promise.all([
+  const [cancelledRoutes, geo, [operators, directory], published, endsBySlug] = await Promise.all([
     getCancelledRoutes(range, { mode: null, schools: "include" }, ALL_ROUTES, revalidate),
     getRouteGeography(),
     getOperatorDirectory(),
+    // Only for the routes with no data in the window, so an outage there costs
+    // the search its idle routes and nothing else.
+    getDirectoryRoutes().catch(readFallback("directory-routes", [])),
+    // Only labels the rows, so a failed read leaves them unlabelled rather than erroring.
+    getRouteEndsBySlug().catch(readFallback<Record<string, string>>("route-ends", {})),
   ]);
+  const soFar = soFarPhrase(range.end, await requestNow());
   const rowSlugs = new Set(rows.map((r) => routeSlug(r.routeId)));
-  // The rows fold a retired train line into its successor (see foldLineageRows),
-  // so its cancellations follow it there.
   const cancelledBySlug = new Map<string, number>();
-  for (const c of cancelledRoutes) {
-    const successor = successorSlug(c.slug);
-    const slug = !rowSlugs.has(c.slug) && successor && rowSlugs.has(successor) ? successor : c.slug;
-    addTo(cancelledBySlug, slug, c.cancelled);
-  }
+  for (const c of cancelledRoutes) addTo(cancelledBySlug, c.slug, c.cancelled);
   /**
    * An explorer row from a route row plus what the filters need.
    * @param r - The route row.
@@ -147,13 +156,14 @@ export default async function RoutesPage({
       cancelled: cancelledBySlug.get(slug) ?? 0,
       school: isSchoolBus(r.shortName, r.longName),
       operator: operatorOf(operators[slug], directory)?.slug ?? null,
+      ends: endsBySlug[slug] ?? null,
     };
   };
   // A route that cancelled trips but recorded no arrival (a service with no
   // realtime feed, or one cancelled all day) still belongs on the list, with no
   // punctuality figures, so the cancellation totals add up.
   const cancelOnly: RouteRow[] = cancelledRoutes
-    .filter((c) => !rowSlugs.has(c.slug) && !rowSlugs.has(successorSlug(c.slug) ?? ""))
+    .filter((c) => !rowSlugs.has(c.slug))
     .map((c) => ({
       routeId: c.slug,
       shortName: c.shortName,
@@ -168,6 +178,23 @@ export default async function RoutesPage({
       late_pct: null,
     }));
   const explorerRows = [...rows, ...cancelOnly].map(toExplorer);
+  // Every other route AT publishes, with no figures: listed after the rest so a
+  // search for a route that has not run in the window still finds it.
+  const listed = new Set(explorerRows.map((r) => r.slug));
+  const idleRows = published
+    .filter((r) => !listed.has(routeSlug(r.routeId)))
+    .map((r) =>
+      toExplorer({
+        ...r,
+        colour: r.colour ?? null,
+        events: 0,
+        avg_delay_sec: null,
+        avg_abs_delay_sec: null,
+        on_time_pct: null,
+        early_pct: null,
+        late_pct: null,
+      }),
+    );
 
   return (
     <main className="space-y-4">
@@ -175,6 +202,7 @@ export default async function RoutesPage({
 
       <RouteExplorer
         rows={explorerRows}
+        idleRows={idleRows}
         operators={directory.map(({ slug, name }) => ({ slug, name }))}
         initialFilters={parseExplorerFilters(sp)}
         initialShown={parseShown(sp.show)}
@@ -182,14 +210,16 @@ export default async function RoutesPage({
         running={getLiveVehicles()
           .then(liveRouteSlugs)
           .catch(() => null)}
+        soFar={soFar}
       />
 
       <p className="text-xs text-at-muted">
         Areas and fare zones come from the stops each route served over the last seven days. Areas
         are placed against approximate boundaries, and a route is listed under every area it serves;
         fare zones are AT&apos;s own, and a route is listed under every zone one of its stops is in.
-        Routes with cancellations but no recorded arrivals are listed without punctuality figures.{" "}
-        {CANCELLED_SPLIT_COPY}
+        Routes with cancellations but no recorded arrivals are listed without punctuality figures,
+        and routes with neither are listed last, under No arrivals in this window.{" "}
+        {CANCELLED_SPLIT_COPY} {MEASURED_ARRIVALS_COPY}
       </p>
     </main>
   );

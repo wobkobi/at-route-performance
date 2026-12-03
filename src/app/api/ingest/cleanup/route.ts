@@ -11,6 +11,7 @@
 // success: false, which is the only field anything alerts on.
 
 import { apiError } from "@/lib/api-error";
+import { pruneDataCache } from "@/lib/cache-prune";
 import { requireCronAuth } from "@/lib/cron/auth";
 import {
   buildCleanupPlan,
@@ -18,7 +19,7 @@ import {
   cleanupCutoff,
   DEFAULT_STORAGE_LIMIT_MB,
   parseCleanupParams,
-  pickLastAppliedCutoff,
+  pickLastAppliedRun,
   prismaCleanupStore,
   recentCleanupRuns,
   runCleanup,
@@ -54,8 +55,15 @@ async function runAndRecord(startTime: number, params: CleanupParams, now: Date)
       prismaCleanupStore.countTrips(cutoff),
     ]);
     const plan = buildCleanupPlan(params, { doomedEvents, totalEvents }, now);
-    const lastCutoff = pickLastAppliedCutoff(await recentCleanupRuns(RUN_LOOKBACK));
-    const verdict = checkCleanupPlan(plan, lastCutoff, params.force);
+    const lastApplied = pickLastAppliedRun(await recentCleanupRuns(RUN_LOOKBACK));
+    const lastCutoff = lastApplied?.cutoff ?? null;
+    const verdict = checkCleanupPlan(
+      plan,
+      lastCutoff,
+      params.force,
+      lastApplied?.ranAt ?? null,
+      now,
+    );
 
     // The shape every outcome records, so a run's retention and cutoff can be
     // read back from the database whatever it decided to do.
@@ -188,6 +196,13 @@ export function POST(req: Request): NextResponse {
 
   const now = new Date(startTime);
   after(() => runAndRecord(startTime, params, now));
+  // Disk only, so it runs whatever the database guards decide.
+  if (!params.dryRun) {
+    after(async () => {
+      const pruned = await pruneDataCache(now);
+      if (pruned.deleted > 0) console.log("[CLEANUP] Pruned the data cache", pruned);
+    });
+  }
 
   return NextResponse.json(
     {

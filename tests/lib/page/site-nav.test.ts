@@ -43,6 +43,20 @@ describe("isNavActive", () => {
   });
 });
 
+describe("navHref area", () => {
+  const params = new URLSearchParams("area=central&mode=BUS");
+
+  it.each(["/", "/routes"])("carries the area to %s", (href) => {
+    const section = NAV_SECTIONS.find((s) => s.href === href)!;
+    expect(navHref(section, params)).toContain("area=central");
+  });
+
+  it.each(["/operators", "/shame/trip", "/cancellations"])("leaves the area off %s", (href) => {
+    const section = NAV_SECTIONS.find((s) => s.href === href)!;
+    expect(navHref(section, params)).not.toContain("area");
+  });
+});
+
 describe("navHref", () => {
   it("carries the window, day and mode filters", () => {
     const params = new URLSearchParams("window=week&period=2026-09-07&mode=BUS&school=1");

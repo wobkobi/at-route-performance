@@ -1,6 +1,6 @@
 // src/app/route/[id]/(overview)/page.tsx
 // Route detail page with a day view (worst trips and route map) and
-// a week view of aggregated stats, toggled in the header. Version-stripped and
+// a week or month view of aggregated stats, toggled in the header. Version-stripped and
 // case-canonical slugs are enforced up front via redirects; the day view opens
 // on the same day as every other day page (see resolveShownDay).
 // The live AT calls (service alerts, live vehicles) start without awaiting so
@@ -8,29 +8,29 @@
 // board's LIVE badges still stream in through Suspense; the alert banner is
 // awaited, because it sits above the page body and streaming it in shoved
 // everything below it down as the reader arrived.
-// The week view skips the expensive trips query and the live vehicle fetch.
-import { AlertBanner } from "@/components/AlertBanner";
+// The week and month views skip the expensive trips query and the live vehicle fetch.
+import { ChipGroup, ChipLink } from "@/components/Chip";
 import { RangeControls } from "@/components/date/RangeControls";
-import { DirectionFilter } from "@/components/filter/DirectionFilter";
 import { HourRangeFilter } from "@/components/filter/HourRangeFilter";
 import { ChevronDown } from "@/components/icons";
 import { LoadingBlock } from "@/components/Loading";
 import { RouteMapDiagram } from "@/components/map/RouteMapDiagram";
 import { ModeIcon } from "@/components/ModeIcon";
 import { PunctualityStat, StatCell, type PunctualityBreakdown } from "@/components/PunctualityStat";
+import { RouteAlerts } from "@/components/route/RouteAlerts";
 import { RouteStrip } from "@/components/route/RouteStrip";
 import { RouteWeekSummary } from "@/components/route/RouteWeekSummary";
 import { SortHeader } from "@/components/SortHeader";
 import { WorstTripsBoard } from "@/components/trip/WorstTripsBoard";
 import { TripPunctualityStatStreamed } from "@/components/TripPunctualityStat";
 import { CELL_CLASS, DataTable, ROW_CLASS } from "@/components/ui/DataTable";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { NoRecords } from "@/components/ui/EmptyState";
 import { OffScheduleValue } from "@/components/ui/OffScheduleValue";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
-import { MEASURED_AGAINST } from "@/lib/copy";
+import { MEASURED_AGAINST, missedStopsNote, smallSampleNote } from "@/lib/copy";
 import {
   findCanonicalRouteSlug,
   findSuccessorRouteSlug,
@@ -70,11 +70,13 @@ import {
 import { cardPath, cardWhenSuffix, pageMetadata, parseRouteCard } from "@/lib/og";
 import { operatorHref, operatorOf } from "@/lib/operators";
 import { redirectKeepingQuery, routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
-import { resolveRequestedDay, resolveShownDay } from "@/lib/page/nav";
-import { dayRangeNav, periodRangeNav, type RangeWindow } from "@/lib/page/range";
+import { resolveRequestedDay, resolveRequestedMonth, resolveShownDay } from "@/lib/page/nav";
+import { dayRangeNav, periodRangeNav, type PeriodWindow } from "@/lib/page/range";
 import { resolveRange } from "@/lib/page/rankings";
 import { sortRows, tableSort, type SortColumn, type SortParamNames } from "@/lib/page/table-sort";
-import { withTripPenalty } from "@/lib/rider-wait";
+import { measuredArrivals, withTripPenalty } from "@/lib/rider-wait";
+import { routeEnds } from "@/lib/route/ends";
+import { lineName } from "@/lib/route/line-name";
 import { routeDisplayName, routeSlug, routeSubtitle } from "@/lib/route/slug";
 import { buildRouteView, type RouteView } from "@/lib/route/view";
 import { aggregateWeek } from "@/lib/route/week";
@@ -84,11 +86,19 @@ import { stripMarks } from "@/lib/strip/marks";
 import { buildStrip, type StripSide } from "@/lib/strip/route-strip";
 import { splitStopFigures } from "@/lib/strip/stop-split";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
+import { soFarPhrase } from "@/lib/time/format";
 import { requestNow } from "@/lib/time/request-now";
 import { nzLocalHour, nzServiceDayString, type DateRange } from "@/lib/time/service-day";
-import { hourRangeParam, isHourInRange, parseHourRange } from "@/lib/time/time-of-day";
+import {
+  hourRangeLabel,
+  hourRangeParam,
+  isHourInRange,
+  parseHourRange,
+} from "@/lib/time/time-of-day";
 import {
   buildTripBoardRows,
+  CANCELLED_ONLY_PARAM,
+  isCancelledRow,
   LIVE_ONLY_PARAM,
   parseTripPage,
   sortRuns,
@@ -173,6 +183,8 @@ interface StatsSearchParams {
   tpage?: string;
   /** "1" lists only the trips running now, on a view that covers now. */
   tlive?: string;
+  /** "1" lists only the trips AT flagged as cancelled, on the day view. */
+  tcancel?: string;
   /** Reverse the active sort direction when "1". */
   trev?: string;
   /** Travel direction id to narrow the page to; unset for both. */
@@ -187,18 +199,44 @@ interface StatsSearchParams {
   srev?: string;
 }
 
+/**
+ * Notes stacked one per line under a figure, or null when none applies.
+ * @param lines - The notes, null for each that does not apply.
+ * @returns The stacked notes, or null.
+ */
+function stackedNotes(lines: (string | null)[]): JSX.Element | null {
+  const shown = lines.filter((l): l is string => l !== null);
+  if (shown.length === 0) return null;
+  return (
+    <>
+      {shown.map((l) => (
+        <span key={l} className="block">
+          {l}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The distance a stop row's off-schedule value prints, so the column sorts in
+ * the order it reads.
+ * @param s - The stop row.
+ * @returns Its average absolute deviation, or the signed average's magnitude.
+ */
+function stopOffBy(s: RouteByStop): number | null {
+  return s.avg_abs_delay_sec ?? (s.avg_delay_sec === null ? null : Math.abs(s.avg_delay_sec));
+}
+
 /** The Stops table's sortable columns; absent is the busiest stop first. */
 const STOP_COLUMNS: SortColumn<RouteByStop>[] = [
   { key: "stop", value: "name", first: "asc" },
   { key: "arrivals", value: "events" },
-  { key: "delay", value: "avg_delay_sec" },
+  { key: "delay", value: stopOffBy },
 ];
 
 /** The Stops table's own names: `tsort` and `trev` belong to the trips board. */
 const STOP_SORT: SortParamNames = { sort: "ssort", rev: "srev" };
-
-/** The route page's windows: it has no month view. */
-const ROUTE_WINDOWS: readonly RangeWindow[] = ["day", "week"];
 
 /**
  * A direction chip's label, from the busiest variant's headsign read the way
@@ -216,6 +254,18 @@ function directionLabel(variants: RouteVariant[], dirId: number, mode: string): 
   );
   const bound = boundFor(busiest?.headsign, mode);
   return bound ? sentenceStart(bound) : `Direction ${dirId + 1}`;
+}
+
+/**
+ * A direction chip's label cut to its destination: "To Lincoln Rd via
+ * Henderson" reads "To Lincoln Rd", so two chips fit a phone's row. The full
+ * label stays on the chip's title and accessible name.
+ * @param label - The full label, from {@link directionLabel}.
+ * @returns The label without its "via ..." tail, or the label unchanged.
+ */
+function shortDirectionLabel(label: string): string {
+  const short = label.replace(/\s+via\s+.*$/i, "");
+  return short.length > 0 ? short : label;
 }
 
 /**
@@ -248,6 +298,7 @@ export async function generateMetadata({
   const title = route ? (name ? `${label} · ${name}` : label) : `Route ${slug}`;
   const description = `On-time performance for ${name ?? label} ${MEASURED_AGAINST}`;
   return pageMetadata({
+    path: routeHref(slug),
     title,
     description,
     card: { title: `${title}${cardWhenSuffix(card)}`, path: cardPath(card) },
@@ -255,9 +306,9 @@ export async function generateMetadata({
 }
 
 /**
- * Route detail page: a day view (today's worst trips + route map) and a week
- * view (7-day aggregated stats from DailyRouteSummary). Toggle between them via
- * the Day / Week control in the header.
+ * Route detail page: a day view (today's worst trips + route map) and a week or
+ * month view (aggregated stats from DailyRouteSummary). Toggle between them via
+ * the Day / Week / Month control in the header.
  * @param root0 - Page props.
  * @param root0.params - Promise resolving to the dynamic route params `{ id }`.
  * @param root0.searchParams - Optional query params.
@@ -272,8 +323,10 @@ export default async function RoutePage({
 }): Promise<JSX.Element> {
   const { id: slug } = await params;
   const sp = (await searchParams) ?? {};
-  // The page has a day and a week view; any other window reads as the day.
-  const isWeekView = sp.window === "week";
+  // The page has a day view and a week or month view; any other window reads as the day.
+  const periodWindow: PeriodWindow | null =
+    sp.window === "week" || sp.window === "month" ? sp.window : null;
+  const isPeriodView = periodWindow !== null;
 
   // Case-insensitive lookup: /route/nx1 > /route/NX1; unknown slug > 404.
   const canonSlug = await findCanonicalRouteSlug(slug);
@@ -282,7 +335,7 @@ export default async function RoutePage({
 
   // A train line retired by the CRL rename keeps its Route row, so /route/STH
   // resolves rather than 404s; send it to the line that replaced it, which reads
-  // both lines' history. Only redirects once the successor has carried traffic.
+  // both lines' history.
   // next.config.ts sends the exact retired slugs first; this catches other cases (/route/sth).
   const successorSlug = await findSuccessorRouteSlug(slug);
   if (successorSlug) redirectKeepingQuery(routeHref(successorSlug), sp);
@@ -292,7 +345,7 @@ export default async function RoutePage({
   const now = await requestNow();
   const today = nzServiceDayString(now);
   const routePath = routeHref(slug);
-  if (!isWeekView) {
+  if (!isPeriodView) {
     clampDayParam(routePath, sp, today);
     dropTodayParam(routePath, sp, today);
   }
@@ -332,15 +385,23 @@ export default async function RoutePage({
     cancellations: "counted",
   };
 
-  // Week view period: an explicit ?period snaps to that week's seven service
-  // days; the rolling default (no param) covers the last seven, today included.
-  const periodParam = isWeekView ? resolveRequestedDay(sp.period) : null;
+  // Week or month view period: an explicit week ?period snaps to that week's
+  // seven service days, and the rolling week default (no param) covers the last
+  // seven, today included. A month with no param is the current calendar month.
+  const periodParam =
+    periodWindow === "month"
+      ? resolveRequestedMonth(sp.period)
+      : isPeriodView
+        ? resolveRequestedDay(sp.period)
+        : null;
   const { range: weekRange, label: weekPeriodLabel } = resolveRange(
-    "week",
+    periodWindow ?? "week",
     periodParam ?? undefined,
     now,
   );
-  const weekFigureNote = periodParam ? weekPeriodLabel : "last 7 days";
+  const weekFigureNote = periodWindow === "month" || periodParam ? weekPeriodLabel : "last 7 days";
+  // The window params every link out of a week or month view carries.
+  const periodLink = { window: periodWindow ?? undefined, period: periodParam ?? undefined };
 
   // Start the live AT calls without blocking the shell. They feed only the alert
   // banner, the diagram's alerted-stop highlights, and the trip board's LIVE
@@ -352,11 +413,12 @@ export default async function RoutePage({
   // rolling week ending today. On a past day the map would show where vehicles
   // are now, and since AT reuses trip ids every day, a past run would pick up
   // today's LIVE badge.
-  const isLiveView = isWeekView ? periodParam === null : serviceDate === today;
+  const isLiveView = isPeriodView ? periodParam === null : serviceDate === today;
   // Nothing on a past day is running, so the live-only filter only reads on today's board.
-  const liveOnly = !isWeekView && isLiveView && sp.tlive === "1";
+  const liveOnly = !isPeriodView && isLiveView && sp.tlive === "1";
+  const cancelledOnly = !isPeriodView && sp.tcancel === "1";
   const vehiclesPromise =
-    isWeekView || !isLiveView
+    isPeriodView || !isLiveView
       ? Promise.resolve<LiveVehicle[]>([])
       : getLiveVehicles().catch(() => []);
   // Narrowed to this route and handed to the board unresolved: the rows, the
@@ -376,10 +438,10 @@ export default async function RoutePage({
   // day strip (the week strip already covers whole days); a school route has no stop times to
   // judge its trips by. Streamed into its cell, since judging a running day takes a moment.
   const tripPunctualityP =
-    !school && (isWeekView || hours == null)
+    !school && (isPeriodView || hours == null)
       ? getTripPunctualityOf(
-          isWeekView ? weekRange : range,
-          revalidateFor(isWeekView ? "week" : "day"),
+          isPeriodView ? weekRange : range,
+          revalidateFor(periodWindow ?? "day"),
           new Set([slug]),
         )
       : null;
@@ -388,7 +450,7 @@ export default async function RoutePage({
   // DB/geometry data the shell needs to render.
   const [trips, view, earliestDay, weekDays, cancelledTrips, detouredTripIds, tripWaits] =
     await Promise.all([
-      isWeekView
+      isPeriodView
         ? Promise.resolve([] as Awaited<ReturnType<typeof getRouteTripStats>>)
         : getRouteTripStats({
             routeId: slug,
@@ -398,14 +460,14 @@ export default async function RoutePage({
           }),
       buildRouteView(slug, byStop, routeMode),
       getEarliestDataDay(1),
-      // Rolling default covers the last seven service days, today included;
-      // a fixed period uses its week, Monday 4am to Monday 4am.
+      // Rolling default covers the last seven service days, today included; a
+      // fixed period uses its week, Monday 4am to Monday 4am, or its month.
       getRouteDailyStats(slug, weekRange.start, weekRange.end),
-      isWeekView
+      isPeriodView
         ? Promise.resolve([] as Awaited<ReturnType<typeof getCancelledTrips>>)
         : getCancelledTrips(slug, range),
-      isWeekView ? Promise.resolve<string[]>([]) : getDetouredTripIds(slug, range),
-      isWeekView
+      isPeriodView ? Promise.resolve<string[]>([]) : getDetouredTripIds(slug, range),
+      isPeriodView
         ? Promise.resolve<Awaited<ReturnType<typeof getTripRiderWait>>>({})
         : getTripRiderWait(range),
     ]);
@@ -413,12 +475,16 @@ export default async function RoutePage({
   const dayNav = dayRangeNav(shown, earliestDay, today);
   // The window controls: the day stepper, or the week stepper built as every
   // range page builds it. Their links carry the rest of the query from the URL.
-  const rangeNav = isWeekView
-    ? periodRangeNav(routePath, "week", sp.period, now, earliestDay, today).nav
+  const rangeNav = isPeriodView
+    ? periodRangeNav(routePath, periodWindow, sp.period, now, earliestDay, today).nav
     : dayNav;
   const linkDay = dayLinkParam(serviceDate, today);
-  // A stop opens on the day shown; /stop has no week view, so the week view's stop links carry none.
-  const stopDay = linkDay;
+  // A stop opens on the window shown: the day, or the week or month and its period.
+  const stopDay = isPeriodView ? undefined : linkDay;
+  const stopWindow = periodLink.window;
+  const stopPeriod = periodLink.period;
+  // What every link from here to another route or stop carries, so it opens on the same window.
+  const windowLink: LinkQuery = isPeriodView ? periodLink : { day: linkDay };
 
   // Direction entries sorted by id. Carrying the direction alongside its id
   // means the active direction's variants are looked up once, below, rather
@@ -440,6 +506,7 @@ export default async function RoutePage({
   const viewParams: Record<string, string> = {
     ...(activeDir != null ? { heading: String(activeDir) } : {}),
     ...(liveOnly ? { [LIVE_ONLY_PARAM]: "1" } : {}),
+    ...(cancelledOnly ? { [CANCELLED_ONLY_PARAM]: "1" } : {}),
     ...(tripSort !== "off" ? { tsort: tripSort } : {}),
     ...(isReversed ? { trev: "1" } : {}),
     ...(hoursParam ? { hours: hoursParam } : {}),
@@ -489,6 +556,11 @@ export default async function RoutePage({
   // Week view: use neutral stop colouring (no day-specific delay data on the map).
   const weekMapStops = mapStops.map((s) => ({ ...s, avg_delay_sec: null, on_time_pct: null }));
   const weekSummary = aggregateWeek(weekDays);
+  const weekMeasured = weekSummary ? measuredArrivals(weekSummary) : 0;
+  const dayMeasured = summary ? measuredArrivals(summary) : 0;
+  // A part of the day the clock is not in has ended or not begun, so it is not "so far".
+  const daySoFar =
+    hours && !isHourInRange(nzLocalHour(now), hours) ? null : soFarPhrase(range.end, now);
   const weekPunctuality: PunctualityBreakdown = {
     on_time_pct: weekSummary?.on_time_pct ?? null,
     early_pct: null,
@@ -503,7 +575,7 @@ export default async function RoutePage({
   // The direction and time chips each set their own param over the rest of the
   // view, so a chip changes one thing and carries everything else.
   const viewBase: LinkQuery = {
-    ...(isWeekView ? { window: "week", period: periodParam } : { day: requestedDay }),
+    ...(isPeriodView ? periodLink : { day: requestedDay }),
     ...viewParams,
   };
   /**
@@ -582,6 +654,7 @@ export default async function RoutePage({
   const boardProps: TripBoardSectionProps = {
     rows: boardRows,
     liveOnly,
+    cancelledOnly,
     liveTripIds: liveTripIdsPromise,
     page: sp.tpage,
     board: {
@@ -595,6 +668,7 @@ export default async function RoutePage({
       liveTripIds: liveTripIdsPromise,
       detouredTripIds: new Set(detouredTripIds),
       canFilterLive: isLiveView,
+      cancelledCount: boardRows.filter(isCancelledRow).length,
     },
   };
 
@@ -603,10 +677,185 @@ export default async function RoutePage({
   const [operators, directory] = await operatorsP;
   const operator = operatorOf(operators[slug], directory);
 
+  // Every trip AT flagged on the day, both directions and the whole day, so the
+  // tile agrees with the Cancellations view it opens.
+  const cancelledCount = cancelledTrips.length;
+  // A school route's trips are hidden by the list's default filter, so its link asks for them.
+  const cancellationsHref = buildHref("/cancellations", {
+    route: slug,
+    day: linkDay,
+    school: school ? "only" : undefined,
+  });
+
+  // The strip sits straight under the title, so a phone reaches the figures
+  // before the window controls and filters. On time leads: it is the one figure
+  // most readers came for.
+  const statStrip = isPeriodView ? (
+    <Panel>
+      <div
+        className={cn("grid grid-cols-2", tripPunctualityP ? "sm:grid-cols-4" : "sm:grid-cols-3")}
+      >
+        <PunctualityStat
+          bare
+          variant="split"
+          label="On time"
+          value={formatPct(weekSummary?.on_time_pct)}
+          breakdown={weekPunctuality}
+        />
+        <PunctualityStat
+          bare
+          variant="average"
+          label="Avg off by"
+          value={
+            weekSummary?.avg_abs_delay_sec == null
+              ? UNKNOWN_VALUE
+              : formatDuration(weekSummary.avg_abs_delay_sec)
+          }
+          breakdown={weekPunctuality}
+        />
+        <StatCell
+          label="Arrivals"
+          note={stackedNotes([
+            weekFigureNote,
+            soFarPhrase(weekRange.end, now),
+            missedStopsNote(weekSummary?.missed_stops),
+            smallSampleNote(weekMeasured),
+          ])}
+        >
+          {formatCount(weekMeasured)}
+        </StatCell>
+        {tripPunctualityP && <TripPunctualityStatStreamed counts={tripPunctualityP} align="end" />}
+      </div>
+    </Panel>
+  ) : (
+    <Panel>
+      {/* Six cells pair off on a phone; five leave Cancelled to span the last row. */}
+      <div
+        className={cn(
+          "grid grid-cols-2",
+          tripPunctualityP ? "sm:grid-cols-3 lg:grid-cols-6" : "sm:grid-cols-5",
+        )}
+      >
+        <PunctualityStat
+          bare
+          variant="split"
+          label="On time"
+          value={formatPct(summary?.on_time_pct)}
+          breakdown={punctuality}
+        />
+        <PunctualityStat
+          bare
+          variant="average"
+          label="Avg off by"
+          value={
+            summary?.avg_abs_delay_sec == null
+              ? UNKNOWN_VALUE
+              : formatDuration(summary.avg_abs_delay_sec)
+          }
+          breakdown={punctuality}
+        />
+        <StatCell
+          label="Arrivals"
+          note={stackedNotes([
+            daySoFar,
+            missedStopsNote(summary?.missed_stops),
+            smallSampleNote(dayMeasured),
+          ])}
+        >
+          {formatCount(dayMeasured)}
+        </StatCell>
+        <StatCell label="Trips">{formatCount(totalTrips)}</StatCell>
+        {/* "Was my trip cancelled?" answered in one tap: the whole cell opens the
+            Cancellations list narrowed to this route and day. */}
+        <Link
+          href={cancellationsHref}
+          className={cn(
+            "block transition-colors hover:bg-at-shore-pale",
+            !tripPunctualityP && "col-span-2 sm:col-span-1",
+          )}
+        >
+          <StatCell
+            label="Cancelled"
+            note={stackedNotes([
+              hours != null ? "Whole day" : null,
+              cancelledCount > 0 ? "See which trips" : null,
+            ])}
+          >
+            <span className={cn(cancelledCount > 0 && "text-at-late")}>
+              {formatCount(cancelledCount)}
+            </span>
+          </StatCell>
+        </Link>
+        {tripPunctualityP && <TripPunctualityStatStreamed counts={tripPunctualityP} align="end" />}
+      </div>
+      {/* Same reasoning as the stop page's strip: a 0 and three dashes are
+          one absence told two ways. Named here so a quiet day, a day the
+          filters emptied and a day with no data read differently. */}
+      {summary === null && (
+        <NoRecords
+          inset
+          range={range}
+          nav={dayNav}
+          todayHref={routePath}
+          className="border-t border-at-border px-4 py-3"
+        >
+          No arrivals recorded for this route
+          {hours != null ? " in this part of the day" : " on this day"}, so there is nothing to
+          average.
+        </NoRecords>
+      )}
+    </Panel>
+  );
+
+  // Direction chips cut to their destination, the full label kept for hover and
+  // assistive tech.
+  const dirLabels = new Map(
+    dirEntries.map(([d, dir]) => [d, directionLabel(dir.variants, d, routeMode)] as const),
+  );
+  const directionChips =
+    dirKeys.length > 1 ? (
+      <ChipGroup label="Direction" showLabel>
+        <ChipLink href={dirHref(null)} active={activeDir == null}>
+          Both
+        </ChipLink>
+        {dirKeys.map((d) => {
+          const full = dirLabels.get(d) ?? `Direction ${d + 1}`;
+          const short = shortDirectionLabel(full);
+          return (
+            <ChipLink
+              key={d}
+              href={dirHref(d)}
+              active={activeDir === d}
+              ariaLabel={short === full ? undefined : full}
+            >
+              <span title={short === full ? undefined : full}>{short}</span>
+            </ChipLink>
+          );
+        })}
+      </ChipGroup>
+    ) : null;
+  const timeFilter = (
+    <HourRangeFilter
+      basePath={routePath}
+      params={Object.fromEntries(Object.entries(viewBase).map(([k, v]) => [k, v ?? undefined]))}
+      hours={hours}
+      nowHour={isLiveView && !isPeriodView ? nzLocalHour(now) : null}
+    />
+  );
+  // What the Filters summary says is set, so a phone sees the view without opening it.
+  const activeFilters = [
+    activeDir != null ? shortDirectionLabel(dirLabels.get(activeDir) ?? "") : null,
+    hours != null ? hourRangeLabel(hours) : null,
+  ].filter((f): f is string => !!f);
+
   return (
     <main className="space-y-4">
-      <div className="flex flex-col gap-3">
+      {/* One grid so the stat strip can sit under the title on a phone, ahead of
+          the window controls, while a wider screen keeps those controls on the
+          title's right as every other page does. */}
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
         <PageHeader
+          className="order-1"
           title={title}
           icon={
             route && (
@@ -619,112 +868,77 @@ export default async function RoutePage({
               />
             )
           }
-          subtitle={subtitle !== title ? subtitle : undefined}
-          actions={<RangeControls basePath={routePath} nav={rangeNav} windows={ROUTE_WINDOWS} />}
+          subtitle={
+            (route && lineName(route.mode, route.shortName)) ??
+            routeEnds(dirEntries.flatMap(([, dir]) => dir.variants)) ??
+            (subtitle && subtitle !== title ? subtitle : undefined)
+          }
         >
           {operator && (
             <p className="mt-0.5 text-sm text-at-muted">
               Run by{" "}
-              <Link
-                href={buildHref(
-                  operatorHref(operator),
-                  isWeekView
-                    ? { window: "week", period: periodParam ?? undefined }
-                    : { day: requestedDay ?? undefined },
-                )}
-                className="at-link"
-              >
+              <Link href={buildHref(operatorHref(operator), windowLink)} className="at-link">
                 {operator.name}
               </Link>
             </p>
           )}
-          <p className="mt-0.5 text-sm">
+          <p className="mt-0.5 flex flex-wrap gap-x-4 text-sm">
             <Link
-              href={buildHref("/compare", {
-                kind: "routes",
-                ids: slug,
-                ...(isWeekView
-                  ? { window: "week", period: periodParam ?? undefined }
-                  : { day: requestedDay ?? undefined }),
-              })}
+              href={buildHref("/compare", { kind: "routes", ids: slug, ...windowLink })}
               className="at-link"
             >
               Compare with other routes
             </Link>
+            <Link href={buildHref("/live", { route: slug })} className="at-link">
+              See it on the live map
+            </Link>
           </p>
         </PageHeader>
-        {/* An outage reads as a route with no schedule otherwise: the chips and
-            the diagram simply would not be there, with nothing to say why. */}
-        {view.patternFailed && (
-          <p className="text-sm text-at-late">
-            This route&apos;s stopping pattern could not be loaded, so the direction filter and the
-            line diagram are missing. Every figure below is unaffected. Reload to try again.
-          </p>
-        )}
-        {dirKeys.length > 1 && (
-          <DirectionFilter
-            dirKeys={dirKeys}
-            activeDir={activeDir}
-            labels={Object.fromEntries(
-              dirEntries.map(([d, dir]) => [d, directionLabel(dir.variants, d, routeMode)]),
-            )}
-            hrefs={{
-              both: dirHref(null),
-              ...Object.fromEntries(dirKeys.map((d) => [String(d), dirHref(d)])),
-            }}
-          />
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <HourRangeFilter
-            basePath={routePath}
-            params={Object.fromEntries(
-              Object.entries(viewBase).map(([k, v]) => [k, v ?? undefined]),
-            )}
-            hours={hours}
-            nowHour={isLiveView && !isWeekView ? nzLocalHour(now) : null}
-          />
+        <div className="order-3 sm:order-2 sm:justify-self-end">
+          <RangeControls basePath={routePath} nav={rangeNav} />
         </div>
+        <div className="order-2 sm:order-3 sm:col-span-2">{statStrip}</div>
       </div>
 
-      <RouteAlertBannerSection alertsPromise={alertsPromise} slug={slug} live={isLiveView} />
+      {/* An outage reads as a route with no schedule otherwise: the chips and
+          the diagram simply would not be there, with nothing to say why. */}
+      {view.patternFailed && (
+        <p className="text-sm text-at-late">
+          This route&apos;s stopping pattern could not be loaded, so the direction filter and the
+          line diagram are missing. Every figure above is unaffected. Reload to try again.
+        </p>
+      )}
 
-      {isWeekView ? (
+      {/* The filters inline from sm up; on a phone, folded behind one row so the
+          wrapping direction chips and the time box do not stand between the
+          figures and the trips. Two copies, one hidden at each width. */}
+      <div className="hidden flex-wrap items-center gap-x-4 gap-y-2 sm:flex">
+        {directionChips}
+        {timeFilter}
+      </div>
+      <details className="group border border-at-border bg-at-surface sm:hidden">
+        <summary className="flex tap-h cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm select-none">
+          <span className="font-semibold text-at-ink">Filters</span>
+          <span className="min-w-0 flex-1 truncate text-at-muted">
+            {activeFilters.length > 0 ? activeFilters.join(" · ") : "Both directions · All day"}
+          </span>
+          <ChevronDown className="size-4 shrink-0 text-at-muted transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="flex flex-col gap-3 border-t border-at-border p-3">
+          {directionChips}
+          {timeFilter}
+        </div>
+      </details>
+
+      <RouteAlertsSection
+        alertsPromise={alertsPromise}
+        slug={slug}
+        live={isLiveView}
+        linkQuery={windowLink}
+      />
+
+      {isPeriodView ? (
         <>
-          {/* Week stats summary */}
-          <Panel>
-            <div
-              className={cn(
-                "grid grid-cols-2",
-                tripPunctualityP ? "sm:grid-cols-4" : "sm:grid-cols-3",
-              )}
-            >
-              <StatCell label="Arrivals" note={weekFigureNote}>
-                {formatCount(weekSummary?.events ?? 0)}
-              </StatCell>
-              <PunctualityStat
-                bare
-                variant="average"
-                label="Avg off by"
-                value={
-                  weekSummary?.avg_abs_delay_sec == null
-                    ? UNKNOWN_VALUE
-                    : formatDuration(weekSummary.avg_abs_delay_sec)
-                }
-                breakdown={weekPunctuality}
-              />
-              <PunctualityStat
-                bare
-                variant="split"
-                label="On time"
-                value={formatPct(weekSummary?.on_time_pct)}
-                breakdown={weekPunctuality}
-              />
-              {tripPunctualityP && (
-                <TripPunctualityStatStreamed counts={tripPunctualityP} align="end" />
-              )}
-            </div>
-          </Panel>
-
           {/* The week figures come from per-route daily summaries, which split by
               neither direction nor part of day, so say so rather than imply they
               are filtered. The part-of-day chips render in both views, so here
@@ -733,9 +947,9 @@ export default async function RoutePage({
           {(activeDir != null || hours != null) && (
             <p className="text-xs text-at-muted">
               {activeDir != null &&
-                "The week's figures cover both directions; the map and diagram pick out this one. "}
+                `The ${periodWindow}'s figures cover both directions; the map and diagram pick out this one. `}
               {hours != null &&
-                "They cover the whole of each day as well: a part of the day narrows the day view, not the week."}
+                `They cover the whole of each day as well: a part of the day narrows the day view, not the ${periodWindow}.`}
             </p>
           )}
 
@@ -749,6 +963,17 @@ export default async function RoutePage({
                 heading: activeDir == null ? undefined : String(activeDir),
               })
             }
+            empty={
+              <NoRecords
+                inset
+                range={weekRange}
+                nav={rangeNav}
+                todayHref={routePath}
+                className="px-4 py-6"
+              >
+                No arrivals were recorded for this route in this {periodWindow}.
+              </NoRecords>
+            }
           />
 
           {/* Map and diagram with neutral stop colouring in week mode */}
@@ -760,6 +985,8 @@ export default async function RoutePage({
             mode={routeMode}
             school={school}
             filterDirectionIds={activeDirIds ?? undefined}
+            stopWindow={stopWindow}
+            stopPeriod={stopPeriod}
           />
           {/* Hidden rather than empty when the pattern failed to load: the
               diagram's own empty state reads "no stopping pattern yet", which
@@ -774,70 +1001,25 @@ export default async function RoutePage({
                 range={null}
                 mode={routeMode}
                 activeDir={activeDir}
+                stopWindow={stopWindow}
+                stopPeriod={stopPeriod}
               />
             </Suspense>
           )}
         </>
       ) : (
         <>
-          {/* Day stats summary */}
-          <Panel>
-            <div
-              className={cn(
-                "grid grid-cols-2",
-                tripPunctualityP ? "sm:grid-cols-5" : "sm:grid-cols-4",
-              )}
-            >
-              <StatCell label="Arrivals">{formatCount(summary?.events ?? 0)}</StatCell>
-              <StatCell label="Trips">{formatCount(totalTrips)}</StatCell>
-              <PunctualityStat
-                bare
-                variant="average"
-                label="Avg off by"
-                value={
-                  summary?.avg_abs_delay_sec == null
-                    ? UNKNOWN_VALUE
-                    : formatDuration(summary.avg_abs_delay_sec)
-                }
-                breakdown={punctuality}
-              />
-              <PunctualityStat
-                bare
-                variant="split"
-                label="On time"
-                value={formatPct(summary?.on_time_pct)}
-                breakdown={punctuality}
-              />
-              {tripPunctualityP && (
-                <TripPunctualityStatStreamed
-                  counts={tripPunctualityP}
-                  className="col-span-2 sm:col-span-1"
-                  align="end"
-                />
-              )}
-            </div>
-            {/* Same reasoning as the stop page's strip: a 0 and three dashes are
-                one absence told two ways. Named here so a quiet day, a day the
-                filters emptied and a day with no data read differently. */}
-            {summary === null && (
-              <EmptyState inset className="border-t border-at-border px-4 py-3">
-                No arrivals recorded for this route
-                {hours != null ? " in this part of the day" : " on this day"}, so there is nothing
-                to average.
-              </EmptyState>
-            )}
-          </Panel>
-
           {/* What the direction chips do not reach. The strip's figures and the
               stop list (byStop) come from one getRouteStats call, which takes no
               direction at all, and AT's trip tallies split by no direction
               either, so "Trips" and the runs below describe one direction while
-              "Arrivals", "On time", "Punctual trips" and the stops describe both. */}
+              "Arrivals", "On time", "Punctual at both ends" and the stops describe both.
+              "Cancelled" counts both too, matching the Cancellations list it opens. */}
           {activeDir != null && (
             <p className="text-xs text-at-muted">
               {tripPunctualityP
-                ? "Arrivals, Avg off by, On time, Punctual trips and the stop list cover both directions"
-                : "Arrivals, Avg off by, On time and the stop list cover both directions"}
+                ? "On time, Avg off by, Arrivals, Cancelled, Punctual at both ends and the stop list cover both directions"
+                : "On time, Avg off by, Arrivals, Cancelled and the stop list cover both directions"}
               ; Trips, the trips below, the map and the diagram pick out this one.
             </p>
           )}
@@ -864,17 +1046,16 @@ export default async function RoutePage({
                 )}
               </div>
 
-              <section aria-labelledby="route-stops" className="space-y-3">
-                <SectionHeading id="route-stops">Stops</SectionHeading>
-                {byStop.length === 0 ? (
-                  <EmptyState>
-                    No stop-level arrivals recorded for this route on this day.
-                  </EmptyState>
-                ) : (
-                  // Opened by a sort, which reloads the page and would otherwise fold
-                  // the table the reader just sorted away. The heading sits outside
-                  // the summary, which is a button to assistive tech and drops any
-                  // heading inside it from the outline.
+              {/* Left out on a day with no stop readings: the strip's own empty
+                  state above already says the day recorded nothing, and a second
+                  heading over a second "nothing" only pushes the map down. */}
+              {byStop.length > 0 && (
+                <section aria-labelledby="route-stops" className="space-y-3">
+                  <SectionHeading id="route-stops">Stops</SectionHeading>
+                  {/* Opened by a sort, which reloads the page and would otherwise fold
+                      the table the reader just sorted away. The heading sits outside
+                      the summary, which is a button to assistive tech and drops any
+                      heading inside it from the outline. */}
                   <details
                     className="group at-card"
                     open={sp.ssort !== undefined || sp.srev !== undefined}
@@ -902,7 +1083,7 @@ export default async function RoutePage({
                           <tr key={s.stop_id} className={ROW_CLASS}>
                             <th scope="row" className={cn(CELL_CLASS, "text-left font-normal")}>
                               <Link
-                                href={stopHref(s.stop_id, { day: stopDay })}
+                                href={stopHref(s.stop_id, windowLink)}
                                 className="at-link font-semibold"
                               >
                                 {s.name}
@@ -914,7 +1095,7 @@ export default async function RoutePage({
                             <td className={cn(CELL_CLASS, "text-right whitespace-nowrap")}>
                               <OffScheduleValue
                                 signedSec={s.avg_delay_sec}
-                                absSec={null}
+                                absSec={s.avg_abs_delay_sec ?? null}
                                 mode={routeMode}
                               />
                             </td>
@@ -922,21 +1103,19 @@ export default async function RoutePage({
                         ))}
                       </tbody>
                     </DataTable>
-                    {/* These rows and the strip above them are computed over
-                        different populations: applyPenalty adds a visit per missed
-                        stop to the strip's Arrivals, and no per-stop row takes a
-                        share of it, so the column genuinely does not add up to the
-                        figure above. Only worth saying when a penalty was applied. */}
-                    {punctuality.cancellations === "counted" && (
+                    {/* Arrivals above and these rows both count measured readings,
+                        but the strip's on-time and average figures also take in a
+                        wait per missed stop, which no per-stop row takes a share
+                        of. Only worth saying when a penalty was applied. */}
+                    {(summary?.missed_stops ?? 0) > 0 && (
                       <p className="border-t border-at-border px-4 py-3 text-xs text-at-muted">
-                        Stop rows count measured arrivals only, so on a day with cancellations they
-                        add up to less than Arrivals above, which counts each missed stop as a rider
-                        wait.
+                        Stop rows count measured arrivals only. The on-time and average figures
+                        above also count each stop a cancelled trip missed as a rider wait.
                       </p>
                     )}
                   </details>
-                )}
-              </section>
+                </section>
+              )}
             </div>
             <div className="min-w-0 space-y-4">
               <RouteMapDiagram
@@ -974,26 +1153,30 @@ export default async function RoutePage({
 }
 
 /**
- * Streamed "Service alerts" banner: awaits the shared alerts feed off the
- * critical path, keeps the alerts informing this route, and resolves the names
- * of any other routes they mention. On the current day a "Coming up" banner
- * follows with the route's alerts due in the next week, so a planned detour is
- * seen before it starts. Renders nothing while it streams.
+ * The route's alerts row: awaits the shared alerts feed, keeps the alerts
+ * informing this route, and resolves the names of any other routes they
+ * mention. On the current day the route's alerts due in the next week join
+ * them, so a planned detour is seen before it starts; both lists sit behind one
+ * collapsed "Alerts" row. Awaited rather than streamed, since it sits above the
+ * page body and streaming it in shoved everything below it down.
  * @param root0 - Props.
  * @param root0.alertsPromise - The in-flight network-wide service-alerts fetch.
  * @param root0.slug - This route's slug, to filter the alerts.
  * @param root0.live - Whether the page is showing the current day or window.
- * @returns The alert banner.
+ * @param root0.linkQuery - Params the alerts' route and stop chips carry.
+ * @returns The alerts row, or null when there are none.
  */
-async function RouteAlertBannerSection({
+async function RouteAlertsSection({
   alertsPromise,
   slug,
   live,
+  linkQuery,
 }: {
   alertsPromise: Promise<ServiceAlert[]>;
   slug: string;
   live: boolean;
-}): Promise<JSX.Element> {
+  linkQuery: LinkQuery;
+}): Promise<JSX.Element | null> {
   const routeAlerts = alertsForRoute(await alertsPromise, [slug]);
   const upcoming = live
     ? alertsForRoute(await getUpcomingAlerts().catch((): ServiceAlert[] => []), [slug])
@@ -1007,15 +1190,13 @@ async function RouteAlertBannerSection({
   ];
   const routeNames = await getRouteNames(alertRouteIds);
   return (
-    <>
-      <AlertBanner
-        alerts={routeAlerts}
-        heading="Service alerts"
-        routeNames={routeNames}
-        pastWindow={!live}
-      />
-      <AlertBanner alerts={upcoming} heading="Coming up" routeNames={routeNames} upcoming />
-    </>
+    <RouteAlerts
+      running={routeAlerts}
+      upcoming={upcoming}
+      routeNames={routeNames}
+      pastWindow={!live}
+      linkQuery={linkQuery}
+    />
   );
 }
 
@@ -1034,6 +1215,8 @@ async function RouteAlertBannerSection({
  * @param root0.activeDir - The direction the page's chip picked, or null for both.
  * @param root0.live - Whether the page is showing the current day or window.
  * @param root0.stopDay - The day each stop's link opens on.
+ * @param root0.stopWindow - The week or month window each stop's link opens on.
+ * @param root0.stopPeriod - The period each stop's link opens on.
  * @param root0.narrow - Drawn in a half-width column, so one column of stops at every width.
  * @returns The route line diagram.
  */
@@ -1046,6 +1229,8 @@ async function RouteDiagramSection({
   activeDir,
   live,
   stopDay,
+  stopWindow,
+  stopPeriod,
   narrow = false,
 }: {
   alertsPromise: Promise<ServiceAlert[]>;
@@ -1056,6 +1241,8 @@ async function RouteDiagramSection({
   activeDir: number | null;
   live: boolean;
   stopDay?: string;
+  stopWindow?: string;
+  stopPeriod?: string;
   narrow?: boolean;
 }): Promise<JSX.Element> {
   const strip = buildStrip({
@@ -1118,6 +1305,8 @@ async function RouteDiagramSection({
       alertRows={alertRows}
       marks={marks}
       stopDay={stopDay}
+      stopWindow={stopWindow}
+      stopPeriod={stopPeriod}
       narrow={narrow}
     />
   );
@@ -1129,6 +1318,8 @@ interface TripBoardSectionProps {
   rows: TripBoardRow[];
   /** List only the trips running now. */
   liveOnly: boolean;
+  /** List only the trips AT flagged as cancelled. */
+  cancelledOnly: boolean;
   /** Trip ids running now, from AT's realtime feed. */
   liveTripIds: Promise<ReadonlySet<string>>;
   /** The raw `tpage` param. */
@@ -1136,16 +1327,18 @@ interface TripBoardSectionProps {
   /** Everything else the board takes. */
   board: Omit<
     ComponentProps<typeof WorstTripsBoard>,
-    "rows" | "total" | "page" | "liveOnly" | "fleet"
+    "rows" | "total" | "page" | "liveOnly" | "cancelledOnly" | "fleet"
   >;
 }
 
 /**
- * One page of the trip board: narrowed to the trips running now when asked,
- * then cut to the page, with the page's vehicles named from the fleet register.
+ * One page of the trip board: narrowed to the trips running now and to the
+ * cancelled trips when asked, then cut to the page, with the page's vehicles
+ * named from the fleet register.
  * @param props - See {@link TripBoardSectionProps}.
  * @param props.rows - Every row of the day's board.
  * @param props.liveOnly - List only the trips running now.
+ * @param props.cancelledOnly - List only the trips flagged as cancelled.
  * @param props.liveTripIds - Trip ids running now.
  * @param props.page - The raw page param.
  * @param props.board - The board's other props.
@@ -1154,12 +1347,16 @@ interface TripBoardSectionProps {
 async function TripBoardSection({
   rows,
   liveOnly,
+  cancelledOnly,
   liveTripIds,
   page: rawPage,
   board,
 }: TripBoardSectionProps): Promise<JSX.Element> {
   const live = liveOnly ? await liveTripIds : null;
-  const listed = live ? rows.filter((r) => r.kind === "run" && live.has(r.trip.trip_id)) : rows;
+  const flagged = cancelledOnly ? rows.filter(isCancelledRow) : rows;
+  const listed = live
+    ? flagged.filter((r) => r.kind === "run" && live.has(r.trip.trip_id))
+    : flagged;
   const page = parseTripPage(rawPage, Math.ceil(listed.length / TRIP_PAGE_SIZE));
   const pageRows = listed.slice((page - 1) * TRIP_PAGE_SIZE, page * TRIP_PAGE_SIZE);
   // The page's fleet labels, so a row names a vehicle as its own page does.
@@ -1175,6 +1372,7 @@ async function TripBoardSection({
       total={listed.length}
       page={page}
       liveOnly={liveOnly}
+      cancelledOnly={cancelledOnly}
       fleet={fleet}
     />
   );

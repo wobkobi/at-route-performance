@@ -38,6 +38,7 @@ function route(slug: string, extra: Partial<ExplorerRoute> = {}): ExplorerRoute 
     zones: ["city"],
     cancelled: 0,
     school: false,
+    ends: null,
     operator: null,
     ...extra,
   };

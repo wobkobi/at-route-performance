@@ -5,6 +5,7 @@ import { DevHostRedirect } from "@/components/layout/DevHostRedirect";
 import { FooterFreshness } from "@/components/layout/FooterFreshness";
 import { FooterNav } from "@/components/layout/FooterNav";
 import { SiteNav } from "@/components/layout/SiteNav";
+import { SiteSearchButton } from "@/components/layout/SiteSearch";
 import { LoadingLine } from "@/components/Loading";
 import { cn } from "@/lib/cn";
 import { SERVICE_DAY_NOTE, SITE_DESCRIPTION, SITE_NAME } from "@/lib/copy";
@@ -28,7 +29,8 @@ export const metadata: Metadata = {
   // page sets none and takes the default.
   title: { default: SITE_NAME, template: `%s | ${SITE_NAME}` },
   // The share fields are the fallback for a page that sets none (the 404), so
-  // its link still unfurls with the default card.
+  // its link still unfurls with the default card. No canonical here: a child
+  // that set none would inherit it and name the home page as its own.
   ...pageMetadata({ description: SITE_DESCRIPTION }),
 };
 
@@ -71,26 +73,34 @@ export default function RootLayout({
                 hidden on a phone, so an empty alt there would leave the home link
                 with no accessible name, and naming the logo "Auckland Transport"
                 announced the agency as this site's identity. */}
-            <Link
-              href="/"
-              aria-label={`${SITE_NAME} home`}
-              className="flex shrink-0 items-center gap-3"
-            >
-              {/* Shore colourway on the light header; never recolour/distort (guide p13/p14) */}
-              <Image
-                src="/source/logos/at-logo-shore.png"
-                alt=""
-                width={48}
-                height={48}
-                priority
-                className="h-9 w-auto"
-              />
-              {/* Always shown: the nav has a row of its own until there is room for
+            {/* On a phone Search sits at the end of the logo row: the four tabs
+                and More fill a 360px row, and an icon after them would wrap onto a
+                line of its own. */}
+            <div className="flex shrink-0 items-center justify-between gap-2">
+              <Link
+                href="/"
+                aria-label={`${SITE_NAME} home`}
+                className="flex shrink-0 items-center gap-3"
+              >
+                {/* Shore colourway on the light header; never recolour/distort (guide p13/p14) */}
+                <Image
+                  src="/source/logos/at-logo-shore.png"
+                  alt=""
+                  width={48}
+                  height={48}
+                  priority
+                  className="h-9 w-auto"
+                />
+                {/* Always shown: the nav has a row of its own until there is room for
                   logo, name and tabs on one. */}
-              <span className="text-base font-ultra tracking-zero text-at-ink md:text-lg">
-                {SITE_NAME}
-              </span>
-            </Link>
+                <span className="text-base font-ultra tracking-zero text-at-ink md:text-lg">
+                  {SITE_NAME}
+                </span>
+              </Link>
+              <div className="sm:hidden">
+                <SiteSearchButton />
+              </div>
+            </div>
             <SiteNav />
           </div>
         </header>

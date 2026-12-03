@@ -33,6 +33,11 @@ export interface RouteRow extends RouteDisplay {
   early_pct?: number | null;
   /** Percent of events beyond the late bound (present on the daily rows). */
   late_pct?: number | null;
+  /**
+   * Stops cancelled trips missed, counted inside `events` as rider waits (see
+   * `applyPenalty` in lib/rider-wait.ts); absent or 0 when none were.
+   */
+  missed_stops?: number;
 }
 
 // Summary object returned by /api/routes/[id]/stats
@@ -46,6 +51,11 @@ export interface RouteSummary {
   early_pct: number | null;
   /** Percent of events beyond the late bound. */
   late_pct: number | null;
+  /**
+   * Stops cancelled trips missed, counted inside `events` as rider waits (see
+   * `applyPenalty` in lib/rider-wait.ts); absent or 0 when none were.
+   */
+  missed_stops?: number;
 }
 
 // stop row returned by /api/routes/[id]/stats
@@ -56,6 +66,8 @@ export interface RouteByStop {
   lon: number;
   events: number;
   avg_delay_sec: number | null;
+  /** Average absolute deviation, the distance an off-schedule value prints. */
+  avg_abs_delay_sec?: number | null;
   on_time_pct: number | null;
   /** AT's `parent_station`, when the stop has one; keys the station collapse. */
   parent_station?: string | null;
@@ -152,6 +164,11 @@ export interface RouteDay {
   avg_delay_sec: number | null;
   avg_abs_delay_sec: number | null;
   on_time_pct: number | null;
+  /**
+   * Stops cancelled trips missed, counted inside `events` as rider waits (see
+   * `applyPenalty` in lib/rider-wait.ts); absent or 0 when none were.
+   */
+  missed_stops?: number;
 }
 
 // One distinct stopping pattern of a route in a single direction.

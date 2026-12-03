@@ -61,6 +61,8 @@ export interface CancelledTripListProps {
   basePath: string;
   /** The page's other params (window and filters), carried on the stage chips. */
   preservedParams: Readonly<Record<string, string>>;
+  /** Params each trip link carries, so the trip page's back link returns to this list. */
+  tripParams?: Readonly<Record<string, string>>;
 }
 
 const STAGES: ReadonlyArray<{ key: CancellationStage | null; label: string }> = [
@@ -93,6 +95,7 @@ function notDueYet(t: NetworkCancelledTrip, at: number): boolean {
  * @param props.stage - The stage filtered to, or null for all.
  * @param props.basePath - The page path the stage chips link to.
  * @param props.preservedParams - The page's other params, carried on the chips.
+ * @param props.tripParams - Params each trip link carries.
  * @returns The list section.
  */
 export function CancelledTripList({
@@ -102,6 +105,7 @@ export function CancelledTripList({
   stage,
   basePath,
   preservedParams,
+  tripParams,
 }: CancelledTripListProps): JSX.Element {
   // Seeded from the live URL rather than a server prop: Back restores the page
   // from the router cache, rendered before `show` was written into the URL.
@@ -194,7 +198,7 @@ export function CancelledTripList({
                 )}
                 <li className={TRIP_ROW_CLASS}>
                   <Link
-                    href={tripHref(t.slug, t.trip_id, at)}
+                    href={tripHref(t.slug, t.trip_id, at, tripParams)}
                     prefetch={false}
                     className={TRIP_ROW_LINK_CLASS}
                   >

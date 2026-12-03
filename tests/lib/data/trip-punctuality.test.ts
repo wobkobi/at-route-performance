@@ -1,6 +1,6 @@
 // tests/lib/data/trip-punctuality.test.ts
 // Which days a window's trip tallies come from (stored or judged live), and the
-// lineage fold that sums a CRL line together with the lines it replaced.
+// per-route sum across a route's timetable versions.
 import { getTripPunctuality, punctualityForSlugs } from "@/lib/data/trip-punctuality";
 import { nzServiceDayRange } from "@/lib/time/service-day";
 import type { PunctualityCounts } from "@/lib/trip/punctuality";
@@ -143,13 +143,18 @@ describe("getTripPunctuality", () => {
 });
 
 describe("punctualityForSlugs", () => {
-  const byRoute = { "STH-201": tally(2), "S-C-201": tally(3), "101-1": tally(5) };
+  const byRoute = {
+    "STH-201": tally(2),
+    "S-C-201": tally(3),
+    "S-C-202": tally(4),
+    "101-1": tally(5),
+  };
 
-  it("sums a CRL line together with the line it replaced", () => {
-    expect(punctualityForSlugs(byRoute, new Set(["S-C"]))).toEqual(tally(5));
+  it("sums every timetable version of a route", () => {
+    expect(punctualityForSlugs(byRoute, new Set(["S-C"]))).toEqual(tally(7));
   });
 
-  it("leaves a retired line on its own", () => {
+  it("keeps a retired line's tallies off its successor", () => {
     expect(punctualityForSlugs(byRoute, new Set(["STH"]))).toEqual(tally(2));
   });
 });

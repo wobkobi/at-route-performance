@@ -10,6 +10,7 @@ import {
   MIN_SAFE_RETENTION_DAYS,
   parseCleanupParams,
   pickLastAppliedCutoff,
+  pickLastAppliedRun,
   runCleanup,
   type CleanupParams,
   type CleanupStore,
@@ -323,6 +324,37 @@ describe("checkCleanupPlan", () => {
     expect(checkCleanupPlan(plan, atLimit, false)).toEqual({ ok: true });
   });
 
+  it("widens the advance allowance by the nights since the last applied run", () => {
+    // Five nights without a run (an outage): the cutoff has moved five days
+    // because time passed, not because the window changed.
+    const plan = planFor(0);
+    const lastCutoff = new Date(plan.cutoff.getTime() - 5 * 86_400_000);
+    const lastRanAt = new Date(now.getTime() - 5 * 86_400_000);
+    expect(checkCleanupPlan(plan, lastCutoff, false)).toMatchObject({ ok: false });
+    expect(checkCleanupPlan(plan, lastCutoff, false, lastRanAt, now)).toEqual({ ok: true });
+  });
+
+  it("still refuses a moved window after a gap", () => {
+    // Three nights since the last run, but the cutoff jumped ten days: the
+    // retention shrank, which the guard is there to catch.
+    const plan = planFor(0);
+    const lastCutoff = new Date(plan.cutoff.getTime() - 10 * 86_400_000);
+    const lastRanAt = new Date(now.getTime() - 3 * 86_400_000);
+    const verdict = checkCleanupPlan(plan, lastCutoff, false, lastRanAt, now);
+    expect(verdict.ok).toBe(false);
+    if (!verdict.ok) {
+      expect(verdict.reason).toBe("cutoffAdvance");
+      expect(verdict.message).toContain("4-day ceiling");
+    }
+  });
+
+  it("keeps the fixed ceiling when the last run was last night", () => {
+    const plan = planFor(0);
+    const lastRanAt = new Date(now.getTime() - 86_400_000);
+    const over = new Date(plan.cutoff.getTime() - (MAX_CUTOFF_ADVANCE_DAYS + 1) * 86_400_000);
+    expect(checkCleanupPlan(plan, over, false, lastRanAt, now).ok).toBe(false);
+  });
+
   it("refuses the 26 September run against a real archive", () => {
     // A worked scenario, not today's numbers: a 14-day window against an archive
     // whose oldest days sit outside it. parseCleanupParams already refuses this
@@ -362,5 +394,24 @@ describe("pickLastAppliedCutoff", () => {
     expect(pickLastAppliedCutoff([{ detail: null }, { detail: "nonsense" }])).toBeNull();
     expect(pickLastAppliedCutoff([{ detail: { applied: true } }])).toBeNull();
     expect(pickLastAppliedCutoff([{ detail: { applied: true, cutoff: "not a date" } }])).toBeNull();
+  });
+});
+
+describe("pickLastAppliedRun", () => {
+  it("carries the applied run's finish time alongside its cutoff", () => {
+    const completedAt = new Date("2026-09-11T14:00:00Z");
+    expect(
+      pickLastAppliedRun([
+        { completedAt: new Date("2026-09-12T14:00:00Z"), detail: { applied: false, dryRun: true } },
+        { completedAt, detail: { applied: true, cutoff: "2026-09-10T16:00:00.000Z" } },
+      ]),
+    ).toEqual({ cutoff: new Date("2026-09-10T16:00:00.000Z"), ranAt: completedAt });
+  });
+
+  it("answers a null finish time when the row has none, and null with no applied run", () => {
+    expect(
+      pickLastAppliedRun([{ detail: { applied: true, cutoff: "2026-09-10T16:00:00.000Z" } }]),
+    ).toEqual({ cutoff: new Date("2026-09-10T16:00:00.000Z"), ranAt: null });
+    expect(pickLastAppliedRun([])).toBeNull();
   });
 });

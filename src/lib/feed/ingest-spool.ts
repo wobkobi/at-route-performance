@@ -32,6 +32,21 @@ export const MAX_DRAIN_PER_RUN = 8;
 const MAX_AGE_MS = MS_PER_DAY;
 
 /**
+ * Most batches the spool keeps, whatever their age. One poll holds at most one
+ * batch every two minutes, so a day of outage is about 720 and the age limit
+ * alone keeps the directory near that. This is the backstop for a cadence gone
+ * wrong (a scheduler firing in a loop), so the volume cannot fill.
+ */
+export const MAX_SPOOL_BATCHES = 1_000;
+
+/**
+ * A `.tmp` file older than this is a put that died between its write and its
+ * rename (a container killed mid-write), never to be finished. A live put
+ * takes milliseconds, so ten minutes cannot catch one in progress.
+ */
+const STALE_TMP_MS = 10 * 60_000;
+
+/**
  * A run stamp older than this means a poll went unrecorded, so the spool may hold
  * what that poll could not write. One and a half of the two-minute cadence: a
  * cron firing a little late must not read as a missed poll, and a wider window
@@ -109,10 +124,31 @@ interface SpoolStore {
   /** The batch's gzipped body, or null when it is gone. */
   read(pathname: string): Promise<Uint8Array | null>;
   del(pathname: string): Promise<void>;
+  /**
+   * Delete batches modified before `cutoff` (epoch ms), the oldest beyond
+   * `keep`, and abandoned `.tmp` files; resolves to the batches deleted.
+   */
+  prune(cutoff: number, keep: number): Promise<number>;
 }
 
 /** Suffix every batch file carries; anything else in the directory is not a batch. */
 const BATCH_EXT = ".json.gz";
+
+/** Suffix of a batch still being written; the rename drops it once the write is complete. */
+const TMP_EXT = ".tmp";
+
+/**
+ * The directory's entries, with a missing directory read as empty: nothing has
+ * been held since the volume was created.
+ * @param dir - The spool directory.
+ * @returns The entry names.
+ */
+async function listDir(dir: string): Promise<string[]> {
+  return readdir(dir).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return [];
+    throw err;
+  });
+}
 
 /**
  * A local directory, one file per batch. Each file is written under a `.tmp`
@@ -141,8 +177,8 @@ function dirStore(dir: string): SpoolStore {
       const target = file(
         name.replace(BATCH_EXT, `-${randomBytes(4).toString("hex")}${BATCH_EXT}`),
       );
-      await writeFile(`${target}.tmp`, body);
-      await rename(`${target}.tmp`, target);
+      await writeFile(`${target}${TMP_EXT}`, body);
+      await rename(`${target}${TMP_EXT}`, target);
     },
     /**
      * List the oldest batches by name. A missing directory is an empty spool:
@@ -151,10 +187,7 @@ function dirStore(dir: string): SpoolStore {
      * @returns The batch files, `.tmp` and anything else left out.
      */
     async list(limit) {
-      const names = await readdir(dir).catch((err: NodeJS.ErrnoException) => {
-        if (err.code === "ENOENT") return [];
-        throw err;
-      });
+      const names = await listDir(dir);
       const batches = names
         .filter((n) => n.endsWith(BATCH_EXT))
         .sort()
@@ -183,7 +216,53 @@ function dirStore(dir: string): SpoolStore {
     async del(pathname) {
       await rm(file(pathname), { force: true });
     },
+    /**
+     * Prune by count, then by age, then the abandoned temp files. Names sort
+     * oldest first (the timestamp leads), so the age pass stats from the front
+     * and stops at the first batch still young enough: on a healthy spool that
+     * is one stat, or none at all when the directory is empty.
+     * @param cutoff - Epoch ms; a batch modified before it is deleted.
+     * @param keep - Most batches to keep, newest first.
+     * @returns Batches deleted.
+     */
+    async prune(cutoff, keep) {
+      const names = await listDir(dir);
+      const batches = names.filter((n) => n.endsWith(BATCH_EXT)).sort();
+      const overCap = Math.max(0, batches.length - keep);
+      let removed = 0;
+      for (const [i, n] of batches.entries()) {
+        if (i >= overCap) {
+          const info = await stat(file(n)).catch(() => null);
+          if (!info || info.mtimeMs >= cutoff) break;
+        }
+        await rm(file(n), { recursive: true, force: true });
+        removed += 1;
+      }
+      const tmpCutoff = Date.now() - STALE_TMP_MS;
+      for (const n of names.filter((x) => x.endsWith(TMP_EXT))) {
+        const info = await stat(file(n)).catch(() => null);
+        if (info && info.mtimeMs < tmpCutoff) await rm(file(n), { force: true });
+      }
+      return removed;
+    },
   };
+}
+
+/**
+ * Prune the spool, logging rather than throwing: a prune that fails costs disk
+ * space for a while, and must not cost the poll or the drain that called it.
+ * @param store - The store to prune.
+ * @returns Batches deleted, or 0 when the prune failed.
+ */
+async function pruneSpool(store: SpoolStore): Promise<number> {
+  try {
+    return await store.prune(Date.now() - MAX_AGE_MS, MAX_SPOOL_BATCHES);
+  } catch (err) {
+    console.error("[SPOOL] Could not prune the spool", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return 0;
+  }
 }
 
 /**
@@ -209,6 +288,10 @@ export function spoolEnabled(): boolean {
  * Hold a poll's writes for a later run. Spooling is best effort: if the disk
  * write fails too, the rows are gone, and saying so in the log is all that is
  * left to do - throwing here would replace one lost poll with a failed run.
+ *
+ * Each write also prunes what has aged out, so an outage that outlasts
+ * {@link MAX_AGE_MS} keeps a rolling day on disk rather than growing until the
+ * database returns, and never more than {@link MAX_SPOOL_BATCHES} batches.
  * @param writes - The writes the database refused, in the order to replay them.
  * @returns True when the batch was stored.
  */
@@ -222,6 +305,8 @@ export async function spoolWrites(writes: SpooledWrite[]): Promise<boolean> {
     // takes 53s at p99 against a 120s cadence - so two of them holding a batch
     // at once must not land on the same name.
     await store.put(`${new Date().toISOString().replace(/[:.]/g, "-")}${BATCH_EXT}`, body);
+    const pruned = await pruneSpool(store);
+    if (pruned > 0) console.warn("[SPOOL] Pruned expired batches", { pruned });
     return true;
   } catch (err) {
     console.error("[SPOOL] Could not hold the batch", {
@@ -325,24 +410,43 @@ export async function writeOrHold(
   return 0;
 }
 
+/** Returned by {@link readBatch} for a batch whose bytes are not a batch. */
+const CORRUPT = Symbol("corrupt");
+
 /**
- * Read a spooled batch back.
+ * Read a spooled batch back. A read that fails (permissions, I/O) throws, so
+ * the drain stops and leaves the batch for a retry; bytes that were read but
+ * do not decompress or parse into a list of writes are {@link CORRUPT}, since
+ * reading them again will not change them.
  * @param store - The store holding it.
  * @param pathname - The batch's key in that store.
- * @returns The writes it holds, or null when it cannot be read.
+ * @returns The writes it holds, null when it is gone, or CORRUPT.
  */
-async function readBatch(store: SpoolStore, pathname: string): Promise<SpooledWrite[] | null> {
+async function readBatch(
+  store: SpoolStore,
+  pathname: string,
+): Promise<SpooledWrite[] | null | typeof CORRUPT> {
   const body = await store.read(pathname);
   if (!body) return null;
-  return JSON.parse(new TextDecoder().decode(gunzipSync(body))) as SpooledWrite[];
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(gunzipSync(body)));
+    return Array.isArray(parsed) ? (parsed as SpooledWrite[]) : CORRUPT;
+  } catch {
+    return CORRUPT;
+  }
 }
 
 /**
  * Replay what the database missed, oldest first, then delete what landed. Stops
  * at the first batch that fails: a database still down will refuse the next one
  * too, and the point of the spool is that nothing is dropped for trying again
- * too eagerly. A batch that cannot be parsed is deleted rather than retried
- * forever - it is already unreadable, so it is not data any more.
+ * too eagerly. A batch that cannot be decompressed or parsed is deleted rather
+ * than retried forever - it is already unreadable, so it is not data any more,
+ * and left in place it would block every batch behind it.
+ *
+ * Expired batches are pruned before the listing, so after a long outage the
+ * {@link MAX_DRAIN_PER_RUN} slots go on batches still worth replaying rather
+ * than on deleting a day's worth of stale ones eight at a time.
  * @param replay - Re-issues one batch's writes; throws if the database refuses.
  * @returns What was replayed, dropped, and whether more is waiting.
  */
@@ -358,6 +462,8 @@ export async function drainSpool(
   };
   const store = spoolStore();
   if (!store) return out;
+
+  out.dropped += await pruneSpool(store);
 
   let batches;
   try {
@@ -381,17 +487,17 @@ export async function drainSpool(
     }
     try {
       const writes = await readBatch(store, batch.pathname);
+      if (writes === CORRUPT) {
+        console.warn("[SPOOL] Discarded an unreadable batch", { pathname: batch.pathname });
+        await store.del(batch.pathname).catch(() => undefined);
+        out.dropped += 1;
+        continue;
+      }
       if (writes) out.rows += await replay(writes);
       await store.del(batch.pathname);
       if (writes) out.replayed += 1;
       else out.dropped += 1;
     } catch (err) {
-      // A parse failure is not worth retrying; a refused write is.
-      if (err instanceof SyntaxError) {
-        await store.del(batch.pathname).catch(() => undefined);
-        out.dropped += 1;
-        continue;
-      }
       console.error("[SPOOL] Replay stopped", {
         pathname: batch.pathname,
         error: err instanceof Error ? err.message : String(err),

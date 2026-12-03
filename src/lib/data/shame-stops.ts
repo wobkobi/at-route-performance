@@ -6,7 +6,7 @@ import { aggregateRows } from "@/lib/data/raw";
 import { getRouteModeMap } from "@/lib/data/routes";
 import { type ShameFilter, worstStopRouteIds } from "@/lib/data/shame-filter";
 import { SHAME_RANKED_LIMIT, cachedTripBoardOfDay } from "@/lib/data/shame-trips";
-import { realDeviationMatchFor } from "@/lib/deviation";
+import { realDeviationMatchFor, unclassifiedRunLevelStages } from "@/lib/deviation";
 import type { Mode } from "@/lib/mode";
 import type { DelayDirection } from "@/lib/rankings";
 import { type SchoolFilter } from "@/lib/school-bus";
@@ -132,6 +132,7 @@ export async function getStopBoardOfDay(
 
       const res = await aggregateRows<RankedStopRow & { hour: number }>("ArrivalEvent", [
         { $match: match },
+        ...unclassifiedRunLevelStages(classified),
         {
           $group: {
             _id: {
@@ -328,6 +329,7 @@ export async function getStopBoardInHours(
 
       const res = await aggregateRows<RankedStopRow>("ArrivalEvent", [
         { $match: match },
+        ...unclassifiedRunLevelStages(classified),
         // The hourly board's bucket, tail rule included (see getStopBoardOfDay).
         {
           $addFields: {
@@ -469,6 +471,7 @@ async function worstStopsForRange(
 
   const res = await aggregateRows<RankedStopRow & { date: string }>("ArrivalEvent", [
     { $match: match },
+    ...unclassifiedRunLevelStages(classified),
     {
       $group: {
         _id: {

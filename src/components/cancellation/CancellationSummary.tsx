@@ -39,9 +39,10 @@ export function CancellationSummary({
   routes,
 }: CancellationSummaryProps): JSX.Element {
   const cells: { label: string; value: number; className?: string; note?: string }[] = [
-    // The three stage cells below partition this one, reinstated included. The
-    // home strip carries the same figure under the same name and note.
-    { label: "Flagged cancelled", value: flagged, note: "Reinstated trips included" },
+    // The three stage cells below partition this one, reinstated included, so the
+    // note says outright that a flag is not a trip that failed to run. The home
+    // strip carries the same figure under the same name and note.
+    { label: "Flagged as cancelled", value: flagged, note: "Includes trips that ran anyway" },
     {
       label: CANCELLATION_LABEL.before,
       value: neverRan,

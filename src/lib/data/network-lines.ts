@@ -79,22 +79,17 @@ async function tripsPerRouteShape(): Promise<RouteShapeTrips[]> {
 }
 
 /**
- * The route ids among `ids` with at least one arrival on record. A route with
- * none (MEX, EVNT) has nothing behind any page it links to, so the map draws no
- * line for it, as it draws none of its vehicles. Grouping on `routeId` alone
- * after a match on it lets the server walk the `(routeId, scheduledAt)` index
- * with a distinct scan: about one key per route, and no documents.
- * @param ids - Route ids.
- * @returns The ids with history.
+ * Route slugs the timetable publishes but the realtime feed never reports, so
+ * every page their line would link to stays empty. MEX's operator is outside
+ * AT's trip updates (its buses show in the vehicle feed, never in an arrival),
+ * and EVNT runs only on event days. The stored GTFS carries no calendar or
+ * realtime flag that could tell either apart from a route that runs, so they
+ * are named here. A list rather than an arrival test because the underlay is
+ * cached for a day here and at the CDN: a test on arrivals, rebuilt before the
+ * first train of the day (or just after a purge), dropped every rail line until
+ * the next rebuild.
  */
-async function routesWithHistory(ids: string[]): Promise<Set<string>> {
-  const res = await aggregateRows<{ _id: string }>(
-    "ArrivalEvent",
-    [{ $match: { routeId: { $in: ids } } }, { $group: { _id: "$routeId" } }],
-    10_000,
-  );
-  return new Set(res.map((r) => r._id));
-}
+const NO_REALTIME_SLUGS: ReadonlySet<string> = new Set(["MEX", "EVNT"]);
 
 /**
  * Every route's road paths, thinned for a whole-network overlay and tagged with
@@ -104,9 +99,10 @@ async function routesWithHistory(ids: string[]): Promise<Set<string>> {
  * Feed-version republishes are folded to one line per slug - both versions of a
  * republished route drive the same road - and a slug's shapes become its paths
  * through {@link routePaths}. School routes draw no line: AT's GTFS zip carries
- * no shapes for them, and the API has no shape endpoint. Nor does a route with no
- * arrival on record ({@link routesWithHistory}); its line appears with the
- * day's rebuild after its first run.
+ * no shapes for them, and the API has no shape endpoint. Nor do the routes the
+ * realtime feed never reports ({@link NO_REALTIME_SLUGS}). Every other route
+ * with a shaped trip in the timetable draws, whether or not it has run yet, so
+ * the answer depends on no arrival.
  * @returns One {@link NetworkLine} per route, buses first so rail and ferry draw on top.
  */
 export async function getNetworkLines(): Promise<NetworkLine[]> {
@@ -123,10 +119,6 @@ export async function getNetworkLines(): Promise<NetworkLine[]> {
       ]);
       const routeById = new Map(routes.map((r) => [r.routeId, r]));
       const pointsById = new Map(shapes.map((s) => [s.id, s.points]));
-      // By slug: a new feed version with no arrivals yet still has its route's history.
-      const recorded = new Set(
-        [...(await routesWithHistory(routes.map((r) => r.routeId)))].map(routeSlug),
-      );
 
       // Gather every stored shape per slug, only where the route's mode is known:
       // a line the mode filter cannot place is a line the map cannot hide. The
@@ -136,7 +128,7 @@ export async function getNetworkLines(): Promise<NetworkLine[]> {
         const route = routeById.get(_id.routeId);
         if (route === undefined || !pointsById.has(_id.shapeId)) continue;
         const slug = routeSlug(_id.routeId);
-        if (!recorded.has(slug)) continue;
+        if (NO_REALTIME_SLUGS.has(slug)) continue;
         let held = bySlug.get(slug);
         if (held === undefined || trips > held.top) {
           // Many long names are only the code again ("125"), which the popup already shows.
@@ -209,7 +201,7 @@ export async function getNetworkLines(): Promise<NetworkLine[]> {
         .filter((l) => l.runs.length > 0)
         .sort((a, b) => MODE_ORDER[a.mode] - MODE_ORDER[b.mode]);
     },
-    ["network-lines-v15"],
+    ["network-lines-v16"],
     { revalidate: DAY_REVALIDATE },
   )();
 }

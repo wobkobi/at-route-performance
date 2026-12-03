@@ -62,7 +62,7 @@ const ICON_ZOOM = 15;
 
 /**
  * From this zoom up to {@link ICON_ZOOM} the canvas dots become bigger filled
- * dots with the mode's glyph in white (ink on early green). They are DOM markers too, drawn as they
+ * dots with the mode's glyph in white. They are DOM markers too, drawn as they
  * come into view; a suburb's view holds a few hundred at most, where the whole
  * region's thousand stay on the canvas as plain dots.
  */
@@ -139,6 +139,7 @@ function linePopupHtml(
  * @param props.modes - The modes whose vehicles and route lines are drawn.
  * @param props.bands - The delay bands whose dots are drawn.
  * @param props.showLines - Whether the route lines are drawn under the dots.
+ * @param props.route - One route's slug to narrow the dots and lines to, or null for every route.
  * @param props.className - Height and size classes.
  * @returns The map container.
  */
@@ -146,11 +147,13 @@ export default function LiveMap({
   modes,
   bands,
   showLines,
+  route = null,
   className,
 }: {
   modes: ReadonlySet<Mode>;
   bands: ReadonlySet<ReadingBand>;
   showLines: boolean;
+  route?: string | null;
   className?: string;
 }): JSX.Element {
   const divRef = useRef<HTMLDivElement | null>(null);
@@ -182,6 +185,11 @@ export default function LiveMap({
   // Why the last locate did not move the map, if it did not.
   const [locateNote, setLocateNote] = useState<string | null>(null);
   const framed = useRef(false);
+  // The route the map was last framed on, so a new route frames once and the
+  // reader's pan and zoom are kept through the polls after it.
+  const framedRoute = useRef<string | null>(null);
+  // On a touch screen one finger scrolls the page and two move the map.
+  const [twoFinger, setTwoFinger] = useState(false);
 
   // Build the map once.
   useEffect(() => {
@@ -191,6 +199,14 @@ export default function LiveMap({
       if (dead || !divRef.current) return;
       const map = createBaseMap(L, divRef.current);
       map.setView(AUCKLAND_CENTRE, BASE_ZOOM);
+      // The map is most of a phone's screen, so a one-finger drag over it would
+      // pan the map and trap the page's scroll. With dragging off, Leaflet drops
+      // its touch-action: none class and the browser scrolls the page; a pinch
+      // still zooms and pans, since Leaflet's touch zoom follows the pinch's centre.
+      if (window.matchMedia("(pointer: coarse)").matches) {
+        map.dragging.disable();
+        setTwoFinger(true);
+      }
       // One canvas for the dots and the road paths both. A canvas only hears
       // clicks on its own element, so paths on a second canvas under the dots'
       // could never be tapped; here the paths are sent to the back of the draw
@@ -349,20 +365,23 @@ export default function LiveMap({
       }
       return [...nearest].sort((a, b) => a[1] - b[1]);
     };
-    // One measure per frame however fast the pointer moves. Leaving one line for
-    // the next schedules the clear and the relight in the same frame, so the
-    // lines in between never flash back.
+    // One measure per frame however fast the pointer moves. The hover is heard on
+    // the map rather than on each path: the canvas only reports the topmost path
+    // under the pointer, so a path's own mouseout fired whenever the pointer
+    // crossed onto a neighbour or left a hairline by a pixel, and the lit routes
+    // flickered. Measuring every move against within() lights exactly the
+    // routes in reach and clears them once none are.
     let frame = 0;
     /**
-     * Light every route within reach of the pointer.
-     * @param e - The pointer on a line.
+     * Light every route within reach of the pointer, or none.
+     * @param e - The pointer over the map.
      */
     const hover = (e: Leaflet.LeafletMouseEvent): void => {
       const at = e.layerPoint;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => light(new Set(within(at).map(([slug]) => slug))));
     };
-    /** Put every lit route back once the pointer is off the lines. */
+    /** Put every lit route back once the pointer leaves the map. */
     const leave = (): void => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => light(new Set()));
@@ -386,6 +405,7 @@ export default function LiveMap({
     // back as it lands: the list comes buses first, and they must end up lowest.
     for (const line of [...lines].reverse()) {
       if (!modes.has(line.mode)) continue;
+      if (route !== null && line.slug !== route) continue;
       for (const run of line.runs) {
         const at: Leaflet.LatLng[] = [];
         for (let i = 0; i + 1 < run.path.length; i += 2) {
@@ -397,20 +417,24 @@ export default function LiveMap({
         if (at.length < 2) continue;
         const path = L.polyline(at, { renderer, color: line.colour });
         path.on("click", pick);
-        path.on("mouseover", hover);
-        path.on("mousemove", hover);
-        path.on("mouseout", leave);
         path.addTo(lineLayer).bringToBack();
         drawn.push({ path, line, slot: run.slot, at });
       }
     }
     place();
     map.on("zoomend", place);
+    map.on("mousemove", hover);
+    // The container's own leave, not the map's mouseout: Leaflet also fires
+    // mouseout on the map whenever the pointer leaves a canvas path.
+    const box = map.getContainer();
+    box.addEventListener("mouseleave", leave);
     return () => {
       cancelAnimationFrame(frame);
       map.off("zoomend", place);
+      map.off("mousemove", hover);
+      box.removeEventListener("mouseleave", leave);
     };
-  }, [lines, modes, ready, showLines]);
+  }, [lines, modes, ready, showLines, route]);
 
   // Redraw on each poll, on a mode change and on a toggle. An open popup closes
   // with its dot; a two-minute redraw is rare enough that keying dots by id is
@@ -421,8 +445,13 @@ export default function LiveMap({
     const { L, map, layer, renderer } = m;
     const colour = bandColours();
     const glyphColour = bandTextColours();
+    // Dots in the dark early green, as the map's key shows them: the bright one
+    // takes a white glyph at only 2.1:1, the dark one at 5.3:1.
+    const dotFill = { ...colour, early: glyphColour.early };
     const glyphs = readGlyphs(glyphRef.current);
-    const shown = vehicles.filter((v) => modes.has(v.mode) && v.stored);
+    const shown = vehicles.filter(
+      (v) => modes.has(v.mode) && v.stored && (route === null || v.slug === route),
+    );
     const drawn = shown
       .map((v) => ({ v, status: vehicleStatus(v.delaySec, v.mode) }))
       .filter(({ status }) => bands.has(status.band));
@@ -451,7 +480,7 @@ export default function LiveMap({
             radius: v.mode === "BUS" ? 4 : 6,
             weight: 1,
             color: PALETTE.surface,
-            fillColor: colour[status.band],
+            fillColor: dotFill[status.band],
             fillOpacity: 0.9,
           })
             .bindPopup(popupHtml(v, status.detail, operatorsRef.current))
@@ -470,11 +499,10 @@ export default function LiveMap({
                 bearing: v.bearing,
               })
             : vehicleDotIcon(L, {
-                fill: colour[status.band],
+                fill: dotFill[status.band],
                 glyph,
-                // White on the bright early green is 2.1:1; ink is 7.5:1, as on the early badge.
-                glyphFill: status.band === "early" ? PALETTE.ink : "#fff",
-                size: v.mode === "BUS" ? 20 : 24,
+                glyphFill: "#fff",
+                size: v.mode === "BUS" ? 26 : 30,
               });
         L.marker([v.lat, v.lon], { icon, keyboard: false })
           .bindPopup(popupHtml(v, status.detail, operatorsRef.current))
@@ -487,15 +515,18 @@ export default function LiveMap({
     // Frame the vehicles once, on the core rather than every outlier (see
     // coreBounds); after that the reader's pan and zoom are kept. Every band
     // counts, so a toggle never decides where the map opens.
+    // A newly picked route is framed the same way, once, on its own vehicles.
     const core = coreBounds(shown.map((v) => [v.lat, v.lon] as const));
-    if (!framed.current && core) {
+    if (core && (!framed.current || (route !== null && framedRoute.current !== route))) {
       framed.current = true;
-      map.fitBounds(L.latLngBounds(core), { padding: [16, 16] });
+      framedRoute.current = route;
+      map.fitBounds(L.latLngBounds(core), { padding: [16, 16], maxZoom: NEAR_MAX_ZOOM - 2 });
     }
+    if (route === null) framedRoute.current = null;
     return () => {
       map.off("moveend", draw);
     };
-  }, [vehicles, modes, bands]);
+  }, [vehicles, modes, bands, route]);
 
   /**
    * Ask for the reader's position and fly to it, marking where they are with a
@@ -570,7 +601,9 @@ export default function LiveMap({
       framed.current = true;
       // Centred on the reader and wide enough for the nearest few vehicles (see
       // nearbyFrame). Short, so the zoom reads as a move rather than a flight.
-      const shown = (vehiclesRef.current ?? []).filter((v) => modes.has(v.mode));
+      const shown = (vehiclesRef.current ?? []).filter(
+        (v) => modes.has(v.mode) && (route === null || v.slug === route),
+      );
       const frame = nearbyFrame(
         [here.lat, here.lng],
         pos.coords.accuracy,
@@ -644,6 +677,13 @@ export default function LiveMap({
           className="absolute right-2.5 bottom-19 z-10 max-w-64 border border-at-border bg-at-surface px-2 py-1 text-xs text-at-ink"
         >
           {locateNote}
+        </p>
+      )}
+      {/* Capped short of Near me beside it, so on a 360px phone the hint wraps
+          onto two lines instead of running under the button. */}
+      {twoFinger && (
+        <p className="pointer-events-none absolute bottom-7 left-2 z-10 max-w-[calc(100%-8rem)] border border-at-border bg-at-surface/90 px-2 py-1 text-xs text-at-muted">
+          Use two fingers to move the map
         </p>
       )}
       {failed && (

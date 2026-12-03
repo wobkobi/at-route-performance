@@ -10,6 +10,11 @@ export interface RouteWeekFigures {
   avg_delay_sec: number | null;
   avg_abs_delay_sec: number | null;
   on_time_pct: number | null;
+  /**
+   * Stops cancelled trips missed, counted inside `events` as rider waits (see
+   * `applyPenalty` in lib/rider-wait.ts); absent or 0 when none were.
+   */
+  missed_stops?: number;
 }
 
 /**
@@ -24,6 +29,7 @@ export function aggregateWeek(days: RouteDay[]): RouteWeekFigures | null {
   if (totalEvents === 0) return null;
   return {
     events: totalEvents,
+    missed_stops: days.reduce((s, d) => s + (d.missed_stops ?? 0), 0),
     avg_delay_sec: weightedMean(days, (d) => d.avg_delay_sec, byEvents),
     avg_abs_delay_sec: weightedMean(days, (d) => d.avg_abs_delay_sec, byEvents),
     on_time_pct: weightedMean(days, (d) => d.on_time_pct, byEvents),

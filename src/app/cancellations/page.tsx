@@ -3,12 +3,16 @@
 // month, split by how the flag played out (never ran, cut short, reinstated),
 // the routes with the most, and the trips themselves linking to their trip
 // pages. The KPI strip, board and list all come from one list of flagged trips,
-// so the mode and school-bus filters flow through all three alike. The day view
-// opens on the same day as every other day page (see resolveShownDay).
+// so the mode and school-bus filters flow through all three alike. A `route`
+// param narrows the strip and the list to one route, answering "was my trip
+// cancelled?" from a route page; the board keeps every route, so another one is
+// a tap away. The day view opens on the same day as every other day page (see
+// resolveShownDay).
 
 import { CancellationSummary } from "@/components/cancellation/CancellationSummary";
 import { CancelledBoard } from "@/components/cancellation/CancelledBoard";
 import { CancelledTripList } from "@/components/cancellation/CancelledTripList";
+import { ChipLink } from "@/components/Chip";
 import { RangeControls } from "@/components/date/RangeControls";
 import { ModeFilter } from "@/components/filter/ModeFilter";
 import { SchoolBusToggle } from "@/components/filter/SchoolBusToggle";
@@ -23,6 +27,7 @@ import {
 } from "@/lib/data";
 import { parseMode } from "@/lib/mode";
 import { listShareCard, pageMetadata, parseListCard } from "@/lib/og";
+import { routeHref } from "@/lib/page/hrefs";
 import { resolveRequestedDay, resolveShownDay } from "@/lib/page/nav";
 import {
   dayRangeNav,
@@ -38,8 +43,10 @@ import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url"
 import { requestNow } from "@/lib/time/request-now";
 import { nzServiceDayString, type DateRange } from "@/lib/time/service-day";
 import { CANCELLATION_STAGES } from "@/lib/trip/cancellation";
+import { tripOriginParams } from "@/lib/trip/origin";
 import { buildHref, stripUnset } from "@/lib/utils";
 import type { Metadata } from "next";
+import Link from "next/link";
 import type { JSX } from "react";
 
 // Not yet converted to a prerendered shell: this segment still reads its
@@ -66,6 +73,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const card = parseListCard("cancellations", (await searchParams) ?? {});
   return pageMetadata({
+    path: "/cancellations",
     title: "Cancellations",
     description: DESCRIPTION,
     card: listShareCard(card),
@@ -83,12 +91,15 @@ interface CancellationsSearchParams {
   mode?: string;
   school?: string;
   stage?: string;
+  /** A route slug to narrow the strip and the trip list to. */
+  route?: string;
 }
 
 /**
  * Cancellations page.
  * @param root0 - Page props.
- * @param root0.searchParams - Window (`window`, `day`, `period`) and filter (`mode`, `school`, `stage`) params.
+ * @param root0.searchParams - Window (`window`, `day`, `period`) and filter (`mode`, `school`,
+ *   `stage`, `route`) params.
  * @returns Page markup.
  */
 export default async function CancellationsPage({
@@ -109,6 +120,9 @@ export default async function CancellationsPage({
   const mode = parseMode(sp.mode);
   const schools = parseSchoolFilter(sp.school);
   const stage = CANCELLATION_STAGES.find((s) => s === sp.stage) ?? null;
+  // A slug's shape only; one that names no route simply matches no trip.
+  const routeFilter =
+    typeof sp.route === "string" && /^[A-Za-z0-9_-]{1,30}$/.test(sp.route) ? sp.route : null;
   const [latest, earliest] = await Promise.all([getLatestEventDate(), getEarliestDataDay(1)]);
 
   let range: DateRange;
@@ -158,14 +172,23 @@ export default async function CancellationsPage({
       b.cancelled - a.cancelled || compareRouteNumbers(routeDisplayName(a), routeDisplayName(b)),
   );
   const modes = new Set(trips.map((t) => t.mode));
+  // The strip and the list narrow to the route; the board above stays whole.
+  const routeTrips = routeFilter ? visible.filter((t) => t.slug === routeFilter) : visible;
+  const routeTrip = routeFilter ? visible.find((t) => t.slug === routeFilter) : undefined;
+  const routeName = routeTrip ? routeDisplayName(routeTrip) : routeFilter;
 
   // The window params ride along on the filter chips; the window controls carry the filters.
   const windowParams = stripUnset(rangeViewParams(window, sp.day ? linkDay : undefined, period));
   const stageParam: Record<string, string> = stage ? { stage } : {};
   const schoolParam = stripUnset({ school: schoolFilterParam(schools) });
-  const modePreserved = { ...windowParams, ...schoolParam, ...stageParam };
-  const schoolPreserved = { ...windowParams, ...(mode ? { mode } : {}), ...stageParam };
-  const stagePreserved = { ...windowParams, ...(mode ? { mode } : {}), ...schoolParam };
+  const routeParam: Record<string, string> = routeFilter ? { route: routeFilter } : {};
+  const modeParam: Record<string, string> = mode ? { mode } : {};
+  const modePreserved = { ...windowParams, ...schoolParam, ...stageParam, ...routeParam };
+  const schoolPreserved = { ...windowParams, ...modeParam, ...stageParam, ...routeParam };
+  const stagePreserved = { ...windowParams, ...modeParam, ...schoolParam, ...routeParam };
+  // Everything but the route, for the board's rows and the chip that clears it.
+  const routelessView = { ...windowParams, ...modeParam, ...schoolParam, ...stageParam };
+  const routeLink = routeLinkParams(window, linkDay, period);
 
   return (
     <main className="space-y-4">
@@ -188,12 +211,24 @@ export default async function CancellationsPage({
         />
       </div>
 
+      {routeFilter && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <ChipLink href={buildHref("/cancellations", routelessView)} active>
+            Route {routeName} only
+            <span className="ml-2 font-normal opacity-80">· Show all</span>
+          </ChipLink>
+          <Link href={routeHref(routeFilter, routeLink)} className="at-link">
+            Route {routeName} page
+          </Link>
+        </div>
+      )}
+
       <CancellationSummary
-        flagged={visible.length}
-        neverRan={visible.filter((t) => t.stage === "before").length}
-        cutShort={visible.filter((t) => t.stage === "mid-trip").length}
-        reinstated={visible.filter((t) => t.stage === "ran").length}
-        routes={byRoute.size}
+        flagged={routeTrips.length}
+        neverRan={routeTrips.filter((t) => t.stage === "before").length}
+        cutShort={routeTrips.filter((t) => t.stage === "mid-trip").length}
+        reinstated={routeTrips.filter((t) => t.stage === "ran").length}
+        routes={routeFilter ? (routeTrips.length > 0 ? 1 : 0) : byRoute.size}
       />
 
       <div className="grid items-start gap-4 md:grid-cols-2">
@@ -201,7 +236,8 @@ export default async function CancellationsPage({
           <CancelledBoard
             rows={boardRows.slice(0, BOARD_ROUTES)}
             total={visible.length}
-            routeParams={routeLinkParams(window, linkDay, period)}
+            hrefOf={(slug) => buildHref("/cancellations", { ...routelessView, route: slug })}
+            activeSlug={routeFilter}
           />
           {boardRows.length > BOARD_ROUTES && (
             <MoreLink
@@ -220,12 +256,13 @@ export default async function CancellationsPage({
         {/* Keyed by what the list shows, so a new window or filter opens it at the first page. */}
         <CancelledTripList
           key={buildHref("", { ...stagePreserved, ...stageParam })}
-          trips={visible}
+          trips={routeTrips}
           multiDay={window !== "day"}
           liveAt={liveAt}
           stage={stage}
           basePath="/cancellations"
           preservedParams={stagePreserved}
+          tripParams={tripOriginParams("cancellations", { ...stagePreserved, ...stageParam })}
         />
       </div>
 

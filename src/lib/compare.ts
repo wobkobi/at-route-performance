@@ -5,6 +5,7 @@
 import type { StopMatch } from "@/lib/data/stop-search";
 import { searchFold } from "@/lib/format";
 import { lineName } from "@/lib/route/line-name";
+import { routeDisplayName, routeSlug, routeSubtitle, type RouteDisplay } from "@/lib/route/slug";
 import type { RouteRow } from "@/types/api";
 
 /** What the compare page lines up side by side. */
@@ -38,6 +39,22 @@ export function stopCandidate(m: StopMatch): CompareCandidate {
 }
 
 /**
+ * A route from the directory (every route AT publishes, with or without data in
+ * a window) as a candidate: its slug, name, line or long name and badge, with no
+ * on-time share.
+ * @param r - The directory route.
+ * @returns The candidate.
+ */
+export function directoryCandidate(r: RouteDisplay): CompareCandidate {
+  return {
+    id: routeSlug(r.routeId),
+    name: routeDisplayName(r),
+    detail: routeSubtitle(r),
+    route: { mode: r.mode, shortName: r.shortName, longName: r.longName, colour: r.colour ?? null },
+  };
+}
+
+/**
  * Route candidates matching a search: an exact short name first, then short
  * names that start with it, then any other match on the long name or the
  * published line or service name ("city link", "southern"). Text is folded by
@@ -47,12 +64,14 @@ export function stopCandidate(m: StopMatch): CompareCandidate {
  * @param options - Route candidates, each with its `route`.
  * @param q - The search text.
  * @param exclude - Ids already being compared.
- * @returns Up to {@link COMPARE_SEARCH_LIMIT} matches.
+ * @param limit - Most matches to return.
+ * @returns Up to `limit` matches, {@link COMPARE_SEARCH_LIMIT} by default.
  */
 export function matchRoutes(
   options: readonly CompareCandidate[],
   q: string,
   exclude: readonly string[],
+  limit: number = COMPARE_SEARCH_LIMIT,
 ): CompareCandidate[] {
   const text = searchFold(q);
   if (!text) return [];
@@ -75,7 +94,7 @@ export function matchRoutes(
     .map((c) => ({ c, score: rank(c) }))
     .filter(({ score }) => score >= 0)
     .sort((a, b) => a.score - b.score)
-    .slice(0, COMPARE_SEARCH_LIMIT)
+    .slice(0, limit)
     .map(({ c }) => c);
 }
 

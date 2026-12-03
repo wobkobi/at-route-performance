@@ -2,12 +2,15 @@
 // Unit tests for the API query schemas and the sanitised issue shape.
 import {
   aggregateQuery,
+  clampStatsWindow,
+  isPathId,
+  MAX_STATS_DAYS,
   queryIssues,
   routeStatsQuery,
   stopsQuery,
   topRoutesQuery,
 } from "@/lib/validate";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("topRoutesQuery", () => {
   it("applies the defaults to an empty query", () => {
@@ -39,28 +42,64 @@ describe("topRoutesQuery", () => {
 });
 
 describe("routeStatsQuery", () => {
+  // Noon NZ on 20 Jan 2027, so "today" is a fixed service day well past the archive start.
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-01-19T23:00:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("reads empty dates as the default window", () => {
     expect(routeStatsQuery.parse({ from: "", to: "" })).toEqual({ range: null, sort: "events" });
   });
 
   it("takes both dates as NZ service days, 4am to the 4am after the last", () => {
-    // NZST is UTC+12 on 1 Sep, so 4am there is 16:00 UTC the day before.
-    expect(routeStatsQuery.parse({ from: "2026-09-01", to: "2026-09-07" }).range).toEqual({
-      start: new Date("2026-08-31T16:00:00Z"),
-      end: new Date("2026-09-07T16:00:00Z"),
+    // NZDT is UTC+13 in January, so 4am NZ is 15:00 UTC the day before.
+    expect(routeStatsQuery.parse({ from: "2027-01-01", to: "2027-01-07" }).range).toEqual({
+      start: new Date("2026-12-31T15:00:00Z"),
+      end: new Date("2027-01-07T15:00:00Z"),
     });
   });
 
-  it("refuses half a window, a backwards one and an overlong one", () => {
-    expect(routeStatsQuery.safeParse({ from: "2026-09-01" }).success).toBe(false);
-    expect(routeStatsQuery.safeParse({ to: "2026-09-01" }).success).toBe(false);
-    expect(routeStatsQuery.safeParse({ from: "2026-09-07", to: "2026-09-01" }).success).toBe(false);
-    expect(routeStatsQuery.safeParse({ from: "2026-01-01", to: "2026-09-01" }).success).toBe(false);
-    expect(routeStatsQuery.safeParse({ from: "2026-02-30", to: "2026-03-02" }).success).toBe(false);
+  it("rejects a lone date, a backwards window, an overlong one and an unreal date", () => {
+    expect(routeStatsQuery.safeParse({ from: "2027-01-01" }).success).toBe(false);
+    expect(routeStatsQuery.safeParse({ to: "2027-01-01" }).success).toBe(false);
+    expect(routeStatsQuery.safeParse({ from: "2027-01-07", to: "2027-01-01" }).success).toBe(false);
+    expect(routeStatsQuery.safeParse({ from: "2026-12-10", to: "2027-01-19" }).success).toBe(false);
+    expect(routeStatsQuery.safeParse({ from: "2027-02-30", to: "2027-03-02" }).success).toBe(false);
+  });
+
+  it("caps a window at MAX_STATS_DAYS service days", () => {
+    expect(MAX_STATS_DAYS).toBe(31);
+    expect(routeStatsQuery.safeParse({ from: "2026-12-10", to: "2027-01-09" }).success).toBe(true);
+    expect(routeStatsQuery.safeParse({ from: "2026-12-10", to: "2027-01-10" }).success).toBe(false);
+  });
+
+  it("clamps both ends into the archive before resolving the range", () => {
+    // A from long before the archive reads as 3 Dec, and a to next year as today.
+    const clamped = routeStatsQuery.parse({ from: "2020-01-01", to: "2027-01-02" }).range;
+    expect(clamped).toEqual(routeStatsQuery.parse({ from: "2026-12-03", to: "2027-01-02" }).range);
+    const future = routeStatsQuery.parse({ from: "2027-01-15", to: "2028-01-01" }).range;
+    expect(future).toEqual(routeStatsQuery.parse({ from: "2027-01-15", to: "2027-01-20" }).range);
   });
 
   it("passes the stop order through", () => {
     expect(routeStatsQuery.parse({ sort: "avg_delay" }).sort).toBe("avg_delay");
+  });
+});
+
+describe("clampStatsWindow", () => {
+  it("raises an early from to the archive start and lowers a late to to today", () => {
+    expect(clampStatsWindow("2026-01-01", "2027-06-01", "2027-01-20")).toEqual({
+      from: "2026-12-03",
+      to: "2027-01-20",
+    });
+    expect(clampStatsWindow("2026-12-05", "2026-12-06", "2027-01-20")).toEqual({
+      from: "2026-12-05",
+      to: "2026-12-06",
+    });
   });
 });
 
@@ -93,6 +132,21 @@ describe("queryIssues", () => {
     for (const issue of issues) {
       expect(Object.keys(issue).sort()).toEqual(["message", "path"]);
       expect(typeof issue.message).toBe("string");
+    }
+  });
+});
+
+describe("isPathId", () => {
+  it("accepts route and stop ids as AT writes them", () => {
+    for (const id of ["NX1", "WEST-201", "133-202409", "1234-a1b2c3", "a.b:c_d"]) {
+      expect(isPathId(id)).toBe(true);
+    }
+    expect(isPathId("x".repeat(64))).toBe(true);
+  });
+
+  it("rejects empty, overlong and punctuated ids", () => {
+    for (const id of ["", "x".repeat(65), "a b", "a/b", "<script>", "a%2Fb", "ab\n"]) {
+      expect(isPathId(id)).toBe(false);
     }
   });
 });

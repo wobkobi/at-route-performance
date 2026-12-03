@@ -1,10 +1,13 @@
 // tests/lib/cron/aggregate.test.ts
 // Unit tests for the pure parts of the nightly rollup: the pipeline shape, the
-// upsert entries (daily and hourly) and the catch-up rule.
+// upsert entries (daily and hourly), the catch-up rule and the completeness read.
 import {
-  CATCH_UP_EXTRA_DAYS,
+  CATCH_UP_LOOKBACK_DAYS,
+  CATCH_UP_MAX_DAYS,
+  catchUpCandidates,
   catchUpDates,
   dailySummaryPipeline,
+  dayRollupComplete,
   daySummarised,
   HOURLY_SUMMARY_INDEXES,
   hourlySummaryPipeline,
@@ -16,16 +19,28 @@ import { NO_DELAY_SOURCE, realDeviationExprFor, UNCLASSIFIED_LIMIT_SEC } from "@
 import { NZ_TZ, nzServiceDayRange } from "@/lib/time/service-day";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { findFirst } = vi.hoisted(() => ({ findFirst: vi.fn() }));
+const { findFirst, hourlyFirst, tallyFirst, vehicleFirst } = vi.hoisted(() => ({
+  findFirst: vi.fn(),
+  hourlyFirst: vi.fn(),
+  tallyFirst: vi.fn(),
+  vehicleFirst: vi.fn(),
+}));
 
 // The module imports the Prisma client and the ghost pass; the pure parts never
-// touch them, and daySummarised needs only this one point read.
-vi.mock("@/lib/db", () => ({ prisma: { dailyRouteSummary: { findFirst } } }));
+// touch them, and daySummarised and dayRollupComplete need only these point reads.
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    dailyRouteSummary: { findFirst },
+    hourlyRouteSummary: { findFirst: hourlyFirst },
+    dailyTripTally: { findFirst: tallyFirst },
+    dailyVehicleSet: { findFirst: vehicleFirst },
+  },
+}));
 
 const range = nzServiceDayRange("2026-09-11");
 
 describe("dailySummaryPipeline", () => {
-  it("matches the day half-open, drops no-delay rows and counts every other event", () => {
+  it("matches the day half-open and drops no-delay rows", () => {
     const [match, group] = dailySummaryPipeline(range, true);
     expect(match).toEqual({
       $match: {
@@ -36,7 +51,15 @@ describe("dailySummaryPipeline", () => {
         source: { $ne: NO_DELAY_SOURCE },
       },
     });
-    expect((group as { $group: { events: unknown } }).$group.events).toEqual({ $sum: 1 });
+    expect((group as { $group: { events?: unknown } }).$group.events).toBeUndefined();
+  });
+
+  it("folds the day's closure filter into the reading match, in both rollups", () => {
+    const closed = { $or: [{ stopId: { $nin: ["a"] } }, { $nor: [{ stopId: { $in: ["a"] } }] }] };
+    const [daily] = dailySummaryPipeline(range, true, closed) as [{ $match: object }];
+    const [hourly] = hourlySummaryPipeline(range, true, closed) as [{ $match: object }];
+    expect(daily.$match).toMatchObject(closed);
+    expect(hourly).toEqual(daily);
   });
 
   it("guards every divisor and carries no percentile stage", () => {
@@ -53,12 +76,13 @@ describe("dailySummaryPipeline", () => {
     expect(unclassified).toContain(String(UNCLASSIFIED_LIMIT_SEC));
   });
 
-  it("counts every event but rates only the real readings", () => {
-    const group = (dailySummaryPipeline(range, true)[1] as { $group: Record<string, unknown> })
-      .$group;
-    // The total stays every row, so a route with ghost readings is not pushed
-    // below the rankings threshold.
-    expect(group.events).toEqual({ $sum: 1 });
+  it("counts and rates only the real readings", () => {
+    const pipeline = dailySummaryPipeline(range, true);
+    const group = (pipeline[1] as { $group: Record<string, unknown> }).$group;
+    // The stored arrivals are the rates' own denominator, so the event-weighted
+    // merge across days and with cancellation penalties weighs what was rated.
+    const project = pipeline.at(-1) as { $project: Record<string, unknown> };
+    expect(project.$project.events).toBe("$_plausible");
     // Each counter carries the same guard the delay averages already use.
     const plausible = JSON.stringify(realDeviationExprFor(true));
     expect(JSON.stringify(group.on_time_strict)).toContain(plausible);
@@ -204,11 +228,12 @@ describe("catchUpDates", () => {
     ).toEqual(["2026-09-10", "2026-09-11", "2026-09-12"]);
   });
 
-  it("skips an unsummarised day with no events, such as one the purge emptied", () => {
+  it("skips an incomplete day with no events, such as one the purge emptied", () => {
+    const open = new Set(["2026-09-10", "2026-09-11"]);
     expect(
       catchUpDates(
         "2026-09-12",
-        () => false,
+        (d) => !open.has(d),
         (d) => d !== "2026-09-10",
       ),
     ).toEqual(["2026-09-11", "2026-09-12"]);
@@ -224,20 +249,70 @@ describe("catchUpDates", () => {
       },
       () => true,
     );
-    expect(seen).toHaveLength(CATCH_UP_EXTRA_DAYS);
-    expect(seen).toEqual(["2026-09-10", "2026-09-11"]);
+    expect(seen).toHaveLength(CATCH_UP_LOOKBACK_DAYS);
+    expect(seen[0]).toBe("2026-08-13");
+    expect(seen.at(-1)).toBe("2026-09-11");
+  });
+
+  it("takes at most the configured number of earlier days, oldest first", () => {
+    const dates = catchUpDates(
+      "2026-12-02",
+      () => false,
+      () => true,
+    );
+    expect(dates).toHaveLength(CATCH_UP_MAX_DAYS + 1);
+    expect(dates).toEqual(["2026-11-02", "2026-11-03", "2026-11-04", "2026-12-02"]);
   });
 
   it("steps by service date across a DST switch", () => {
-    // 28 Sep 2026 is the day after NZDT starts; the two earlier dates are still
+    // 28 Sep 2026 is the day after NZDT starts; the earlier dates are still
     // one calendar day apart each.
     expect(
       catchUpDates(
         "2026-09-28",
         () => false,
         () => true,
+        2,
       ),
     ).toEqual(["2026-09-26", "2026-09-27", "2026-09-28"]);
+  });
+});
+
+describe("catchUpCandidates", () => {
+  it("lists the lookback days before yesterday, oldest first", () => {
+    expect(catchUpCandidates("2026-09-12", 3)).toEqual(["2026-09-09", "2026-09-10", "2026-09-11"]);
+  });
+});
+
+describe("dayRollupComplete", () => {
+  beforeEach(() => {
+    for (const fn of [findFirst, hourlyFirst, tallyFirst, vehicleFirst]) {
+      fn.mockReset();
+      fn.mockResolvedValue({ id: "x" });
+    }
+  });
+
+  it("is complete when the summary, the hourly rows and both day markers are in place", async () => {
+    await expect(dayRollupComplete("2026-09-11")).resolves.toBe(true);
+    const day = nzServiceDayRange("2026-09-11");
+    const where = { date: { gte: day.start, lt: day.end } };
+    expect(findFirst).toHaveBeenCalledWith({ where, select: { id: true } });
+    expect(hourlyFirst).toHaveBeenCalledWith({ where, select: { id: true } });
+    expect(tallyFirst).toHaveBeenCalledWith({
+      where: { ...where, routeId: "*" },
+      select: { id: true },
+    });
+    expect(vehicleFirst).toHaveBeenCalledWith({
+      where: { ...where, routeId: "*" },
+      select: { id: true },
+    });
+  });
+
+  it("is incomplete when any one pass left its rows or marker missing", async () => {
+    for (const fn of [findFirst, hourlyFirst, tallyFirst, vehicleFirst]) {
+      fn.mockResolvedValueOnce(null);
+      await expect(dayRollupComplete("2026-09-11")).resolves.toBe(false);
+    }
   });
 });
 

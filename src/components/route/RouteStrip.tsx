@@ -33,7 +33,7 @@ import {
 import type { StopSplit } from "@/lib/strip/stop-split";
 import { stripView, type HalfTone, type StripView } from "@/lib/strip/view";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
 
 /** Where a column's drawing sits: the first ring centred in the first row, the line in from the left. */
@@ -49,12 +49,16 @@ const NAME_GAP = 18;
 /** A strip shorter than this stays one column on a wide screen, since two would be stubs. */
 const WIDE_MIN_ROWS = 16;
 
-/** Stroke class for each half-ring tone. */
+/**
+ * Stroke class for each half-ring tone. Early is the strong green and no data is
+ * muted, since the brand green (2.12:1) and the border grey (1.37:1) fall short
+ * of the 3:1 a ring needs on white to be told apart.
+ */
 const HALF_STROKE: Record<HalfTone, string> = {
   late: "stroke-at-late",
-  early: "stroke-at-early",
+  early: "stroke-at-early-strong",
   ontime: "stroke-at-ontime",
-  none: "stroke-at-border",
+  none: "stroke-at-muted",
   unserved: "stroke-at-muted/60",
   closed: "stroke-at-muted/60",
 };
@@ -111,6 +115,10 @@ export interface RouteStripProps {
   marks: StripMarks | null;
   /** The day a stop's link opens on, or undefined for today or the week. */
   stopDay?: string;
+  /** The week or month window a stop's link opens on, or undefined for the day view. */
+  stopWindow?: string;
+  /** The week's or month's period a stop's link opens on, or undefined for the rolling default. */
+  stopPeriod?: string;
   /** Drawn in a half-width column, where two columns of stops would crush the names. */
   narrow?: boolean;
 }
@@ -131,6 +139,8 @@ export interface RouteStripProps {
  * @param props.alertRows - Rows named in a live alert.
  * @param props.marks - The day's closures and detours, or null.
  * @param props.stopDay - The day a stop's link opens on.
+ * @param props.stopWindow - The week or month window a stop's link opens on.
+ * @param props.stopPeriod - The period a stop's link opens on.
  * @param props.narrow - Keep to one column at every width.
  * @returns The diagram section.
  */
@@ -142,9 +152,10 @@ export function RouteStrip({
   alertRows,
   marks,
   stopDay,
+  stopWindow,
+  stopPeriod,
   narrow = false,
 }: RouteStripProps): JSX.Element {
-  const router = useRouter();
   const searchParams = useSearchParams();
   // Seeded from the live URL, since Back restores a page rendered before `ver` was written.
   // Only a key with a chip on screen counts: a minor version has none, and neither does a route
@@ -155,9 +166,14 @@ export function RouteStrip({
     return majors.length > 1 && majors.some((v) => v.key === ver) ? ver : null;
   });
   useUrlParam("ver", version);
-  // The one row in the tab order (roving tabindex), so a 60-stop route is one tab stop.
-  const [active, setActive] = useState(0);
-  const refs = useRef<Record<"one" | "two", Array<HTMLLIElement | null>>>({ one: [], two: [] });
+  // The rows whose stop has a page, the only ones focus can rest on.
+  const linked = useMemo(() => strip.rows.flatMap((r, i) => (r.stopIds[0] ? [i] : [])), [strip]);
+  // The one link in the tab order (roving tabindex), so a 60-stop route is one tab stop.
+  const [active, setActive] = useState(() => linked[0] ?? -1);
+  const refs = useRef<Record<"one" | "two", Array<HTMLAnchorElement | null>>>({
+    one: [],
+    two: [],
+  });
 
   const view = useMemo(
     () => stripView({ strip, split, version, mode, marks }),
@@ -213,34 +229,30 @@ export function RouteStrip({
    */
   const hrefOf = (i: number): string | null => {
     const id = strip.rows[i]?.stopIds[0];
-    return id ? stopHref(id, { day: stopDay }) : null;
+    return id ? stopHref(id, { day: stopDay, window: stopWindow, period: stopPeriod }) : null;
   };
 
   /**
-   * Step along the rows from the keyboard: the arrows move one stop, Home and End to either end,
-   * and Enter opens the focused stop (its name is a link kept out of the tab order).
+   * Step along the stop links from the keyboard: the arrows move one stop, Home and End to either
+   * end. A row with no stop page has no link and is stepped over; Enter and a click are the link's
+   * own.
    * @param e - The key event.
    * @param layout - Which copy of the strip has focus.
    * @param i - The focused row.
    */
-  const onKey = (e: KeyboardEvent<HTMLLIElement>, layout: "one" | "two", i: number): void => {
-    if (e.key === "Enter") {
-      const href = hrefOf(i);
-      if (href) router.push(href);
-      return;
-    }
-    const last = strip.rows.length - 1;
+  const onKey = (e: KeyboardEvent<HTMLAnchorElement>, layout: "one" | "two", i: number): void => {
+    const at = linked.indexOf(i);
     const to =
       e.key === "ArrowDown" || e.key === "ArrowRight"
-        ? Math.min(i + 1, last)
+        ? linked[Math.min(at + 1, linked.length - 1)]
         : e.key === "ArrowUp" || e.key === "ArrowLeft"
-          ? Math.max(i - 1, 0)
+          ? linked[Math.max(at - 1, 0)]
           : e.key === "Home"
-            ? 0
+            ? linked[0]
             : e.key === "End"
-              ? last
-              : null;
-    if (to == null) return;
+              ? linked.at(-1)
+              : undefined;
+    if (to === undefined) return;
     e.preventDefault();
     refs.current[layout][to]?.focus();
   };
@@ -290,7 +302,8 @@ export function RouteStrip({
       )}
       {!split && (
         <p className="mb-3 text-xs text-at-muted">
-          Figures per stop are kept for a single day, so the week draws the line without them.
+          Figures per stop are kept for a single day, so a week or month draws the line without
+          them.
         </p>
       )}
       <div data-dir={side ?? undefined} className="group/strip">
@@ -337,10 +350,10 @@ export function RouteStrip({
  * @param props.figures - Whether there are figures per stop to show.
  * @param props.nameX - Where the names start (px).
  * @param props.alerts - Keys of the rows an alert names.
- * @param props.active - The row in the tab order.
- * @param props.setRef - Keeps each row's element, for moving focus.
+ * @param props.active - The row whose link is in the tab order.
+ * @param props.setRef - Keeps each row's link, for moving focus.
  * @param props.onFocusRow - Makes a focused row the one in the tab order.
- * @param props.onKey - Steps along the rows.
+ * @param props.onKey - Steps along the links.
  * @param props.hrefOf - A row's stop page, or null.
  * @returns The column.
  */
@@ -368,9 +381,9 @@ function Column({
   nameX: number;
   alerts: ReadonlySet<string>;
   active: number;
-  setRef: (i: number, el: HTMLLIElement | null) => void;
+  setRef: (i: number, el: HTMLAnchorElement | null) => void;
   onFocusRow: (i: number) => void;
-  onKey: (e: KeyboardEvent<HTMLLIElement>, i: number) => void;
+  onKey: (e: KeyboardEvent<HTMLAnchorElement>, i: number) => void;
   hrefOf: (i: number) => string | null;
 }): JSX.Element {
   const rowsH = col.rows.length * STRIP_ROW;
@@ -484,8 +497,10 @@ function Column({
               // rather than cutting it to a few letters. Wider, one line: a clamp,
               // not truncate, since Chrome still breaks at a wbr under nowrap.
               "line-clamp-2 text-xs sm:line-clamp-1 sm:text-sm",
+              // Off the picked version: muted and italic, so it recedes by shape as well as tone
+              // and the name stays readable.
               row.state !== "on"
-                ? "text-at-muted/50"
+                ? "text-at-muted italic"
                 : row.bothWays
                   ? "font-medium text-at-ink"
                   : "text-at-muted",
@@ -493,31 +508,30 @@ function Column({
               row.struck && "line-through",
             );
             return (
-              <li
-                key={index}
-                ref={(el) => setRef(index, el)}
-                tabIndex={index === active ? 0 : -1}
-                onFocus={() => onFocusRow(index)}
-                onKeyDown={(e) => onKey(e, index)}
-                className="col-span-full grid grid-cols-subgrid items-center"
-              >
-                <span className="sr-only">{row.sentence}</span>
+              <li key={index} className="col-span-full grid grid-cols-subgrid items-center">
                 {href ? (
-                  // Out of the tab order and hidden from screen readers: the row is the focus
-                  // stop and reads the sentence above, and Enter on it follows this link.
+                  // The row's focus stop: a link named by the row's sentence, which holds the
+                  // name, so the visible name is hidden from screen readers to avoid reading it
+                  // twice.
                   <Link
                     href={href}
-                    tabIndex={-1}
-                    aria-hidden
+                    ref={(el) => setRef(index, el)}
+                    tabIndex={index === active ? 0 : -1}
+                    onFocus={() => onFocusRow(index)}
+                    onKeyDown={(e) => onKey(e, index)}
                     style={{ marginLeft: nameX }}
                     className={cn(nameClass, "hover:text-at-shore hover:underline")}
                   >
-                    {breakable(row.name)}
+                    <span className="sr-only">{row.sentence}</span>
+                    <span aria-hidden>{breakable(row.name)}</span>
                   </Link>
                 ) : (
-                  <span aria-hidden style={{ paddingLeft: nameX }} className={nameClass}>
-                    {breakable(row.name)}
-                  </span>
+                  <>
+                    <span className="sr-only">{row.sentence}</span>
+                    <span aria-hidden style={{ paddingLeft: nameX }} className={nameClass}>
+                      {breakable(row.name)}
+                    </span>
+                  </>
                 )}
                 {figures && (
                   <span
@@ -701,7 +715,7 @@ function StripKey({
   if (perStop && view.present.none) {
     entries.push({
       key: "none",
-      swatch: halves({ cls: "stroke-at-ontime" }, { cls: "stroke-at-border" }),
+      swatch: halves({ cls: "stroke-at-ontime" }, { cls: "stroke-at-muted" }),
       label: "Grey: no arrivals recorded",
     });
   }

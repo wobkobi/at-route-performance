@@ -2,7 +2,7 @@
 // Board listing the routes that cancelled the most trips in a
 // window. A cancelled trip records no arrival, so the other boards only see it
 // as the wait for the next trip (lib/rider-wait.ts); this one counts the trips
-// themselves.
+// themselves. Each row opens the Cancellations list narrowed to its route.
 
 import { ModeIcon } from "@/components/ModeIcon";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -11,7 +11,6 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
 import type { CancelledRouteRow } from "@/lib/data";
 import { plural } from "@/lib/format";
-import { type LinkQuery, routeHref } from "@/lib/page/hrefs";
 import { RANK_CLASS, ROUTE_NAME_CLASS } from "@/lib/page/row";
 import { routeDisplayName, routeSubtitle } from "@/lib/route/slug";
 import Link from "next/link";
@@ -23,11 +22,10 @@ export interface CancelledBoardProps {
   rows: CancelledRouteRow[];
   /** Total cancellations in the window, including routes below the cut. */
   total: number;
-  /**
-   * Params each route link carries so the route opens on the window being
-   * viewed, built by `routeLinkParams`. Omit for the route's default view.
-   */
-  routeParams?: LinkQuery;
+  /** A row's link: the Cancellations list narrowed to that route, in the window being viewed. */
+  hrefOf: (slug: string) => string;
+  /** The route the page is narrowed to, marked on its row; null for none. */
+  activeSlug?: string | null;
 }
 
 /**
@@ -35,10 +33,16 @@ export interface CancelledBoardProps {
  * @param props - Component props.
  * @param props.rows - Routes with cancellations, most first.
  * @param props.total - Total cancellations in the window.
- * @param props.routeParams - Params each route link carries (optional).
+ * @param props.hrefOf - A row's link, by route slug.
+ * @param props.activeSlug - The route the page is narrowed to, if any.
  * @returns The board element.
  */
-export function CancelledBoard({ rows, total, routeParams }: CancelledBoardProps): JSX.Element {
+export function CancelledBoard({
+  rows,
+  total,
+  hrefOf,
+  activeSlug = null,
+}: CancelledBoardProps): JSX.Element {
   return (
     <Panel>
       <header className="flex items-baseline justify-between gap-3 border-b border-at-border px-4 py-3">
@@ -59,8 +63,13 @@ export function CancelledBoard({ rows, total, routeParams }: CancelledBoardProps
             return (
               <li key={r.slug}>
                 <Link
-                  href={routeHref(r.slug, routeParams)}
-                  className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-at-shore-pale"
+                  href={hrefOf(r.slug)}
+                  scroll={false}
+                  aria-current={r.slug === activeSlug ? "true" : undefined}
+                  className={cn(
+                    "group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-at-shore-pale",
+                    r.slug === activeSlug && "bg-at-shore-pale",
+                  )}
                 >
                   <span className={RANK_CLASS}>{i + 1}</span>
                   <ModeIcon

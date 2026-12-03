@@ -59,12 +59,14 @@ import {
   type ShameSearchParams,
 } from "@/lib/page/shame";
 import { routeDisplayName } from "@/lib/route/slug";
+import { schoolFilterParam } from "@/lib/school-bus";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
 import { nzClockTime } from "@/lib/time/format";
 import { requestServiceDay } from "@/lib/time/request-now";
 import { nzHourLabel, serviceDayLabel, type DateRange } from "@/lib/time/service-day";
 import { hoursInRange, type HourRange } from "@/lib/time/time-of-day";
 import { boundFor } from "@/lib/trip/departure-label";
+import { tripOriginParams } from "@/lib/trip/origin";
 import type { ShameTrip } from "@/types/dashboard";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -102,6 +104,7 @@ export async function generateMetadata({
   const description =
     "The most off-schedule trip of each hour or day on Auckland's buses, trains and ferries.";
   return pageMetadata({
+    path: BASE,
     title: hours ? rankedTitle(hours) : shameHeading("trip", view),
     description,
     card: hours ? { title: rankedTitle(hours), path: cardPath(card) } : listShareCard(card),
@@ -112,12 +115,31 @@ const BASE = "/shame/trip";
 
 /**
  * Trip-page href for a shamed run, scoped to the run's own instant so the
- * timeline resolves to that day's run.
+ * timeline resolves to that day's run, and carrying the board it was opened
+ * from so the trip page's back link returns to it.
  * @param t - The shamed run.
+ * @param origin - The board's origin params, from {@link tripOriginParams}.
  * @returns The trip-page URL.
  */
-function shamedTripHref(t: ShameTrip): string {
-  return tripHref(t.routeId, t.trip_id, t.scheduled_start);
+function shamedTripHref(t: ShameTrip, origin: Record<string, string>): string {
+  return tripHref(t.routeId, t.trip_id, t.scheduled_start, origin);
+}
+
+/**
+ * The origin params a trip link off this board carries: its window and filters.
+ * @param window - The board's window params (`day`, or `window` and `period`).
+ * @param filter - The board's mode and school filter.
+ * @returns The params.
+ */
+function boardOrigin(
+  window: Record<string, string | undefined>,
+  filter: ShameFilter,
+): Record<string, string> {
+  return tripOriginParams("shame", {
+    ...window,
+    mode: filter.mode,
+    school: schoolFilterParam(filter.schools),
+  });
 }
 
 /**
@@ -145,16 +167,19 @@ function TripDetail({ t }: { t: ShameTrip }): JSX.Element {
  * @param root0.range - The active window.
  * @param root0.filter - Active mode/school filter.
  * @param root0.periodWhen - The period as the words that follow "in" ("the last 7 days").
+ * @param root0.origin - Origin params each trip link carries, for the trip page's way back.
  * @returns The populated board.
  */
 async function TripRangeBoard({
   range,
   filter,
   periodWhen,
+  origin,
 }: {
   range: DateRange;
   filter: ShameFilter;
   periodWhen: string;
+  origin: Record<string, string>;
 }): Promise<JSX.Element> {
   const shame = await getTripBoardOfWeek(range, filter, PERIOD_REVALIDATE);
   const worstKey = shame.worst?.date ?? null;
@@ -182,13 +207,13 @@ async function TripRangeBoard({
               linkLabel={`Worst ${SHAME_RANKED_LIMIT} trips on ${serviceDayLabel(t.date)}`}
             />
           ) : (
-            <span className="w-16 shrink-0" />
+            <span className="w-20 shrink-0" />
           )
         }
       >
         <ShameRowBody
           route={t}
-          subject={<ShameSubjectLink href={shamedTripHref(t)}>{name}</ShameSubjectLink>}
+          subject={<ShameSubjectLink href={shamedTripHref(t, origin)}>{name}</ShameSubjectLink>}
           worst={isWorst}
           flame={
             dayCount > 1 && (
@@ -227,6 +252,7 @@ async function TripRangeBoard({
  * @param root0.filter - Active mode/school filter.
  * @param root0.dayWhen - The day as the row copy names it ("today" / "that day").
  * @param root0.linkDay - The shown day's param for links, or undefined for today.
+ * @param root0.origin - Origin params each trip link carries, for the trip page's way back.
  * @returns The board.
  */
 async function TripDayBoard({
@@ -235,12 +261,14 @@ async function TripDayBoard({
   filter,
   dayWhen,
   linkDay,
+  origin,
 }: {
   range: DateRange;
   serviceDate: string;
   filter: ShameFilter;
   dayWhen: string;
   linkDay: string | undefined;
+  origin: Record<string, string>;
 }): Promise<JSX.Element> {
   const [shame, dayHours] = await Promise.all([
     getTripBoardOfDay(range, filter, TODAY_REVALIDATE),
@@ -282,7 +310,7 @@ async function TripDayBoard({
       >
         <ShameRowBody
           route={t}
-          subject={<ShameSubjectLink href={shamedTripHref(t)}>{name}</ShameSubjectLink>}
+          subject={<ShameSubjectLink href={shamedTripHref(t, origin)}>{name}</ShameSubjectLink>}
           worst={isWorst}
           flame={
             <ShameDayFlameSlot
@@ -329,6 +357,7 @@ async function TripDayBoard({
  * @param root0.serviceDate - The shown service date.
  * @param root0.filter - Active mode/school filter.
  * @param root0.hours - The part of the day.
+ * @param root0.origin - Origin params each trip link carries, for the trip page's way back.
  * @returns The board.
  */
 async function TripHoursBoard({
@@ -336,11 +365,13 @@ async function TripHoursBoard({
   serviceDate,
   filter,
   hours,
+  origin,
 }: {
   range: DateRange;
   serviceDate: string;
   filter: ShameFilter;
   hours: HourRange;
+  origin: Record<string, string>;
 }): Promise<JSX.Element> {
   const { rows, total } = await getTripBoardInHours(range, filter, hours, TODAY_REVALIDATE);
   const crowned = isCrownable(rows[0] ?? null);
@@ -355,7 +386,7 @@ async function TripHoursBoard({
     const rank = rows.indexOf(t) + 1;
     const isWorst = crowned && rank === 1;
     return (
-      <Link href={shamedTripHref(t)} className={cn(ctx.anchorClass, isWorst && "at-worst")}>
+      <Link href={shamedTripHref(t, origin)} className={cn(ctx.anchorClass, isWorst && "at-worst")}>
         <ShameRankLabel rank={rank} />
         <ShameRowBody
           route={t}
@@ -445,6 +476,7 @@ export default async function TripShamePage({
             range={activeRange}
             filter={filter}
             periodWhen={periodInPhrase(periodNoun, periodParam)}
+            origin={boardOrigin(rangeNav, filter)}
           />
         </Suspense>
       </main>
@@ -487,7 +519,13 @@ export default async function TripShamePage({
       />
       <Suspense fallback={<LoadingBlock label="Loading the board" />}>
         {hours ? (
-          <TripHoursBoard range={range} serviceDate={serviceDate} filter={filter} hours={hours} />
+          <TripHoursBoard
+            range={range}
+            serviceDate={serviceDate}
+            filter={filter}
+            hours={hours}
+            origin={boardOrigin({ day: linkDay, hours: shameHoursParam(hours) }, filter)}
+          />
         ) : (
           <TripDayBoard
             range={range}
@@ -495,6 +533,7 @@ export default async function TripShamePage({
             filter={filter}
             dayWhen={windowPhrase(dayNav, null)}
             linkDay={linkDay}
+            origin={boardOrigin({ day: linkDay }, filter)}
           />
         )}
       </Suspense>

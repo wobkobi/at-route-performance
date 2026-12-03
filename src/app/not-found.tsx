@@ -1,6 +1,7 @@
 // src/app/not-found.tsx
-// Global 404 page: a directory of every page, and a way on to the route list.
+// Global 404 page: a search box, a directory of every page, and a way on to the route list.
 
+import { SiteSearch } from "@/components/layout/SiteSearch";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { SITE_PAGES } from "@/lib/page/site-nav";
@@ -51,10 +52,11 @@ const ALL_ROUTES_HREF = buildHref("/routes", viewQuery("all"));
  * Global 404 page - rendered by Next.js when `notFound()` is called from any
  * route or stop page, or when a path matches no route segment.
  *
- * It links to the route list rather than listing the routes itself. Next.js
- * sends a layout's not-found tree with every page it renders, so that
- * `notFound()` can show without a round trip, and a list of every route made
- * that tree most of what each page sent.
+ * It links to the route list and offers the site search rather than listing
+ * the routes itself. Next.js sends a layout's not-found tree with every page it
+ * renders, so that `notFound()` can show without a round trip, and a list of
+ * every route made that tree most of what each page sent. The search fetches
+ * the route list only once something is typed into it.
  * @returns 404 markup.
  */
 export default function NotFound(): JSX.Element {
@@ -70,6 +72,7 @@ export default function NotFound(): JSX.Element {
           subtitle="That address does not match a page, a route or a stop. Everything the site has is below."
           className="justify-center"
         />
+        <SiteSearch size="hero" className="w-full max-w-xl text-left" />
       </div>
 
       {/* Page directory */}
@@ -92,11 +95,11 @@ export default function NotFound(): JSX.Element {
       <section className="space-y-3">
         <SectionHeading>All routes</SectionHeading>
         <p className="text-sm text-at-muted">
-          Looking for a route?{" "}
+          Search above by route number, name or stop, or see{" "}
           <Link href={ALL_ROUTES_HREF} className="at-link font-semibold">
-            Every route
+            every route
           </Link>{" "}
-          is on the Routes page, school buses included.
+          on the Routes page, school buses included.
         </p>
       </section>
     </main>

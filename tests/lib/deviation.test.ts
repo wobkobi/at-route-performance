@@ -5,12 +5,16 @@ import {
   arrivalWriteStages,
   GHOST_GAP_SEC,
   isGhostDeviation,
+  isPrediction,
   NO_DELAY_SOURCE,
   realDeviationExprFor,
   realDeviationMatchFor,
   runDeviationLevel,
+  runLevelExpr,
+  runLevelFromBests,
   type TripObservation,
   UNCLASSIFIED_LIMIT_SEC,
+  unclassifiedRunLevelStages,
 } from "@/lib/deviation";
 import { describe, expect, it } from "vitest";
 
@@ -53,6 +57,49 @@ describe("runDeviationLevel", () => {
 
   it("returns null with nothing to go on", () => {
     expect(runDeviationLevel([])).toBeNull();
+  });
+});
+
+describe("runLevelFromBests", () => {
+  // Route 161, 1088-16103-36300-2-59d36ede on 3 Dec 2026: the same bus's next
+  // cycle overwrote 7 of 12 stops, so the ghost side is the majority.
+  const ROUTE_161 = [-6, 3338, -24, 3220, -90, 3271, -103, 3239, -139, 3201, 3476, 3481];
+
+  it("takes the side nearest the schedule when a ghost cycle holds most stops", () => {
+    const level = runLevelFromBests(ROUTE_161) as number;
+    expect(level).toBe(-90);
+    expect(ROUTE_161.filter((d) => !isGhostDeviation(d, level))).toEqual([
+      -6, -24, -90, -103, -139,
+    ]);
+  });
+
+  it("keeps the run when a single ghost sits a cycle early", () => {
+    expect(runLevelFromBests([-3645, 20, 60, 90, 120, 156])).toBe(90);
+  });
+
+  it("is the plain upper median when nothing splits", () => {
+    expect(runLevelFromBests([0, 300, 600, 900, 1200, 1500])).toBe(900);
+    expect(runLevelFromBests([4100, 4200, 4260, 4320])).toBe(4260);
+    expect(runLevelFromBests([55, 60, 62, 65, 70, 2765, 2766])).toBe(65);
+  });
+
+  it("splits only past the ghost gap, which is exclusive", () => {
+    expect(runLevelFromBests([0, 10, GHOST_GAP_SEC + 10, GHOST_GAP_SEC + 20])).toBe(
+      GHOST_GAP_SEC + 10,
+    );
+    expect(runLevelFromBests([0, 10, GHOST_GAP_SEC + 11, GHOST_GAP_SEC + 20])).toBe(10);
+  });
+
+  it("bounds the anchor's side on both sides of a three-way split", () => {
+    expect(runLevelFromBests([-6000, -5900, 30, 40, 50, 6000, 6100, 6200, 6300])).toBe(40);
+  });
+
+  it("breaks a tie for nearest the schedule towards the lower reading", () => {
+    expect(runLevelFromBests([-1400, -1450, 1400, 1450])).toBe(-1400);
+  });
+
+  it("returns null with nothing to go on", () => {
+    expect(runLevelFromBests([])).toBeNull();
   });
 });
 
@@ -133,11 +180,12 @@ describe("arrivalWriteStages", () => {
   }
 
   it("calls block reuse only for a different, named vehicle a cycle away", () => {
-    const [reuse] = arrivalWriteStages(write());
+    const [, reuse] = arrivalWriteStages(write());
     expect(reuse).toEqual({
       $set: {
         _reuse: {
           $and: [
+            { $not: ["$_stale"] },
             { $ne: [{ $type: "$vehicleId" }, "missing"] },
             { $ne: ["22097", null] },
             { $ne: ["$vehicleId", "22097"] },
@@ -148,15 +196,23 @@ describe("arrivalWriteStages", () => {
     });
   });
 
-  it("compares magnitudes only on a reuse, and takes the write otherwise", () => {
-    const [, take] = arrivalWriteStages(write());
+  it("refuses a stale write, compares magnitudes only on a reuse, and takes the write otherwise", () => {
+    const [, , take] = arrivalWriteStages(write());
     expect(take).toEqual({
-      $set: { _take: { $cond: ["$_reuse", { $lt: [3646, { $abs: "$deviationSec" }] }, true] } },
+      $set: {
+        _take: {
+          $cond: [
+            "$_stale",
+            false,
+            { $cond: ["$_reuse", { $lt: [3646, { $abs: "$deviationSec" }] }, true] },
+          ],
+        },
+      },
     });
   });
 
   it("guards every value field on the take and never removes a stored one", () => {
-    const [, , values] = arrivalWriteStages(write());
+    const [, , , values] = arrivalWriteStages(write());
     expect(values).toEqual({
       $set: {
         routeId: { $cond: ["$_take", "152-203", "$routeId"] },
@@ -177,7 +233,7 @@ describe("arrivalWriteStages", () => {
   });
 
   it("falls back to the stored value for every field a poll omits", () => {
-    const [, , values] = arrivalWriteStages({
+    const [, , , values] = arrivalWriteStages({
       routeId: "152-203",
       actualAtMs: 0,
       deviationSec: 60,
@@ -189,21 +245,21 @@ describe("arrivalWriteStages", () => {
   });
 
   it("cannot call reuse when the incoming poll names no vehicle", () => {
-    const [reuse] = arrivalWriteStages(write({ vehicleId: undefined }));
+    const [, reuse] = arrivalWriteStages(write({ vehicleId: undefined }));
     const and = (reuse as { $set: { _reuse: { $and: unknown[] } } }).$set._reuse.$and;
-    // The second clause is `$ne: [vehicle, null]`, which is false for a nameless
+    // The third clause is `$ne: [vehicle, null]`, which is false for a nameless
     // poll, so the whole conjunction is false and the write is never refused.
-    expect(and[1]).toEqual({ $ne: [null, null] });
+    expect(and[2]).toEqual({ $ne: [null, null] });
   });
 
   it("treats an empty vehicle id, source or date as absent rather than a value", () => {
-    const [reuse, , values] = arrivalWriteStages(
+    const [, reuse, , values] = arrivalWriteStages(
       write({ vehicleId: "", source: "", serviceDate: "" }),
     );
     const and = (reuse as { $set: { _reuse: { $and: unknown[] } } }).$set._reuse.$and;
     // Read as a name, an empty id is a different vehicle, and would refuse an
     // ordinary revision as block reuse.
-    expect(and[1]).toEqual({ $ne: [null, null] });
+    expect(and[2]).toEqual({ $ne: [null, null] });
     const set = (values as { $set: Record<string, unknown> }).$set;
     expect(set.vehicleId).toEqual({ $cond: ["$_take", "$vehicleId", "$vehicleId"] });
     expect(set.source).toEqual({ $cond: ["$_take", "$source", "$source"] });
@@ -211,6 +267,75 @@ describe("arrivalWriteStages", () => {
   });
 
   it("leaves no working field on the document", () => {
-    expect(arrivalWriteStages(write()).at(-1)).toEqual({ $unset: ["_reuse", "_take"] });
+    expect(arrivalWriteStages(write()).at(-1)).toEqual({ $unset: ["_stale", "_reuse", "_take"] });
+  });
+
+  it("never calls a write without a poll stamp stale, and leaves the stored stamp alone", () => {
+    const [stale, , , values] = arrivalWriteStages(write());
+    expect(stale).toEqual({ $set: { _stale: { $literal: false } } });
+    expect((values as { $set: Record<string, unknown> }).$set).not.toHaveProperty("polledAt");
+  });
+
+  it("calls a write stale only against an older-than-stored poll stamp, and moves the stamp on a take", () => {
+    const polledAtMs = Date.parse("2026-09-14T09:44:00.000Z");
+    const [stale, , , values] = arrivalWriteStages(write({ polledAtMs }));
+    // A row from before the stamp existed has no `polledAt`, so the type check
+    // keeps it from comparing against null and refusing every write.
+    expect(stale).toEqual({
+      $set: {
+        _stale: {
+          $and: [
+            { $eq: [{ $type: "$polledAt" }, "date"] },
+            { $lt: [{ $toDate: polledAtMs }, "$polledAt"] },
+          ],
+        },
+      },
+    });
+    expect((values as { $set: Record<string, unknown> }).$set.polledAt).toEqual({
+      $cond: ["$_take", { $toDate: polledAtMs }, "$polledAt"],
+    });
+  });
+});
+
+describe("unclassifiedRunLevelStages", () => {
+  it("adds nothing once the ghost pass has classified the window", () => {
+    expect(unclassifiedRunLevelStages(true)).toEqual([]);
+  });
+
+  it("keys runs by trip and service day and keeps readings within the gap of the run level", () => {
+    const stages = unclassifiedRunLevelStages(false);
+    const text = JSON.stringify(stages);
+    expect(text).toContain('{"trip":"$_id.trip","day":"$_id.day"}');
+    // The shared level expression, the same rule runLevelFromBests applies in memory.
+    expect(stages).toContainEqual({ $set: { level: runLevelExpr("$bests") } });
+    expect(stages.at(-2)).toEqual({
+      $match: {
+        $expr: {
+          $lte: [{ $abs: { $subtract: ["$readings.deviationSec", "$level"] } }, GHOST_GAP_SEC],
+        },
+      },
+    });
+    expect(stages.at(-1)).toEqual({ $replaceRoot: { newRoot: "$readings" } });
+  });
+});
+
+describe("isPrediction", () => {
+  const poll = Date.parse("2026-12-03T07:00:00Z");
+  /**
+   * An instant in epoch seconds, as the feed times a stop.
+   * @param iso - The instant.
+   * @returns Its epoch seconds.
+   */
+  const sec = (iso: string): number => Date.parse(iso) / 1000;
+
+  it("reads a stop timed ahead of the poll as a prediction", () => {
+    // A train not yet left: its first stop at the timetabled minute, 20 min out.
+    expect(isPrediction(sec("2026-12-03T07:20:00Z"), poll)).toBe(true);
+  });
+
+  it("keeps a stop already passed, and allows a minute of clock drift", () => {
+    expect(isPrediction(sec("2026-12-03T06:58:30Z"), poll)).toBe(false);
+    expect(isPrediction(sec("2026-12-03T07:00:45Z"), poll)).toBe(false);
+    expect(isPrediction(sec("2026-12-03T07:01:30Z"), poll)).toBe(true);
   });
 });

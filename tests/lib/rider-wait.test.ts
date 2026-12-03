@@ -3,6 +3,7 @@
 import {
   applyPenalty,
   applyRoutePenalties,
+  measuredArrivals,
   penaltiesInHours,
   riderWaitPenalties,
   WAIT_CAP_SEC,
@@ -110,7 +111,7 @@ describe("penaltiesInHours", () => {
 });
 
 describe("applyPenalty", () => {
-  const row = {
+  const row: PunctualityFields = {
     events: 80,
     avg_delay_sec: 60,
     avg_abs_delay_sec: 120,
@@ -123,12 +124,21 @@ describe("applyPenalty", () => {
     const out = applyPenalty(row, { events: 20, delaySec: 20 * 900, lateEvents: 20 });
     expect(out).toEqual({
       events: 100,
+      missed_stops: 20,
       avg_delay_sec: 228,
       avg_abs_delay_sec: 276,
       on_time_pct: 60,
       early_pct: 4,
       late_pct: 36,
     });
+  });
+
+  it("keeps the missed stops apart so Arrivals can count only what was measured", () => {
+    const once = applyPenalty(row, { events: 20, delaySec: 0, lateEvents: 0 });
+    const twice = applyPenalty(once, { events: 5, delaySec: 0, lateEvents: 0 });
+    expect(twice.missed_stops).toBe(25);
+    expect(measuredArrivals(twice)).toBe(80);
+    expect(measuredArrivals(row)).toBe(80);
   });
 
   it("leaves a row without a penalty untouched", () => {
@@ -159,12 +169,19 @@ describe("applyRoutePenalties", () => {
     on_time_pct: 100,
   });
 
-  it("matches penalties to rows by slug and folds a retired line into its successor", () => {
+  it("matches penalties to rows by slug, leaving a route with none untouched", () => {
     const out = applyRoutePenalties([row("NX1-203"), row("E-W-201"), row("70-203")], {
       NX1: { events: 100, delaySec: 100 * 600, lateEvents: 100 },
-      WEST: { events: 100, delaySec: 100 * 600, lateEvents: 100 },
+      "E-W": { events: 100, delaySec: 100 * 600, lateEvents: 100 },
     });
     expect(out.map((r) => r.on_time_pct)).toEqual([50, 50, 100]);
+  });
+
+  it("ignores a penalty keyed by a retired line", () => {
+    const out = applyRoutePenalties([row("E-W-201")], {
+      WEST: { events: 100, delaySec: 100 * 600, lateEvents: 100 },
+    });
+    expect(out.map((r) => r.on_time_pct)).toEqual([100]);
   });
 });
 

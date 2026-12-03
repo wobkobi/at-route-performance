@@ -5,6 +5,25 @@ import { hourRangeClock, type HourRange } from "@/lib/time/time-of-day";
 import Link from "next/link";
 import type { JSX, ReactNode } from "react";
 
+/**
+ * The eyebrow of a crowned route or stop card, naming the slice its row is: a
+ * day view ranks hour by hour, so its winner is "Worst route hour"; a week or
+ * month row is one service day, "Worst route day"; a part-of-day row pools the
+ * named hours and keeps the board's own name.
+ * @param noun - "route" or "stop".
+ * @param slice - The row's service date (period rows) and the pooled part of the day.
+ * @param slice.date - The row's service day, for a period row.
+ * @param slice.hours - The pooled part of the day, or null for hour by hour.
+ * @returns The eyebrow.
+ */
+export function worstSliceEyebrow(
+  noun: "route" | "stop",
+  slice: { date?: string; hours: HourRange | null },
+): string {
+  if (slice.date) return `Worst ${noun} day`;
+  return slice.hours ? `Worst ${noun}` : `Worst ${noun} hour`;
+}
+
 /** A worst card's state: nothing ranked, ranked with nothing to crown, or a crowned row. */
 export type WorstCardTone = "empty" | "clear" | "worst";
 

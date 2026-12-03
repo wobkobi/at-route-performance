@@ -46,6 +46,8 @@ import {
   type SchoolFilter,
 } from "@/lib/school-bus";
 import { rangeIsEmpty } from "@/lib/time/data-start";
+import { soFarPhrase } from "@/lib/time/format";
+import { requestNow } from "@/lib/time/request-now";
 import type { DateRange } from "@/lib/time/service-day";
 import type { PunctualityCounts } from "@/lib/trip/punctuality";
 import { buildHref, headStart, settleWithin } from "@/lib/utils";
@@ -109,6 +111,8 @@ export interface PeriodCore {
   tripPunctuality: Promise<PunctualityCounts | null> | null;
   /** A mode is chosen and none of its routes clears the bar. */
   noModeData: boolean;
+  /** "so far, to 12:02 pm" while the window is still running, else null. */
+  soFar: string | null;
 }
 
 /**
@@ -148,8 +152,8 @@ function handled<T>(p: Promise<T>): Promise<T> {
  */
 export function loadPeriodBatch(view: PeriodView): PeriodBatch {
   const { window, mode, schools, period, range, anchor, filters } = view;
-  // The first week and the first month have no real previous window: resolvePrevRange
-  // clamps it away to nothing, and querying that would rank every route as a new entry.
+  // A previous window the archive floor cuts into is no fair base: resolvePrevRange
+  // returns it empty, and querying that would rank every route as a new entry.
   // Read under the same filters, so a rank arrow compares like with like (last
   // month's Saturdays against this month's).
   const prevRange = resolvePrevRange(window, period, anchor);
@@ -180,7 +184,7 @@ async function loadPeriodCore(view: PeriodView): Promise<PeriodCore> {
     filters.hours == null && filters.days == null && schools !== "only"
       ? startTripPunctuality(range, PERIOD_REVALIDATE)
       : null;
-  const [rows, [cancelled, cancelledByRoute, cancelledWithoutSchool]] = await Promise.all([
+  const [rows, [cancelled, cancelledByRoute, cancelledWithoutSchool], now] = await Promise.all([
     getFilteredRankings(range, filters, PERIOD_REVALIDATE),
     hasRankingFilters(filters)
       ? getFilteredCancellations(range, filters, { mode, schools }).then(
@@ -194,6 +198,7 @@ async function loadPeriodCore(view: PeriodView): Promise<PeriodCore> {
             ? getCancelledCount(range, { mode, schools: "exclude" }, PERIOD_REVALIDATE)
             : null,
         ]),
+    requestNow(),
   ]);
   const modeFiltered = mode ? rows.filter((r) => r.mode === mode) : rows;
   const visible = modeFiltered.filter((r) => rowAllowedBySchool(r, schools));
@@ -223,6 +228,7 @@ async function loadPeriodCore(view: PeriodView): Promise<PeriodCore> {
     tripPunctuality:
       sumTripPunctuality?.(shownRouteSlugs(visible, cancelledByRoute.keys())) ?? null,
     noModeData: mode !== null && visible.every((r) => r.events < boardMin),
+    soFar: soFarPhrase(range.end, now),
   };
 }
 
@@ -230,9 +236,16 @@ async function loadPeriodCore(view: PeriodView): Promise<PeriodCore> {
  * The verdict and KPI strip for the period.
  * @param props - Component props.
  * @param props.batch - The period's reads.
+ * @param props.cancelledHref - The Cancellations page for the period, linking that figure.
  * @returns The strip.
  */
-export async function PeriodVerdict({ batch }: { batch: PeriodBatch }): Promise<JSX.Element> {
+export async function PeriodVerdict({
+  batch,
+  cancelledHref,
+}: {
+  batch: PeriodBatch;
+  cancelledHref?: string;
+}): Promise<JSX.Element> {
   const core = await batch.core;
   return (
     <FleetSummary
@@ -240,6 +253,8 @@ export async function PeriodVerdict({ batch }: { batch: PeriodBatch }): Promise<
       verdict
       schoolAdded={core.schoolAdded}
       tripPunctuality={core.tripPunctuality}
+      soFar={core.soFar}
+      cancelledHref={cancelledHref}
     />
   );
 }
@@ -250,17 +265,27 @@ export async function PeriodVerdict({ batch }: { batch: PeriodBatch }): Promise<
  * @param props - Component props.
  * @param props.batch - The period's reads.
  * @param props.when - The shown window as words, for the empty-state copy.
+ * @param props.boardView - The worst-trips board's window and filters, for the trip page's back link.
  * @returns The card.
  */
 export async function PeriodTripCard({
   batch,
   when,
+  boardView,
 }: {
   batch: PeriodBatch;
   when: string;
+  boardView?: Readonly<Record<string, string | undefined>>;
 }): Promise<JSX.Element> {
   const shame = await batch.shame;
-  return <ShameOfDay trip={shame.worst} ranked={shame.days.length > 0} when={when} />;
+  return (
+    <ShameOfDay
+      trip={shame.worst}
+      ranked={shame.days.length > 0}
+      when={when}
+      boardView={boardView}
+    />
+  );
 }
 
 /**

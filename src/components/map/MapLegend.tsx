@@ -27,7 +27,7 @@ export function StopDotKey({
   const items: SwatchKeyItem[] = [
     { swatch: <DotSwatch className="bg-at-ontime" />, label: "On time" },
     { swatch: <DotSwatch className="bg-at-late" />, label: "Late" },
-    { swatch: <DotSwatch className="bg-at-early" />, label: "Early" },
+    { swatch: <DotSwatch className="bg-at-early-strong" />, label: "Early" },
   ];
   if (noReading) {
     items.push({
@@ -36,7 +36,7 @@ export function StopDotKey({
           className={
             lone
               ? "border-2 border-at-ink bg-at-surface"
-              : "size-2 border border-at-border bg-at-surface"
+              : "size-2 border border-at-muted bg-at-surface"
           }
         />
       ),
@@ -55,6 +55,7 @@ export function StopDotKey({
  * @param props.offRoute - The map draws off-route readings.
  * @param props.mode - The route's mode, for the marker's glyph.
  * @param props.school - The route is a school service, which takes the school bus glyph.
+ * @param props.labelsOnDemand - The map shows a vehicle's delay label only on hover, focus or tap.
  * @returns The key, or null when the map has neither.
  */
 export function MapMarkKey({
@@ -62,11 +63,13 @@ export function MapMarkKey({
   offRoute = false,
   mode = "BUS",
   school = false,
+  labelsOnDemand = false,
 }: {
   live: boolean;
   offRoute?: boolean;
   mode?: Mode;
   school?: boolean;
+  labelsOnDemand?: boolean;
 }): JSX.Element | null {
   const items: SwatchKeyItem[] = [];
   if (live) {
@@ -96,8 +99,10 @@ export function MapMarkKey({
       label: (
         <>
           A vehicle on the route now, ringed in its delay colour (grey when there is no reading).
-          The point shows which way it is heading, and a label beside it says how far off schedule
-          it is once it is outside the on-time window.
+          The point shows which way it is heading.{" "}
+          {labelsOnDemand
+            ? "Point at, tap or tab to a vehicle to see how far off schedule it is."
+            : "A label beside it says how far off schedule it is once it is outside the on-time window."}
         </>
       ),
     });

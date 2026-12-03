@@ -16,7 +16,9 @@ import {
 } from "@/lib/time/calendar";
 import {
   dayRangeLabel,
+  mondayOf,
   monthLabel,
+  monthLastDay,
   monthOf,
   serviceDayLabel,
   shiftDays,
@@ -26,7 +28,15 @@ import {
 } from "@/lib/time/service-day";
 import { buildHref } from "@/lib/utils";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, type JSX, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 /** Weekday initials over the grid, Monday first, read off a known Monday's week. */
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) =>
@@ -35,6 +45,131 @@ const WEEKDAYS = Array.from({ length: 7 }, (_, i) =>
 
 /** The panel's width from `sm` up (`sm:w-80`), for choosing which edge it anchors to. */
 const PANEL_WIDTH_PX = 320;
+
+/** The bounds a keyboard step is held inside: the first and last openable day. */
+export interface CursorBounds {
+  minDay: string;
+  maxDay: string;
+}
+
+/**
+ * A string held between two others; dates and month keys compare as strings.
+ * @param v - The value.
+ * @param lo - The lowest it may be.
+ * @param hi - The highest it may be.
+ * @returns `v`, or the bound it passed.
+ */
+function clampKey(v: string, lo: string, hi: string): string {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/**
+ * The same day of the month a number of months on, held to that month's last
+ * day (31 January plus one month is 28 or 29 February).
+ * @param ymd - The date.
+ * @param months - Months to move, negative for back.
+ * @returns The date.
+ */
+function shiftDayByMonths(ymd: string, months: number): string {
+  const last = monthLastDay(shiftMonth(monthOf(ymd), months));
+  const day = `${last.slice(0, 8)}${ymd.slice(8)}`;
+  return day > last ? last : day;
+}
+
+/** Day-view moves for the keys that step a fixed number of days. */
+const DAY_STEPS: Record<string, number> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  ArrowUp: -7,
+  ArrowDown: 7,
+};
+
+/** Month-view moves, in months, on a grid three wide. */
+const MONTH_STEPS: Record<string, number> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  ArrowUp: -3,
+  ArrowDown: 3,
+  PageUp: -12,
+  PageDown: 12,
+};
+
+/**
+ * Where a key moves the calendar's focus, per the APG date picker: the arrows a
+ * cell at a time (a week up or down in the Day view), Home and End to the ends
+ * of the row, Page Up and Page Down a month (a year with Shift). The Week view's
+ * cursor is a week's Monday and moves a row at a time; the Month view's is a
+ * month key on a grid three wide, where Home and End go to January and December
+ * and the pages are years. The result is held inside the openable range, so
+ * focus never lands on a disabled cell.
+ * @param mode - The picker's view.
+ * @param cursor - The focused cell: a day, a week's Monday, or a month key.
+ * @param key - The key pressed.
+ * @param shift - Whether Shift was held.
+ * @param bounds - The first and last openable day.
+ * @returns The new cursor, or null for a key the grid does not use.
+ */
+export function stepCursor(
+  mode: RangeWindow,
+  cursor: string,
+  key: string,
+  shift: boolean,
+  bounds: CursorBounds,
+): string | null {
+  const { minDay, maxDay } = bounds;
+  if (mode === "month") {
+    const year = cursor.slice(0, 4);
+    const step = MONTH_STEPS[key];
+    const to =
+      step !== undefined
+        ? shiftMonth(cursor, step)
+        : key === "Home"
+          ? `${year}-01`
+          : key === "End"
+            ? `${year}-12`
+            : null;
+    return to === null ? null : clampKey(to, monthOf(minDay), monthOf(maxDay));
+  }
+  const months = shift ? 12 : 1;
+  const paged =
+    key === "PageUp"
+      ? shiftDayByMonths(cursor, -months)
+      : key === "PageDown"
+        ? shiftDayByMonths(cursor, months)
+        : null;
+  if (mode === "week") {
+    const to =
+      key === "ArrowUp"
+        ? shiftDays(cursor, -7)
+        : key === "ArrowDown"
+          ? shiftDays(cursor, 7)
+          : paged;
+    // A week is openable when any of its days is, so take the Monday of the clamped day.
+    return to === null ? null : mondayOf(clampKey(to, minDay, maxDay));
+  }
+  const step = DAY_STEPS[key];
+  const to =
+    step !== undefined
+      ? shiftDays(cursor, step)
+      : key === "Home"
+        ? mondayOf(cursor)
+        : key === "End"
+          ? shiftDays(mondayOf(cursor), 6)
+          : paged;
+  return to === null ? null : clampKey(to, minDay, maxDay);
+}
+
+/**
+ * The cell the calendar opens on: the end of the shown window, as a day, its
+ * week's Monday, or its month, held inside the openable range.
+ * @param mode - The picker's view.
+ * @param calendar - The bounds and the shown window.
+ * @returns The cursor.
+ */
+function openingCursor(mode: RangeWindow, calendar: PickerState): string {
+  const day = clampKey(calendar.to, calendar.minDay, calendar.maxDay);
+  return mode === "month" ? monthOf(day) : mode === "week" ? mondayOf(day) : day;
+}
 
 /** A step button in the panel's header: the stepper chip, as a button. */
 const STEP =
@@ -45,6 +180,11 @@ const STEP =
  * Week view a whole week (a row), the Month view a month from a year's grid.
  * Dates before the first day with data or after the last openable one are
  * greyed out. Each pick navigates at once, keeping the page's other params.
+ *
+ * The cells share one tab stop (a roving tabindex): the calendar opens with
+ * focus on the shown window's cell, and the keys of {@link stepCursor} move it,
+ * turning the page when it crosses a month or year. Turning the page with the
+ * header buttons puts the tab stop on that page's first openable cell.
  * @param props - Component props.
  * @param props.mode - What a pick chooses: a day, a week or a month.
  * @param props.calendar - The bounds, today, and the shown window's days.
@@ -84,6 +224,11 @@ export function DatePicker({
   const [shown, setShown] = useState(monthOf(to));
   const minMonth = monthOf(minDay);
   const maxMonth = monthOf(maxDay);
+  // The cell holding the tab stop, and whether it just moved, so the effect
+  // below can focus it once the page it sits on has rendered.
+  const [cursor, setCursor] = useState(() => openingCursor(mode, calendar));
+  const moveFocus = useRef(false);
+  const gridRef = useRef<HTMLDivElement | null>(null);
 
   /**
    * Open on the shown window's month, anchored to the label's right edge
@@ -94,7 +239,59 @@ export function DatePicker({
     const box = buttonRef.current?.getBoundingClientRect();
     setAlignEnd(box ? box.left + PANEL_WIDTH_PX > window.innerWidth - 16 : false);
     setShown(monthOf(to));
+    setCursor(openingCursor(mode, calendar));
+    moveFocus.current = true;
     popover.show();
+  };
+
+  const year = shown.slice(0, 4);
+  const weeks = monthWeeks(shown);
+  /**
+   * Whether a cursor's cell is on the page shown.
+   * @param c - A day, a week's Monday, or a month key.
+   * @returns True when the page draws it.
+   */
+  const onPage = (c: string): boolean =>
+    mode === "month"
+      ? c.slice(0, 4) === year
+      : mode === "week"
+        ? weeks.some((w) => w[0] === c)
+        : monthOf(c) === shown;
+  // The tab stop on the page shown: the cursor when it is there, else the page's
+  // first openable cell.
+  const tabStop = onPage(cursor)
+    ? cursor
+    : mode === "month"
+      ? clampKey(`${year}-01`, minMonth, maxMonth)
+      : mode === "week"
+        ? mondayOf(clampKey(`${shown}-01`, minDay, maxDay))
+        : clampKey(`${shown}-01`, minDay, maxDay);
+
+  // A child's effects run before its parent's, so this lands after the panel
+  // has focused itself on opening.
+  useEffect(() => {
+    if (!moveFocus.current || !popover.open) return;
+    moveFocus.current = false;
+    gridRef.current?.querySelector<HTMLElement>(`[data-cell="${tabStop}"]`)?.focus();
+  }, [tabStop, popover.open]);
+
+  /**
+   * Move the tab stop by key, turning the page when it leaves the one shown.
+   * The Week view's Page keys turn a whole page, so the row lands on the next
+   * month's page even when its Monday is still in this one.
+   * @param e - The key event on a cell.
+   */
+  const onCellKey = (e: KeyboardEvent<HTMLButtonElement>): void => {
+    const to = stepCursor(mode, tabStop, e.key, e.shiftKey, { minDay, maxDay });
+    if (to === null) return;
+    e.preventDefault();
+    setCursor(to);
+    if (mode === "month") setShown(to);
+    else if (mode === "week" && (e.key === "PageUp" || e.key === "PageDown")) {
+      const n = (e.key === "PageUp" ? -1 : 1) * (e.shiftKey ? 12 : 1);
+      setShown(clampKey(shiftMonth(shown, n), minMonth, maxMonth));
+    } else if (!onPage(to)) setShown(monthOf(to));
+    moveFocus.current = true;
   };
 
   /**
@@ -106,7 +303,6 @@ export function DatePicker({
     router.push(buildHref(basePath, { ...preservedParams, ...set }), { scroll: false });
   };
 
-  const year = shown.slice(0, 4);
   const header =
     mode === "month" ? (
       <PanelHeader
@@ -139,8 +335,10 @@ export function DatePicker({
         aria-controls={popover.panelId}
         aria-describedby={hint ? hintId : undefined}
         title={hint}
+        // max-sm:min-h-11 holds the 44px fingertip floor on a phone even where
+        // the browser reports a fine pointer, which `tap-h` alone keys on.
         className={cn(
-          "inline-flex tap-h items-center justify-center border border-transparent underline decoration-at-border decoration-dotted underline-offset-4 hover:border-at-shore hover:decoration-transparent",
+          "inline-flex tap-h items-center justify-center border border-transparent underline decoration-at-border decoration-dotted underline-offset-4 hover:border-at-shore hover:decoration-transparent max-sm:min-h-11",
           popover.open && "border-at-shore",
           className,
         )}
@@ -161,7 +359,7 @@ export function DatePicker({
       >
         {header}
         {mode === "month" ? (
-          <div className="mt-3 grid grid-cols-3 gap-1">
+          <div ref={gridRef} className="mt-3 grid grid-cols-3 gap-1">
             {Array.from({ length: 12 }, (_, i) => {
               const ym = ymKey(Number(year), i + 1);
               const on = ym === monthOf(from);
@@ -171,6 +369,9 @@ export function DatePicker({
                   type="button"
                   disabled={ym < minMonth || ym > maxMonth}
                   aria-pressed={on}
+                  data-cell={ym}
+                  tabIndex={ym === tabStop ? 0 : -1}
+                  onKeyDown={onCellKey}
                   onClick={() =>
                     go({ window: "month", period: monthPickPeriod(ym, today) ?? undefined })
                   }
@@ -182,7 +383,7 @@ export function DatePicker({
             })}
           </div>
         ) : (
-          <div className="mt-3">
+          <div ref={gridRef} className="mt-3">
             <div className="grid grid-cols-7 pb-1 text-center text-xs text-at-muted">
               {WEEKDAYS.map((d, i) => (
                 <span key={i} aria-hidden>
@@ -190,13 +391,15 @@ export function DatePicker({
                 </span>
               ))}
             </div>
-            {monthWeeks(shown).map((week) =>
+            {weeks.map((week) =>
               mode === "week" ? (
                 <WeekRow
                   key={week[0]}
                   week={week}
                   month={shown}
                   calendar={calendar}
+                  tabbable={week[0] === tabStop}
+                  onKeyDown={onCellKey}
                   onPick={() =>
                     go({
                       window: "week",
@@ -214,6 +417,9 @@ export function DatePicker({
                         type="button"
                         disabled={d < minDay || d > maxDay}
                         aria-pressed={on}
+                        data-cell={d}
+                        tabIndex={d === tabStop ? 0 : -1}
+                        onKeyDown={onCellKey}
                         aria-label={
                           d === today ? `${serviceDayLabel(d)}, today` : serviceDayLabel(d)
                         }
@@ -314,6 +520,8 @@ function PanelHeader({
  * @param props.week - The row's seven dates, Monday first.
  * @param props.month - The month the grid shows, for muting days either side.
  * @param props.calendar - The bounds and the shown week.
+ * @param props.tabbable - Whether the row holds the grid's one tab stop.
+ * @param props.onKeyDown - Moves the tab stop between rows.
  * @param props.onPick - Open the row's week.
  * @returns The row.
  */
@@ -321,11 +529,15 @@ function WeekRow({
   week,
   month,
   calendar,
+  tabbable,
+  onKeyDown,
   onPick,
 }: {
   week: readonly string[];
   month: string;
   calendar: PickerState;
+  tabbable: boolean;
+  onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void;
   onPick: () => void;
 }): JSX.Element {
   const { today, minDay, maxDay, from, to } = calendar;
@@ -340,6 +552,9 @@ function WeekRow({
       type="button"
       disabled={disabled}
       aria-pressed={on}
+      data-cell={first}
+      tabIndex={tabbable ? 0 : -1}
+      onKeyDown={onKeyDown}
       aria-label={
         first <= today && today <= last
           ? `${dayRangeLabel(first, last)}, this week`
