@@ -407,18 +407,24 @@ export const NO_DELAY_SOURCE = "AT_GTFSRT_NO_DELAY";
 const PREDICTION_TOLERANCE_MS = 60_000;
 
 /**
- * Whether a stop time update is timed after the poll that read it: a prediction
- * for a stop not yet reached, not an arrival. AT seeds every train trip that has
- * not left with one such update for its first stop, delay 0 at the timetabled
- * minute, and never revisits that stop once the train is moving, so storing it
- * would leave an on-time arrival that was never observed. The stop is stored when
- * a poll sees it passed.
+ * Whether a stop time update is a prediction rather than an arrival: timed after
+ * the poll that read it, or after the trip update's own timestamp. AT seeds every
+ * train trip that has not left with one update for its first stop, delay 0 at the
+ * timetabled minute, issued hours earlier, and never revisits that stop once the
+ * train is moving. The poll test alone lets that placeholder through once its
+ * minute passes with the train still standing; the timestamp test catches it
+ * then, since a real reading is always issued after the time it reports (a 10
+ * minute sample on 3 Dec 2026: 14 placeholders issued ~13 h early, 23 real delay-0
+ * readings all issued after).
  * @param timeSec - The update's arrival (or departure) time, epoch seconds.
  * @param pollMs - When the poll ran, epoch millis.
- * @returns True when the update is still ahead of the poll.
+ * @param issuedSec - The trip update's timestamp, epoch seconds, when AT sent one.
+ * @returns True when the update is ahead of the poll or of its own issue time.
  */
-export function isPrediction(timeSec: number, pollMs: number): boolean {
-  return timeSec * 1000 > pollMs + PREDICTION_TOLERANCE_MS;
+export function isPrediction(timeSec: number, pollMs: number, issuedSec?: number): boolean {
+  const atMs = timeSec * 1000;
+  if (atMs > pollMs + PREDICTION_TOLERANCE_MS) return true;
+  return issuedSec !== undefined && atMs > issuedSec * 1000 + PREDICTION_TOLERANCE_MS;
 }
 
 /**
