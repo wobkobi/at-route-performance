@@ -64,6 +64,15 @@ describe("purgeCdnOnNewBuild", () => {
     await writeFile(path.join(dir, ".next", "cache", "cdn-purged-build"), "build-2");
     expect(await purgeCdnOnNewBuild(dir)).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+    // Logged, so a build ID that never changes shows in the start-up log.
+    expect(console.log).toHaveBeenCalledWith("[CDN] Build already purged", { buildId: "build-2" });
+  });
+
+  it("purges again when the build ID changes", async () => {
+    await writeFile(path.join(dir, ".next", "cache", "cdn-purged-build"), "build-1");
+    fetchMock.mockResolvedValue(cf(true));
+    expect(await purgeCdnOnNewBuild(dir)).toBe(true);
+    expect(await marker()).toBe("build-2");
   });
 
   it("does nothing without a SITE_URL to name the host", async () => {
@@ -76,6 +85,11 @@ describe("purgeCdnOnNewBuild", () => {
     delete process.env.CF_API_TOKEN;
     expect(await purgeCdnOnNewBuild(dir)).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(console.log).toHaveBeenCalledWith("[CDN] Purge off", {
+      zone: true,
+      token: false,
+      host: "at.example.test",
+    });
   });
 
   it("records nothing when Cloudflare refuses, so the next start tries again", async () => {

@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.62.1] - 2026-12-03
+
+### Fixed
+
+- The Cloudflare purge runs once for each new image: the build ID is now the image's git sha, where
+  the deployment ID had held it constant so every start skipped the purge. A skipped purge now logs
+  why, and the compose file pulls :latest on every update
+
 ## [2.62.0] - 2026-12-03
 
 ### Added

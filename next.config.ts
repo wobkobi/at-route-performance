@@ -90,6 +90,14 @@ const nextConfig: NextConfig = {
   env: { CARTO_API_KEY: process.env.CARTO_API_KEY ?? "" },
   // Drop the X-Powered-By: Next.js header so responses don't advertise the framework/version.
   poweredByHeader: false,
+  /**
+   * The image's git sha as the build ID. NEXT_DEPLOYMENT_ID is set in the Docker
+   * build, and with a deployment ID Next otherwise keeps one constant build ID
+   * across builds, so the start-up CDN purge (src/lib/cdn-purge.ts) never sees a
+   * new build and never runs. Null leaves local builds on Next's own ID.
+   * @returns The deployment ID, or null where none is set.
+   */
+  generateBuildId: async () => process.env.NEXT_DEPLOYMENT_ID ?? null,
   output: "standalone",
   typescript: { ignoreBuildErrors: false },
 
