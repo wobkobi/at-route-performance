@@ -59,6 +59,22 @@ const VEHICLE_TOOLTIP: Leaflet.TooltipOptions = {
 };
 
 /**
+ * How a vehicle's delay label shows: pinned beside every marker, or only while
+ * the marker is hovered, focused or tapped (Leaflet opens a non-permanent
+ * tooltip on all three), for a map busy enough that pinned labels pile up.
+ */
+export type VehicleLabels = "always" | "hover";
+
+/**
+ * The tooltip options for a vehicle label shown the given way.
+ * @param labels - Pinned or on demand.
+ * @returns The options.
+ */
+function vehicleTooltip(labels: VehicleLabels): Leaflet.TooltipOptions {
+  return labels === "always" ? VEHICLE_TOOLTIP : { ...VEHICLE_TOOLTIP, permanent: false };
+}
+
+/**
  * Zoom for focusing a single stop: a neighbourhood view that shows surrounding
  * context rather than street-level zoom.
  */
@@ -213,6 +229,7 @@ function glide(marker: Leaflet.Marker): void {
  * @param route.school - Whether it is a school service, which takes the school bus glyph.
  * @param op - The route's operator, for the popup's "Run by" line; null when unrecorded.
  * @param focusId - The vehicle the page is about, drawn with a halo; undefined for none.
+ * @param labels - Whether each delay label is pinned or shown only on hover, focus or tap.
  */
 function syncVehicles(
   state: MapState,
@@ -220,8 +237,10 @@ function syncVehicles(
   { mode, school }: { mode: Mode; school: boolean },
   op: Operator | null,
   focusId: string | undefined,
+  labels: VehicleLabels,
 ): void {
   const { L, colours, glyphColours } = state;
+  const tooltip = vehicleTooltip(labels);
   const { label: glyphLabel } = glyphFor(mode, school);
   const glyph = state.glyphs.get(glyphLabel) ?? null;
   const seen = new Set<string>();
@@ -272,7 +291,7 @@ function syncVehicles(
       // Vehicles and route arrows share the marker pane, where Leaflet stacks by
       // latitude; the offset keeps every vehicle above every arrow.
       const marker = L.marker([veh.lat, veh.lon], { icon: icon(), zIndexOffset: 1000 });
-      if (status.label) marker.bindTooltip(status.label, VEHICLE_TOOLTIP);
+      if (status.label) marker.bindTooltip(status.label, tooltip);
       marker.bindPopup(popup);
       marker.addTo(state.vehicleLayer);
       marker.getElement()?.setAttribute("aria-label", name);
@@ -293,7 +312,7 @@ function syncVehicles(
     }
     if (entry.label !== status.label) {
       if (status.label == null) marker.unbindTooltip();
-      else if (entry.label == null) marker.bindTooltip(status.label, VEHICLE_TOOLTIP);
+      else if (entry.label == null) marker.bindTooltip(status.label, tooltip);
       else marker.setTooltipContent(status.label);
       entry.label = status.label;
     }
@@ -409,6 +428,8 @@ function drawOffRouteLayer(state: MapState, points: OffRoutePoint[]): void {
  * @param mode - Route mode, for the delay colour band.
  * @param stopLinks - Whether stop names link to their pages.
  * @param stopDay - The day those links open on, or undefined for today.
+ * @param stopWindow - The week or month window those links open on, or undefined for a day.
+ * @param stopPeriod - The period those links open on, or undefined for the rolling default.
  */
 function drawStopLayer(
   state: MapState,
@@ -416,6 +437,8 @@ function drawStopLayer(
   mode: Mode,
   stopLinks: boolean,
   stopDay: string | undefined,
+  stopWindow?: string,
+  stopPeriod?: string,
 ): void {
   const { L, stopLayer, colours, markerById } = state;
   stopLayer.clearLayers();
@@ -448,7 +471,7 @@ function drawStopLayer(
     const net =
       s.avg_delay_sec == null ? UNKNOWN_VALUE : formatDelay(s.avg_delay_sec, { thresholdSec: 0 });
     const name = stopLinks
-      ? `<a href="${escapeHtml(stopHref(s.stop_id, { day: stopDay }))}"><strong>${escapeHtml(s.name)}</strong></a>`
+      ? `<a href="${escapeHtml(stopHref(s.stop_id, { day: stopDay, window: stopWindow, period: stopPeriod }))}"><strong>${escapeHtml(s.name)}</strong></a>`
       : `<strong>${escapeHtml(s.name)}</strong>`;
     const popup =
       s.avg_abs_delay_sec != null
@@ -503,6 +526,10 @@ function setInitialViewport(state: MapState, stops: MapStop[], routeLines: Route
  * @param root0.offRoute - Readings of the vehicle off its road path, in time order (trip map).
  * @param root0.stopLinks - Link each stop's popup name to its page.
  * @param root0.stopDay - The day those links open on, or undefined for today.
+ * @param root0.stopWindow - The week or month window those links open on, or undefined for a day.
+ * @param root0.stopPeriod - The period those links open on, or undefined for the rolling default.
+ * @param root0.vehicleLabels - Pin each live vehicle's delay label, or show it only on hover,
+ *   focus or tap.
  * @param root0.className - Optional extra classes for the container div.
  * @returns Map container element.
  */
@@ -520,6 +547,9 @@ export default function StopMap({
   offRoute = NO_OFF_ROUTE,
   stopLinks = false,
   stopDay,
+  stopWindow,
+  stopPeriod,
+  vehicleLabels = "always",
   className,
 }: {
   stops: MapStop[];
@@ -535,6 +565,9 @@ export default function StopMap({
   offRoute?: OffRoutePoint[];
   stopLinks?: boolean;
   stopDay?: string;
+  stopWindow?: string;
+  stopPeriod?: string;
+  vehicleLabels?: VehicleLabels;
   className?: string;
 }): JSX.Element {
   const divRef = useRef<HTMLDivElement | null>(null);
@@ -565,6 +598,9 @@ export default function StopMap({
     offRoute,
     stopLinks,
     stopDay,
+    stopWindow,
+    stopPeriod,
+    vehicleLabels,
   });
   useLayoutEffect(() => {
     latestRef.current = {
@@ -581,6 +617,9 @@ export default function StopMap({
       offRoute,
       stopLinks,
       stopDay,
+      stopWindow,
+      stopPeriod,
+      vehicleLabels,
     };
   });
 
@@ -618,7 +657,15 @@ export default function StopMap({
       const { stops: s0, routeLines: rl0, mode: m0 } = latestRef.current;
       drawRouteLayer(state, rl0, s0);
       drawOffRouteLayer(state, latestRef.current.offRoute);
-      drawStopLayer(state, s0, m0, latestRef.current.stopLinks, latestRef.current.stopDay);
+      drawStopLayer(
+        state,
+        s0,
+        m0,
+        latestRef.current.stopLinks,
+        latestRef.current.stopDay,
+        latestRef.current.stopWindow,
+        latestRef.current.stopPeriod,
+      );
 
       // No saved view: every visit frames the route afresh, so a zoom left on one
       // visit never carries into the next.
@@ -667,8 +714,8 @@ export default function StopMap({
     if (!state) return;
     drawRouteLayer(state, routeLines, stops);
     drawOffRouteLayer(state, offRoute);
-    drawStopLayer(state, stops, mode, stopLinks, stopDay);
-  }, [stops, routeLines, mode, offRoute, stopLinks, stopDay]);
+    drawStopLayer(state, stops, mode, stopLinks, stopDay, stopWindow, stopPeriod);
+  }, [stops, routeLines, mode, offRoute, stopLinks, stopDay, stopWindow, stopPeriod]);
 
   usePopupLinkRouting(divRef);
 
@@ -715,6 +762,7 @@ export default function StopMap({
         filterDirectionIds: pollFDirs,
         mode: pollMode,
         school: pollSchool,
+        vehicleLabels: pollLabels,
       } = latestRef.current;
       try {
         const res = await fetch(`/api/routes/${encodeURIComponent(routeId)}/vehicles`, {
@@ -742,6 +790,7 @@ export default function StopMap({
           { mode: pollMode, school: pollSchool },
           data.operator ?? null,
           pollFocus?.vehicleId,
+          pollLabels,
         );
         const focused = pollFocus && state.vehicles.get(pollFocus.vehicleId);
         if (pollFocus) setFocusFound(focused != null);

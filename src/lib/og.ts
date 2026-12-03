@@ -98,10 +98,9 @@ export interface TripCard {
 }
 
 /** What a stop page's card describes: one day, or today when null. */
-export interface StopCard {
+export interface StopCard extends Pick<HomeCard, "window" | "day" | "period"> {
   kind: "stop";
   id: string;
-  day: string | null;
 }
 
 /** Which shame board a card is for. */
@@ -172,12 +171,12 @@ export function parseTripCard(id: string, tripId: string, d: string | undefined)
 /**
  * Validate a stop page's query into its card.
  * @param id - The decoded stop id.
- * @param sp - The page's raw query.
- * @param sp.day - The day param.
+ * @param sp - The page's raw query: its window, day and period, read as the home page reads them.
  * @returns The card state.
  */
-export function parseStopCard(id: string, sp: { day?: string }): StopCard {
-  return { kind: "stop", id, day: resolveRequestedDay(sp.day) };
+export function parseStopCard(id: string, sp: HomeCardParams): StopCard {
+  const { window, day, period } = parseHomeCard(sp);
+  return { kind: "stop", id, window, day, period };
 }
 
 /**
@@ -228,7 +227,13 @@ export function cardPath(card: Card): string {
         day: card.day ?? undefined,
       });
     case "stop":
-      return buildHref("/api/og", { card: "stop", id: card.id, day: card.day ?? undefined });
+      return buildHref("/api/og", {
+        card: "stop",
+        id: card.id,
+        window: card.window === "day" ? undefined : card.window,
+        day: card.day ?? undefined,
+        period: card.period ?? undefined,
+      });
     case "home":
     case "shame":
     case "list":
@@ -289,7 +294,7 @@ export function parseCardQuery(query: URLSearchParams): Card {
     const tripId = cleanId(query.get("trip"));
     if (tripId) return { kind: "trip", id, tripId, day: resolveRequestedDay(get("day")) };
   }
-  if (kind === "stop" && id) return parseStopCard(id, { day: get("day") });
+  if (kind === "stop" && id) return parseStopCard(id, pickParams(query, SECTION_PARAMS));
   const windowed: HomeCardParams = pickParams(query, SECTION_PARAMS);
   const board = SHAME_BOARDS.find((b) => b === get("board"));
   if (kind === "shame" && board) return parseShameCard(board, windowed);

@@ -19,6 +19,7 @@ import {
   getLatestEventDate,
   getOperatorDirectory,
   getRankings,
+  getRouteEndsBySlug,
   getRouteGeography,
   revalidateFor,
 } from "@/lib/data";
@@ -126,13 +127,15 @@ export default async function RoutesPage({
   }
 
   // Every mode and school services too: the explorer filters those itself.
-  const [cancelledRoutes, geo, [operators, directory], published] = await Promise.all([
+  const [cancelledRoutes, geo, [operators, directory], published, endsBySlug] = await Promise.all([
     getCancelledRoutes(range, { mode: null, schools: "include" }, ALL_ROUTES, revalidate),
     getRouteGeography(),
     getOperatorDirectory(),
     // Only for the routes with no data in the window, so an outage there costs
     // the search its idle routes and nothing else.
     getDirectoryRoutes().catch(readFallback("directory-routes", [])),
+    // Only labels the rows, so a failed read leaves them unlabelled rather than erroring.
+    getRouteEndsBySlug().catch(readFallback<Record<string, string>>("route-ends", {})),
   ]);
   const soFar = soFarPhrase(range.end, await requestNow());
   const rowSlugs = new Set(rows.map((r) => routeSlug(r.routeId)));
@@ -153,6 +156,7 @@ export default async function RoutesPage({
       cancelled: cancelledBySlug.get(slug) ?? 0,
       school: isSchoolBus(r.shortName, r.longName),
       operator: operatorOf(operators[slug], directory)?.slug ?? null,
+      ends: endsBySlug[slug] ?? null,
     };
   };
   // A route that cancelled trips but recorded no arrival (a service with no

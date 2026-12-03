@@ -46,7 +46,7 @@ describe("nonCanonicalCardRedirect", () => {
   });
 
   it("does not loop on a value the client encodes differently", () => {
-    const path = cardPath({ kind: "stop", id: "a:b c", day: null });
+    const path = cardPath({ kind: "stop", id: "a:b c", window: "day", day: null, period: null });
     expect(nonCanonicalCardRedirect(query(path.replaceAll("%3A", ":")))).toBeNull();
   });
 });

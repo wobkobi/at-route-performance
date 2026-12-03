@@ -320,8 +320,6 @@ export default async function ComparePage({
       Promise.all(ids.map((id) => getStopStats(id, range, revalidate))),
       q ? searchStops(q, COMPARE_SEARCH_LIMIT + MAX_COMPARE) : Promise.resolve([]),
     ]);
-    // The stop page has a day view only, so a week or month links to today.
-    const stopDay = window === "day" ? view.day : undefined;
     stats.forEach((s, i) => {
       const id = ids[i]!;
       if (!s) {
@@ -332,7 +330,7 @@ export default async function ComparePage({
         id,
         name: s.stop.name,
         detail: null,
-        href: stopHref(id, { day: stopDay }),
+        href: stopHref(id, view),
         route: null,
         figures: s.summary && { ...s.summary, events: measuredArrivals(s.summary) },
         extra: s.routes_count,

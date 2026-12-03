@@ -7,6 +7,7 @@
 // count is of flagged trips; their effect on the percentages is already in the
 // rows, as the wait for the next trip (lib/rider-wait.ts).
 
+import { ChevronRight } from "@/components/icons";
 import {
   PunctualityInfo,
   PunctualityStat,
@@ -23,6 +24,7 @@ import type { SchoolDelta } from "@/lib/school-bus";
 import { PUNCTUAL_LABEL, type PunctualityCounts } from "@/lib/trip/punctuality";
 import { dayVerdict, LEAN_PHRASE, VERDICT_BANDS, verdictLean } from "@/lib/verdict";
 import type { FleetSummary as FleetSummaryData } from "@/types/dashboard";
+import Link from "next/link";
 import type { JSX } from "react";
 
 /** Props for {@link FleetSummary}. */
@@ -58,6 +60,12 @@ export interface FleetSummaryProps {
    * `soFarPhrase`; omitted, or null, once it has closed.
    */
   soFar?: string | null;
+  /**
+   * The Cancellations page for the same window and filters, which turns the
+   * "Flagged as cancelled" figure into a link to the trips behind it. Omitted,
+   * or null, where the figure stays plain.
+   */
+  cancelledHref?: string | null;
 }
 
 const LABEL_CLASS = "at-eyebrow text-at-muted";
@@ -230,6 +238,7 @@ function VerdictPanel({
  * @param props.tripPunctuality - AT's trip punctuality, still loading (verdict strip only).
  * @param props.tripPunctualityNote - Why trip punctuality is left out, shown in its place.
  * @param props.soFar - "so far, to 12:02 pm" while the window runs (optional).
+ * @param props.cancelledHref - The Cancellations page for the same window, linking that figure.
  * @returns The KPI strip element.
  */
 export function FleetSummary({
@@ -239,6 +248,7 @@ export function FleetSummary({
   tripPunctuality = null,
   tripPunctualityNote = null,
   soFar = null,
+  cancelledHref = null,
 }: FleetSummaryProps): JSX.Element {
   const breakdown: PunctualityBreakdown = {
     on_time_pct: data.on_time_pct,
@@ -313,17 +323,37 @@ export function FleetSummary({
           }
           breakdown={breakdown}
         />
-        <div className={cell}>
-          {/* One name with /cancellations, which counts the same flagged trips.
-              The count is of AT's flags, not of trips that failed to run, so the
-              note is part of the figure rather than a footnote to it. */}
-          <div className={LABEL_CLASS}>Flagged as cancelled</div>
-          <div className={cn(valueClass, data.cancelled ? "text-at-late" : undefined)}>
-            {data.cancelled === null ? UNKNOWN_VALUE : formatCount(data.cancelled)}
-            <SchoolAdded n={schoolAdded?.cancelled} />
+        {/* One name with /cancellations, which counts the same flagged trips.
+            The count is of AT's flags, not of trips that failed to run, so the
+            note is part of the figure rather than a footnote to it. With an
+            href the whole cell opens that page, on the same window. */}
+        {cancelledHref ? (
+          <Link
+            href={cancelledHref}
+            className={cn(cell, "group block hover:bg-at-shore-pale", verdict && "-m-2 p-2")}
+          >
+            <div className={cn(LABEL_CLASS, "group-hover:text-at-shore")}>
+              Flagged as cancelled
+              <ChevronRight aria-hidden className="ml-0.5 inline h-3 w-3 align-baseline" />
+            </div>
+            <div className={cn(valueClass, data.cancelled ? "text-at-late" : undefined)}>
+              {data.cancelled === null ? UNKNOWN_VALUE : formatCount(data.cancelled)}
+              <SchoolAdded n={schoolAdded?.cancelled} />
+            </div>
+            <div className="text-xs text-at-muted group-hover:underline">
+              Includes trips that ran anyway
+            </div>
+          </Link>
+        ) : (
+          <div className={cell}>
+            <div className={LABEL_CLASS}>Flagged as cancelled</div>
+            <div className={cn(valueClass, data.cancelled ? "text-at-late" : undefined)}>
+              {data.cancelled === null ? UNKNOWN_VALUE : formatCount(data.cancelled)}
+              <SchoolAdded n={schoolAdded?.cancelled} />
+            </div>
+            <div className="text-xs text-at-muted">Includes trips that ran anyway</div>
           </div>
-          <div className="text-xs text-at-muted">Includes trips that ran anyway</div>
-        </div>
+        )}
         {/* The bordered strip sits over the Routes page's own "N of M routes"
             count, which says the same number. */}
         {verdict && (

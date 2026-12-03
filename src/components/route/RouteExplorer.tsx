@@ -48,7 +48,8 @@ import {
   type ExplorerRoute,
   type ExplorerSort,
 } from "@/lib/route/explorer";
-import { routeDisplayName, routeSubtitle } from "@/lib/route/slug";
+import { lineName } from "@/lib/route/line-name";
+import { routeDisplayName } from "@/lib/route/slug";
 import { SCHOOL_FILTERS, schoolFilterSummary } from "@/lib/school-bus";
 import Link from "next/link";
 import { useEffect, useId, useMemo, useState, type JSX } from "react";
@@ -126,6 +127,17 @@ function DividerCells({ children }: { children: string }): JSX.Element {
       ))}
     </>
   );
+}
+
+/**
+ * The name beside a route's number: its published line name ("Southern Line")
+ * when it has one, else its end points. AT's long names are codes ("S033"), so
+ * they never show.
+ * @param r - The route.
+ * @returns The name to show, or null.
+ */
+function rowLongName(r: ExplorerRoute): string | null {
+  return lineName(r.mode, r.shortName) ?? r.ends;
 }
 
 /**
@@ -481,7 +493,7 @@ export function RouteExplorer({
               <SortHeader
                 onClick={() => sortBy("ontime")}
                 dir={dirOf("ontime")}
-                className={PHONE_FIGURE + " w-20 sm:w-28"}
+                className={PHONE_FIGURE + " w-20 sm:w-32 lg:w-36"}
               >
                 On time
               </SortHeader>
@@ -536,7 +548,7 @@ export function RouteExplorer({
             {page.map((r, i) => {
               const isIdle = firstIdle !== -1 && i >= firstIdle;
               const thin = isIdle || (firstUnranked !== -1 && i >= firstUnranked);
-              const name = routeSubtitle(r);
+              const name = rowLongName(r);
               const live = runningSet?.has(r.slug) ?? false;
               const op = r.operator ? (operatorName.get(r.operator) ?? null) : null;
               const where = r.areas.map((a) => AREA_LABEL[a]).join(", ");
@@ -571,8 +583,8 @@ export function RouteExplorer({
                         colour={r.colour}
                         className="mt-px h-5 w-5 shrink-0"
                       />
-                      <div className="min-w-0">
-                        <div className="flex min-w-0 items-center gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex min-w-0 items-center gap-2">
                           {/* The link covers the row, so the whole row opens the route. */}
                           <Link
                             href={routeHref(r.slug, routeParams)}
@@ -584,15 +596,23 @@ export function RouteExplorer({
                           >
                             {routeDisplayName(r)}
                           </Link>
-                          {name && <span className="min-w-0 truncate text-at-muted">{name}</span>}
                           {live && (
                             <span className="shrink-0">
                               <Badge tone="live" label="LIVE" />
                               <span className="sr-only"> running now</span>
                             </span>
                           )}
+                          {/* From sm the end points fill the room the wide Route
+                              column leaves beside the number; a phone has none
+                              to spare there, so it gets them under the operator. */}
+                          {name && (
+                            <span className="hidden min-w-0 truncate text-at-muted sm:inline">
+                              {name}
+                            </span>
+                          )}
                         </div>
                         {meta && <p className="truncate text-xs text-at-muted">{meta}</p>}
+                        {name && <p className="truncate text-xs text-at-muted sm:hidden">{name}</p>}
                       </div>
                     </div>
                   </th>

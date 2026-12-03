@@ -9,6 +9,7 @@ import { tripHref } from "@/lib/page/hrefs";
 import { routeDisplayName } from "@/lib/route/slug";
 import { nzClockTime } from "@/lib/time/format";
 import { boundFor } from "@/lib/trip/departure-label";
+import { tripOriginParams } from "@/lib/trip/origin";
 import type { ShameTrip } from "@/types/dashboard";
 import type { JSX } from "react";
 
@@ -29,6 +30,12 @@ export interface ShameOfDayProps {
   hours?: ShameTrip[];
   /** Days in a row, ending on the shown day, that this route had the day's worst trip. */
   crownedDays?: number;
+  /**
+   * The worst-trips board's window and filters (`day`, or `window` and
+   * `period`, plus `mode` and `school`), which the run's link carries so the
+   * trip page's back link opens that board.
+   */
+  boardView?: Readonly<Record<string, string | undefined>>;
 }
 
 /**
@@ -44,6 +51,7 @@ export interface ShameOfDayProps {
  * @param props.when - The shown window as words for the empty-state copy ("today" by default).
  * @param props.hours - All hourly entries for the day, used to count this route's appearances.
  * @param props.crownedDays - Days in a row, ending on the shown day, that this route had the day's worst trip.
+ * @param props.boardView - The worst-trips board's window and filters, for the trip page's back link.
  * @returns The banner element.
  */
 export function ShameOfDay({
@@ -53,6 +61,7 @@ export function ShameOfDay({
   when = "today",
   hours,
   crownedDays = 0,
+  boardView = {},
 }: ShameOfDayProps): JSX.Element {
   // Nothing ranked (no trip cleared SHAME_MIN_STOPS under the active filters)
   // is not the green all-clear: see NoWorst.
@@ -65,8 +74,16 @@ export function ShameOfDay({
   const routeHourCount = hours ? hours.filter((h) => h.routeId === trip.routeId).length : 0;
   // The card names one run, so it opens that run. `?d` is the run's own instant,
   // which is how the trip page tells this day's run from the same trip id on
-  // another day. The board link belongs on the section heading above.
-  const href = hrefProp ?? tripHref(trip.routeId, trip.trip_id, trip.scheduled_start);
+  // another day. The board link belongs on the section heading above; the run
+  // is that board's crowned one, so the trip page's way back opens the board.
+  const href =
+    hrefProp ??
+    tripHref(
+      trip.routeId,
+      trip.trip_id,
+      trip.scheduled_start,
+      tripOriginParams("shame", boardView),
+    );
   return (
     <WorstCard tone="worst" eyebrow="Worst trip" href={href}>
       <div className="flex flex-wrap items-center gap-2">

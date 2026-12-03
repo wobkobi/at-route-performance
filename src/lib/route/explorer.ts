@@ -39,6 +39,8 @@ export interface ExplorerRoute extends RouteRow {
   school: boolean;
   /** Slug of the operator that runs it, or null when none is recorded. */
   operator: string | null;
+  /** Its end points ("Britomart - Botany") from its trip headsigns, or null when none name two places. */
+  ends: string | null;
 }
 
 /** A sortable measure. */

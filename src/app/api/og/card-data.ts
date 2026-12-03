@@ -354,19 +354,30 @@ export async function tripCardData(card: TripCard): Promise<SubjectCardData | nu
 }
 
 /**
- * Resolve a stop's card as the stop page does, on the shown day. A stop mixes
- * modes, so its hero is the plain distance off schedule with no on-time colour.
+ * Resolve a stop's card as the stop page does, on the shown day, week or month.
+ * A stop mixes modes, so its hero is the plain distance off schedule with no
+ * on-time colour.
  * @param card - The card state.
  * @returns The card, or null when no such stop exists.
  */
 export async function stopCardData(card: StopCard): Promise<SubjectCardData | null> {
-  const { range, serviceDate: date } = await resolveShownDay(cardDay(card.day));
+  let range: DateRange;
+  let when: string;
+  let complete: boolean;
+  if (card.window === "day") {
+    const shown = await resolveShownDay(cardDay(card.day));
+    range = shown.range;
+    when = serviceDayLabel(shown.serviceDate);
+    complete = shown.serviceDate < nzServiceDayString();
+  } else {
+    ({ range, when, complete } = await resolvePeriod(card.window, card.period));
+  }
   const stats = await getStopStats(card.id, range, LIVE_DAY_REVALIDATE);
   if (!stats) return null;
   const { summary } = stats;
   const abs = summary?.avg_abs_delay_sec;
   return {
-    eyebrow: `Stop · ${serviceDayLabel(date)}`,
+    eyebrow: `Stop · ${when}`,
     body: {
       route: null,
       name: stats.stop.name,
@@ -380,7 +391,7 @@ export async function stopCardData(card: StopCard): Promise<SubjectCardData | nu
             ].filter(Boolean)
           : [],
     },
-    complete: date < nzServiceDayString(),
+    complete,
   };
 }
 

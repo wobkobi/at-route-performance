@@ -37,6 +37,7 @@ import {
 import { nzClockTime } from "@/lib/time/format";
 import { afterMidnightNote, isAfterMidnight } from "@/lib/time/service-day";
 import {
+  CANCELLED_ONLY_PARAM,
   LIVE_ONLY_PARAM,
   TRIP_PAGE_PARAM,
   TRIP_PAGE_SIZE,
@@ -96,6 +97,10 @@ export interface WorstTripsBoardProps {
   liveOnly?: boolean;
   /** Offer the live-only chip: the view covers now. */
   canFilterLive?: boolean;
+  /** Whether the board lists only the trips AT flagged as cancelled. */
+  cancelledOnly?: boolean;
+  /** How many of the day's trips AT flagged as cancelled; the chip shows only when some were. */
+  cancelledCount?: number;
   /** Active ordering. */
   sort: TripSort;
   /** Whether the active sort direction is reversed from its default. */
@@ -168,29 +173,23 @@ function badgeKey(
 
 const SORTS: { key: TripSort; label: string }[] = [
   { key: "off", label: "Most off" },
-  { key: "late", label: "Latest" },
-  { key: "early", label: "Earliest" },
-  { key: "departure", label: "Departure" },
+  { key: "late", label: "Most late" },
+  { key: "early", label: "Most early" },
+  { key: "departure", label: "By time" },
 ];
 
 /**
- * What the active sort actually ranks on, which the chips alone cannot say:
- * "Most off" orders by distance and the other two by the signed average, so one
- * run can top the first board and sit at the bottom of the second. Worded as
- * the key rather than the direction, so reversing a sort cannot make the line
- * untrue.
+ * What "Most off" actually ranks on, which its chip alone cannot say: it orders
+ * by distance from schedule, where "Most late" and "Most early" read the signed
+ * average and say so in their names. Worded as the key rather than the
+ * direction, so reversing the sort cannot make the line untrue.
  */
-const SORT_NOTE: Record<TripSort, string> = {
-  off: "Ranked on distance from schedule, so a trip 9m early sits beside one 9m late.",
-  late: "Ranked on the signed average, so a trip 9m early sits at the opposite end from one 9m late.",
-  early:
-    "Ranked on the signed average, so a trip 9m early sits at the opposite end from one 9m late.",
-  departure: "In scheduled departure order.",
-};
+const OFF_SORT_NOTE =
+  "Ranked on distance from schedule, so a trip 9m early sits beside one 9m late.";
 
 /**
  * Board of a route's runs for the day, ordered by the chosen sort (most
- * off-schedule, latest, earliest, or departure time). Each running row shows
+ * off-schedule, most late, most early, or departure time). Each running row shows
  * the scheduled start, vehicle, stop count, and signed average delay, and links
  * to the run's stop-by-stop timeline; a cancelled row shows its scheduled start
  * and destination struck through.
@@ -202,6 +201,8 @@ const SORT_NOTE: Record<TripSort, string> = {
  * @param props.page - The 1-based page shown.
  * @param props.liveOnly - Whether the board lists only the trips running now.
  * @param props.canFilterLive - Offer the live-only chip.
+ * @param props.cancelledOnly - Whether the board lists only the trips flagged as cancelled.
+ * @param props.cancelledCount - How many of the day's trips were flagged as cancelled.
  * @param props.sort - The active ordering.
  * @param props.isReversed - Whether the active sort direction is reversed from its default.
  * @param props.mode - Route mode, for the heading noun + colour banding.
@@ -220,6 +221,8 @@ export function WorstTripsBoard({
   page,
   liveOnly = false,
   canFilterLive = false,
+  cancelledOnly = false,
+  cancelledCount = 0,
   sort,
   isReversed = false,
   mode,
@@ -270,9 +273,23 @@ export function WorstTripsBoard({
                 [LIVE_ONLY_PARAM]: liveOnly ? undefined : "1",
               })}
               active={liveOnly}
-              className="mr-2 text-xs"
+              className={cn("text-xs", cancelledCount === 0 && !cancelledOnly && "mr-2")}
             >
               Live now
+            </ChipLink>
+          )}
+          {(cancelledCount > 0 || cancelledOnly) && (
+            <ChipLink
+              href={buildHref(basePath, {
+                ...preservedParams,
+                tsort,
+                [CANCELLED_ONLY_PARAM]: cancelledOnly ? undefined : "1",
+              })}
+              active={cancelledOnly}
+              className="mr-2 text-xs"
+            >
+              Cancelled
+              <span className="ml-1 tabular-nums opacity-70">{cancelledCount}</span>
             </ChipLink>
           )}
           {SORTS.map((s) => {
@@ -299,11 +316,13 @@ export function WorstTripsBoard({
         <EmptyState inset>
           {liveOnly
             ? "No trips on this route are live right now."
-            : "No trips recorded for this day yet."}
+            : cancelledOnly
+              ? "No trips on this route were cancelled on this day."
+              : "No trips recorded for this day yet."}
         </EmptyState>
       ) : (
         <>
-          <p className="mb-2 text-xs text-at-muted">{SORT_NOTE[sort]}</p>
+          {sort === "off" && <p className="mb-2 text-xs text-at-muted">{OFF_SORT_NOTE}</p>}
           <ol className="striped">
             {rows.map((row) => {
               if (row.kind === "cancelled") {

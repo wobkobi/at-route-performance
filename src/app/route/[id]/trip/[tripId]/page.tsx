@@ -56,6 +56,7 @@ import { tripBoardView } from "@/lib/trip/board";
 import { arrivedBeforeFlag, cancellationStage } from "@/lib/trip/cancellation";
 import { boundFor } from "@/lib/trip/departure-label";
 import { buildTripLine } from "@/lib/trip/line";
+import { tripOriginBack } from "@/lib/trip/origin";
 import { vehicleName } from "@/lib/vehicle/detail";
 import type { TripStop } from "@/types/api";
 import type { Metadata } from "next";
@@ -270,17 +271,28 @@ export default async function TripPage({
     null,
   );
 
+  const routeBack = routeHref(slug, {
+    // Today's day is left off, since the route page redirects it away.
+    day: linkDay,
+    // The board's sort, page and filters, as the run's link brought them.
+    ...tripBoardView(sp),
+  });
+  // Opened from the Cancellations list or the worst trips board: the way back
+  // goes there, and the route stays one link away beside it.
+  const originBack = tripOriginBack(sp);
+
   return (
     <main className="space-y-4">
-      <BackLink
-        href={routeHref(slug, {
-          // Today's day is left off, since the route page redirects it away.
-          day: linkDay,
-          // The board's sort, page and filters, as the run's link brought them.
-          ...tripBoardView(sp),
-        })}
-        to={title}
-      />
+      {originBack ? (
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <BackLink href={originBack.href} to={originBack.label} />
+          <Link href={routeBack} className="at-link text-sm">
+            Route {title}
+          </Link>
+        </p>
+      ) : (
+        <BackLink href={routeBack} to={title} />
+      )}
 
       <PageHeader
         title={title}

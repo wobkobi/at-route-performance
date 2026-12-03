@@ -198,12 +198,17 @@ export function formatHours(sec: number): string {
  */
 export type OffScheduleTone = DelayBand | "mixed" | "none";
 
-/** Text colour for each {@link OffScheduleTone}; a mixed row stays neutral ink. */
+/**
+ * Text colour for each {@link OffScheduleTone}. Every measured value takes a
+ * colour, a mixed one included (the palette's cosmic purple, keyed "Mixed"), so
+ * a list never sets coloured figures beside plain ink ones that read as unjudged.
+ * Only "none", the placeholder for no figure, stays muted.
+ */
 export const OFF_SCHEDULE_TONE_CLASS: Record<OffScheduleTone, string> = {
   ontime: "text-at-ontime",
   early: "text-at-early-strong",
   late: "text-at-late",
-  mixed: "text-at-ink",
+  mixed: "text-at-cosmic",
   none: "text-at-muted",
 };
 
@@ -217,7 +222,7 @@ export const OFF_SCHEDULE_BAR_CLASS: Record<OffScheduleTone, string> = {
   ontime: "bg-at-ontime",
   early: "bg-at-early-strong",
   late: "bg-at-late",
-  mixed: "bg-at-ink",
+  mixed: "bg-at-cosmic",
   none: "bg-at-border",
 };
 

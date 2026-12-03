@@ -37,12 +37,25 @@ export const TRIP_PAGE_PARAM = "tpage";
 /** Set to "1" to list only the trips with a vehicle broadcasting now. */
 export const LIVE_ONLY_PARAM = "tlive";
 
+/** Set to "1" to list only the trips AT flagged as cancelled, at any stage. */
+export const CANCELLED_ONLY_PARAM = "tcancel";
+
+/**
+ * Whether a board row is a trip AT flagged as cancelled: one that never ran, or
+ * a run carrying a cancellation stage (cut short or reinstated).
+ * @param row - The board row.
+ * @returns True for a flagged trip.
+ */
+export function isCancelledRow(row: TripBoardRow): boolean {
+  return row.kind === "cancelled" || row.cancellation !== null;
+}
+
 /** Trips per page of the board. */
 export const TRIP_PAGE_SIZE = 15;
 
 /**
  * The route page params that say how its trip board is being read: the travel
- * direction, the part of the day, the live-only filter, and the board's sort,
+ * direction, the part of the day, the live-only and cancelled-only filters, and the board's sort,
  * sort direction and page. A run's link carries them and the trip page's back
  * link hands them back, so returning from a run lands on the board as it was
  * left. Every param the route page narrows the board with belongs here; `hours`
@@ -53,6 +66,7 @@ export const TRIP_BOARD_VIEW_PARAMS = [
   "heading",
   "hours",
   LIVE_ONLY_PARAM,
+  CANCELLED_ONLY_PARAM,
   "tsort",
   "trev",
   TRIP_PAGE_PARAM,

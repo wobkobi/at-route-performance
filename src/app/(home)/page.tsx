@@ -14,6 +14,7 @@
 import { AlertBanner, ALERTS_HREF, AlertsLine } from "@/components/AlertBanner";
 import { RangeControls } from "@/components/date/RangeControls";
 import { DelayFilter } from "@/components/filter/DelayFilter";
+import { FilterDisclosure } from "@/components/filter/FilterDisclosure";
 import { ModeFilter } from "@/components/filter/ModeFilter";
 import { ModeUsageFilter } from "@/components/filter/ModeUsageFilter";
 import { SchoolBusToggle } from "@/components/filter/SchoolBusToggle";
@@ -38,6 +39,7 @@ import { SectionLink } from "@/components/SectionLink";
 import { ShameOfDay } from "@/components/shame/ShameOfDay";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { startVehicleCounts, VehicleCards, VehiclesHeading } from "@/components/VehiclesSection";
+import { labelOf, labelsOf } from "@/lib/collections";
 import { ON_TIME_CAPTION, ON_TIME_SHARE_CAPTION, SITE_DESCRIPTION } from "@/lib/copy";
 import {
   getCancelledByRoute,
@@ -64,7 +66,8 @@ import {
   networkWideAlerts,
   type ServiceAlert,
 } from "@/lib/feed/at-alerts";
-import { modeWord, parseMode, type Mode } from "@/lib/mode";
+import { AREAS } from "@/lib/geo/areas";
+import { MODE_NAME, modeWord, parseMode, type Mode } from "@/lib/mode";
 import { homeCardPath, homeCardTitle, pageMetadata, parseHomeCard } from "@/lib/og";
 import { preservedFilters } from "@/lib/page/filter-params";
 import { filterLiveHours, resolveRequestedDay, resolveShownDay } from "@/lib/page/nav";
@@ -79,12 +82,13 @@ import {
   windowPhrase,
 } from "@/lib/page/range";
 import { parseRankingsParams } from "@/lib/page/rankings";
-import { buildShameHref, crownedRow, crownedTop } from "@/lib/page/shame";
+import { buildShameHref, crownedRow, crownedTop, shameHoursParam } from "@/lib/page/shame";
 import {
   hasRankingFilters,
   parseRankingFilters,
   rankingFilterParams,
   routeParamsWithHours,
+  type RankingFilters,
 } from "@/lib/ranking-filters";
 import {
   deriveBoards,
@@ -104,6 +108,7 @@ import {
   type SchoolFilter,
 } from "@/lib/school-bus";
 import { DATA_START_DAY, DATA_START_LABEL } from "@/lib/time/data-start";
+import { DAY_TYPES } from "@/lib/time/day-type";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
 import { soFarPhrase } from "@/lib/time/format";
 import { requestNow, requestServiceDay } from "@/lib/time/request-now";
@@ -182,6 +187,33 @@ function periodLabel(window: PeriodWindow, range: DateRange): string {
 }
 
 /**
+ * The set filters in a few words ("Bus, 6am to 9am, Central +1"), for the
+ * phone's folded Filters button, so the folded row still says what narrows the
+ * page. Each filter adds a part only when it is off its default.
+ * @param mode - The mode filter, or null for every mode.
+ * @param schools - Which school services count.
+ * @param filters - The time, day type and area filters.
+ * @param live - Whether the window is the day still under way, for the time's wording.
+ * @returns The summary, or null with every filter at its default.
+ */
+function filterSummary(
+  mode: Mode | null,
+  schools: SchoolFilter,
+  filters: RankingFilters,
+  live: boolean,
+): string | null {
+  const areas = labelsOf(AREAS, filters.areas);
+  const parts = [
+    mode ? MODE_NAME[mode] : null,
+    schools === "include" ? "With school buses" : schools === "only" ? "School buses only" : null,
+    filters.hours ? hourRangeClock(filters.hours, live) : null,
+    labelOf(DAY_TYPES, filters.days) ?? null,
+    areas.length === 0 ? null : areas.length === 1 ? areas[0] : `${areas[0]} +${areas.length - 1}`,
+  ].filter((p): p is string => p != null);
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+/**
  * Home for a week or month. The header and stepper render from two cheap cached
  * lookups; the ranking batch streams in behind them.
  * @param root0 - Props.
@@ -254,7 +286,9 @@ async function PeriodHome({
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-at-border py-3">
           <RangeControls basePath="/" nav={nav} />
-          <div className="flex flex-wrap items-center gap-3">
+          {/* Folded behind one Filters button on a phone, so the verdict is not
+              pushed a screen down under two rows of boxes. */}
+          <FilterDisclosure summary={filterSummary(mode, schools, filters, false)}>
             <ModeUsageFilter
               active={mode}
               basePath="/"
@@ -271,7 +305,7 @@ async function PeriodHome({
               showDays
               nowHour={null}
             />
-          </div>
+          </FilterDisclosure>
           <Link
             href={buildHref("/days", {
               window,
@@ -286,7 +320,15 @@ async function PeriodHome({
         </div>
 
         <Suspense fallback={<LoadingBlock label="Loading the verdict" />}>
-          <PeriodVerdict batch={batch} />
+          <PeriodVerdict
+            batch={batch}
+            cancelledHref={buildHref("/cancellations", {
+              window,
+              period: view.period,
+              mode: mode ?? undefined,
+              school: schoolFilterParam(schools),
+            })}
+          />
         </Suspense>
         <RankingFiltersNote filters={filters} window={window} live={false} />
       </section>
@@ -301,7 +343,16 @@ async function PeriodHome({
             only be three ways of saying the same thing. */}
         <Suspense fallback={<LoadingBlock label="Loading the worst of the period" />}>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <PeriodTripCard batch={batch} when={windowPhrase(nav, period)} />
+            <PeriodTripCard
+              batch={batch}
+              when={windowPhrase(nav, period)}
+              boardView={{
+                window,
+                period: view.period,
+                mode: mode ?? undefined,
+                school: schoolFilterParam(schools),
+              }}
+            />
             <PeriodRouteCard batch={batch} when={windowPhrase(nav, period)} />
             <PeriodStopCard batch={batch} when={windowPhrase(nav, period)} />
           </div>
@@ -477,7 +528,9 @@ export default async function Home({
   // board.
   return (
     <main className="space-y-6">
-      <section className="space-y-5">
+      {/* A flex column rather than space-y, so the alerts line can take a later
+          order on a phone without the margins following its old place. */}
+      <section className="flex flex-col gap-5">
         <PageHeader size="hero" title={overviewHeading(nav, null)} />
         {/* A commuter's own route or stop is the commonest question, so the
             way to it sits under the heading rather than three pages in. */}
@@ -485,10 +538,11 @@ export default async function Home({
 
         {/* Every control the page has, on one rule-bounded row. Stacked - window
             tabs, then the day stepper, then the mode chips, then the school
-            toggle - they filled a phone screen before a single figure. */}
+            toggle - they filled a phone screen before a single figure, so on a
+            phone the filter boxes fold behind one Filters button. */}
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-at-border py-3">
           <RangeControls basePath="/" nav={nav} />
-          <div className="flex flex-wrap items-center gap-3">
+          <FilterDisclosure summary={filterSummary(mode, schools, filters, linkDay === undefined)}>
             <ModeFilter
               active={mode}
               basePath="/"
@@ -505,7 +559,7 @@ export default async function Home({
               showDays={false}
               nowHour={nowHour}
             />
-          </div>
+          </FilterDisclosure>
         </div>
 
         {serviceDate === DATA_START_DAY && (
@@ -516,14 +570,19 @@ export default async function Home({
 
         {/* Today links to the Alerts page in one line. A past day keeps the
             network-wide banner, labelled as running now: AT publishes no past
-            alerts, so a count of today's would read as that day's. */}
-        {linkDay === undefined ? (
-          <Suspense fallback={null}>
-            <HomeAlertsLine alertsPromise={alertsPromise} mode={mode} />
-          </Suspense>
-        ) : (
-          <AlertBanner alerts={networkWideAlerts((await alertsPromise) ?? [])} pastWindow />
-        )}
+            alerts, so a count of today's would read as that day's. On a phone
+            it drops below the verdict and the filters note, so the day's answer
+            is the first thing under the controls; empty:hidden keeps an empty
+            slot from adding a gap. */}
+        <div className="empty:hidden max-sm:order-2">
+          {linkDay === undefined ? (
+            <Suspense fallback={null}>
+              <HomeAlertsLine alertsPromise={alertsPromise} mode={mode} />
+            </Suspense>
+          ) : (
+            <AlertBanner alerts={networkWideAlerts((await alertsPromise) ?? [])} pastWindow />
+          )}
+        </div>
 
         <FleetSummary
           data={heroData}
@@ -534,8 +593,15 @@ export default async function Home({
             filters.hours == null ? null : "Whole trips only, not shown for a time range."
           }
           soFar={soFar}
+          cancelledHref={buildHref("/cancellations", {
+            day: linkDay,
+            mode: mode ?? undefined,
+            school: schoolFilterParam(schools),
+          })}
         />
-        <RankingFiltersNote filters={filters} window="day" live={linkDay === undefined} />
+        <div className="empty:hidden max-sm:order-1">
+          <RankingFiltersNote filters={filters} window="day" live={linkDay === undefined} />
+        </div>
       </section>
 
       <section className="space-y-4">
@@ -761,7 +827,17 @@ async function HomeShameCards({
     const span = `from ${hourRangeClock(hours, live)} ${when}`;
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <ShameOfDay trip={trip.row} ranked={trip.ranked} when={span} />
+        <ShameOfDay
+          trip={trip.row}
+          ranked={trip.ranked}
+          when={span}
+          boardView={{
+            day: linkDay,
+            hours: shameHoursParam(hours),
+            mode: mode ?? undefined,
+            school: schoolFilterParam(schools),
+          }}
+        />
         <WorstRouteCard
           route={route.row}
           ranked={route.ranked}
@@ -810,6 +886,7 @@ async function HomeShameCards({
         hours={tripHours}
         crownedDays={crownedDays}
         when={when}
+        boardView={{ day: linkDay, mode: mode ?? undefined, school: schoolFilterParam(schools) }}
       />
       <WorstRouteCard route={route.row} ranked={route.ranked} when={when} day={linkDay} />
       <WorstStopCard stop={stop.row} ranked={stop.ranked} when={when} day={linkDay} />

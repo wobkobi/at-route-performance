@@ -1,6 +1,8 @@
 "use client";
 // src/components/map/RouteMapDiagram.tsx
-// Plot a route's stops on the map via the stop map wrapper.
+// Plot a route's stops on the map via the stop map wrapper. A busy route puts
+// a dozen vehicles in a few blocks, where pinned delay labels pile on top of
+// one another, so this map shows a vehicle's label only on hover, focus or tap.
 
 import { MapMarkKey, StopDotKey } from "@/components/map/MapLegend";
 import StopMapWrapper from "@/components/map/StopMapWrapper";
@@ -32,6 +34,10 @@ export interface RouteMapDiagramProps {
   filterDirectionIds?: number[];
   /** The day a stop's popup link opens on, or undefined for today or a week. */
   stopDay?: string;
+  /** The week or month window a stop's popup link opens on, or undefined for the day view. */
+  stopWindow?: string;
+  /** The period a stop's popup link opens on, or undefined for the rolling default. */
+  stopPeriod?: string;
 }
 
 /**
@@ -46,6 +52,8 @@ export interface RouteMapDiagramProps {
  * @param props.school - Whether the route is a school service.
  * @param props.filterDirectionIds - Raw GTFS direction ids aliasing the active direction.
  * @param props.stopDay - The day a stop's popup link opens on.
+ * @param props.stopWindow - The week or month window a stop's popup link opens on.
+ * @param props.stopPeriod - The period a stop's popup link opens on.
  * @returns The map section.
  */
 export function RouteMapDiagram({
@@ -57,6 +65,8 @@ export function RouteMapDiagram({
   school,
   filterDirectionIds,
   stopDay,
+  stopWindow,
+  stopPeriod,
 }: RouteMapDiagramProps): JSX.Element {
   if (stops.length === 0) {
     return (
@@ -84,9 +94,12 @@ export function RouteMapDiagram({
         filterDirectionIds={filterDirectionIds}
         stopLinks
         stopDay={stopDay}
+        stopWindow={stopWindow}
+        stopPeriod={stopPeriod}
+        vehicleLabels="hover"
         className="h-[min(31.25rem,60svh)]"
       />
-      <MapMarkKey live={live} mode={modeOrBus(mode)} school={school} />
+      <MapMarkKey live={live} mode={modeOrBus(mode)} school={school} labelsOnDemand />
     </Panel>
   );
 }
