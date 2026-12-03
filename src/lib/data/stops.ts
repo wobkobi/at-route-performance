@@ -204,6 +204,25 @@ async function resolveStopGroup(id: string): Promise<StopGroup | null> {
 }
 
 /**
+ * The `station:` id for a parent station's own raw id, or null for any other id.
+ * Readings are filed under each platform, never the parent, so the parent's raw
+ * id would read as a stop with no arrivals; the stop page redirects it here.
+ * @param id - A raw stop id from a link (an alert's stop, an old URL).
+ * @returns The station id, or null when no platform names this stop as its parent.
+ */
+export async function stationIdForParent(id: string): Promise<string | null> {
+  if (id.startsWith(STATION_PREFIX)) return null;
+  return unstable_cache(
+    async () => {
+      const platforms = await prisma.stop.count({ where: { parentStation: id } });
+      return platforms > 0 ? `${STATION_PREFIX}${id}` : null;
+    },
+    ["station-id-for-parent", id],
+    { revalidate: DAY_REVALIDATE },
+  )();
+}
+
+/**
  * Each route name's page slug, for a platform's route links. A name several routes share
  * (school runs: "009" is both S009A and S009B) is left out, since it picks out no one page.
  * @param ids - The platform's routes, by name and feed id.

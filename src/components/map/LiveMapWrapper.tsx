@@ -53,7 +53,12 @@ const TOGGLE_OFF =
   "border-at-border bg-at-surface text-at-muted line-through decoration-at-muted hover:border-at-shore";
 
 /** The props every layer toggle shares. */
-const TOGGLE = { activeClass: TOGGLE_ON, offClass: TOGGLE_OFF, className: "gap-1.5 border" };
+const TOGGLE = {
+  activeClass: TOGGLE_ON,
+  offClass: TOGGLE_OFF,
+  // Kept whole, since a phone scrolls the row rather than wrapping or squeezing it.
+  className: "shrink-0 gap-1.5 border whitespace-nowrap",
+};
 
 /**
  * A set with one value added, or taken out if it was in.
@@ -85,7 +90,8 @@ function flip<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
  * trip's vehicle shows once its first arrival lands.
  * @param props - Component props.
  * @param props.mode - The page's mode filter, or null for every mode.
- * @param props.initialRoute - A route number to open narrowed to, from the page's `route` param.
+ * @param props.initialRoute - A route number to narrow to, from the page's `route` param; a
+ *   change to the param re-seeds the route box.
  * @param props.className - Height classes for the map's box.
  * @returns The toggles and the sized map.
  */
@@ -100,6 +106,14 @@ export default function LiveMapWrapper({
 }): JSX.Element {
   const routeId = useId();
   const [routeText, setRouteText] = useState(initialRoute ?? "");
+  // A link that changes the page's `route` param (the table's Map buttons)
+  // re-renders this wrapper in place rather than remounting it, so the box is
+  // re-seeded here, during render, whenever the param itself changes.
+  const [seededRoute, setSeededRoute] = useState(initialRoute);
+  if (seededRoute !== initialRoute) {
+    setSeededRoute(initialRoute);
+    setRouteText(initialRoute ?? "");
+  }
   const route = routeText.trim().toUpperCase() || null;
   const [bands, setBands] = useState<ReadonlySet<ReadingBand>>(
     () => new Set(DOT_TOGGLES.map((t) => t.band)),
@@ -141,7 +155,12 @@ export default function LiveMapWrapper({
           className="min-h-11 w-32 border border-at-border bg-at-surface px-2 text-sm text-at-ink placeholder:text-at-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-at-shore"
         />
       </div>
-      <ChipGroup label="Show on the map">
+      {/* One row that scrolls sideways on a phone: wrapped, the six toggles took
+          two or three rows above the map. */}
+      <ChipGroup
+        label="Show on the map"
+        className="max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-1"
+      >
         <ChipToggle on={everything} onClick={toggleAll} {...TOGGLE}>
           All vehicles
         </ChipToggle>
@@ -158,7 +177,7 @@ export default function LiveMapWrapper({
             </ChipToggle>
           );
         })}
-        {/* Hidden on phones, where the row wraps and it would lead the second line. */}
+        {/* Hidden on phones, where the scrolled row is tight enough without it. */}
         <span aria-hidden className="mx-1 hidden h-5 w-px bg-at-border sm:inline-block" />
         <ChipToggle on={lines} onClick={() => setLines((v) => !v)} {...TOGGLE}>
           <span

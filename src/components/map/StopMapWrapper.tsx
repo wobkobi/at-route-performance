@@ -2,7 +2,7 @@
 // src/components/map/StopMapWrapper.tsx
 // Client wrapper that lazy-loads the Leaflet stop map with a skeleton placeholder.
 
-import type { FocusVehicle, OffRoutePoint } from "@/components/map/StopMap";
+import type { FocusVehicle, OffRoutePoint, VehicleLabels } from "@/components/map/StopMap";
 import { TILE_ORIGINS } from "@/lib/map/tiles";
 import type { Mode } from "@/lib/mode";
 import type { MapStop } from "@/lib/route/view";
@@ -62,6 +62,12 @@ interface StopMapWrapperProps {
   stopLinks?: boolean;
   /** The day those links open on, or undefined for today. */
   stopDay?: string;
+  /** The week or month window those links open on, or undefined for a day. */
+  stopWindow?: string;
+  /** The period those links open on, or undefined for the rolling default. */
+  stopPeriod?: string;
+  /** Pin each live vehicle's delay label (the default), or show it only on hover, focus or tap. */
+  vehicleLabels?: VehicleLabels;
   className?: string;
 }
 

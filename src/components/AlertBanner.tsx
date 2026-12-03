@@ -21,7 +21,7 @@ import {
   type ServiceAlert,
 } from "@/lib/feed/at-alerts";
 import { formatCount } from "@/lib/format";
-import { routeHref, stopHref } from "@/lib/page/hrefs";
+import { routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
 import { routeSlug } from "@/lib/route/slug";
 import { NZ_DATE, nzClockWithDate } from "@/lib/time/format";
 import Link from "next/link";
@@ -183,7 +183,7 @@ export function AlertBanner({
  * @param props.severe - Whether something is stopping, which turns it red.
  * @returns The icon, hidden from assistive tech.
  */
-function AlertIcon({ severe }: { severe: boolean }): JSX.Element {
+export function AlertIcon({ severe }: { severe: boolean }): JSX.Element {
   return (
     <svg
       aria-hidden
@@ -282,6 +282,7 @@ function ChipRow({ label, children }: { label: string; children: ReactNode }): J
  * @param props.alert - The alert.
  * @param props.routeNames - Display name by route id; falls back to the route's slug.
  * @param props.alwaysDate - Date the period whatever day it falls on (a past window's view).
+ * @param props.linkQuery - Params the route and stop chips carry, such as the window being read.
  * @param props.className - Extra classes (padding).
  * @returns The alert's block.
  */
@@ -289,11 +290,13 @@ export function AlertItem({
   alert,
   routeNames,
   alwaysDate = false,
+  linkQuery,
   className,
 }: {
   alert: ServiceAlert;
   routeNames?: Record<string, string>;
   alwaysDate?: boolean;
+  linkQuery?: LinkQuery;
   className?: string;
 }): JSX.Element {
   const rawHeader = extractText(alert.header_text);
@@ -339,7 +342,7 @@ export function AlertItem({
           {routeIds.map((id) => (
             <Link
               key={id}
-              href={routeHref(id)}
+              href={routeHref(id, linkQuery)}
               className={cn(badgeClass("pale"), "hover:underline")}
             >
               {routeNames?.[id] ?? routeSlug(id)}
@@ -352,7 +355,7 @@ export function AlertItem({
           {stops.map((s) => (
             <Link
               key={s.id}
-              href={stopHref(s.id)}
+              href={stopHref(s.id, linkQuery)}
               className={cn(badgeClass("muted"), "hover:underline")}
             >
               {s.name}

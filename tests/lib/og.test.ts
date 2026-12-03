@@ -146,6 +146,12 @@ describe("stop cards", () => {
     expect(reparse(cardPath(card))).toEqual(card);
     expect(cardWhenSuffix(card)).toBe(", Sun 20 Sep");
   });
+
+  it("keeps a week or month window, dropping the day it does not read", () => {
+    const card = parseStopCard("133-a1", { window: "week", period: "2026-09-14", day: "x" });
+    expect(card).toMatchObject({ window: "week", period: "2026-09-14", day: null });
+    expect(reparse(cardPath(card))).toEqual(card);
+  });
 });
 
 describe("parseCardQuery", () => {

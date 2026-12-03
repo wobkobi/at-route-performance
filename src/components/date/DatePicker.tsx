@@ -335,8 +335,10 @@ export function DatePicker({
         aria-controls={popover.panelId}
         aria-describedby={hint ? hintId : undefined}
         title={hint}
+        // max-sm:min-h-11 holds the 44px fingertip floor on a phone even where
+        // the browser reports a fine pointer, which `tap-h` alone keys on.
         className={cn(
-          "inline-flex tap-h items-center justify-center border border-transparent underline decoration-at-border decoration-dotted underline-offset-4 hover:border-at-shore hover:decoration-transparent",
+          "inline-flex tap-h items-center justify-center border border-transparent underline decoration-at-border decoration-dotted underline-offset-4 hover:border-at-shore hover:decoration-transparent max-sm:min-h-11",
           popover.open && "border-at-shore",
           className,
         )}

@@ -32,6 +32,21 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.61.0] - 2026-12-03
+
+### Added
+
+- Stop pages gain Day, Week and Month, a Next departures list and Platform and Live schedule
+  columns; routes show their end points; phones get folded filters, a 4-tab nav with More, and the
+  live map first; a station's own stop id now opens the station with all its platforms.
+
+## [2.60.8] - 2026-12-03
+
+### Fixed
+
+- Striped and hovered rows in the cancelled trips list and a route's trip board no longer run past
+  the panel's border on either side.
+
 ## [2.60.7] - 2026-12-03
 
 ### Fixed

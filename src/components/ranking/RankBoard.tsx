@@ -14,6 +14,7 @@ import {
   OFF_SCHEDULE_BAR_CLASS,
   OFF_SCHEDULE_TONE_CLASS,
   offScheduleValue,
+  type OffScheduleTone,
 } from "@/lib/format";
 import { routeHref, type LinkQuery } from "@/lib/page/hrefs";
 import { RANK_CLASS, ROUTE_NAME_CLASS } from "@/lib/page/row";
@@ -93,20 +94,25 @@ function rowMagnitude(row: RouteRow): number {
   return Math.abs(row.avg_abs_delay_sec ?? row.avg_delay_sec ?? 0);
 }
 
+/** The off-schedule key's entries, one per tone a row can take. */
+const DELAY_KEYS: ReadonlyArray<{ tone: OffScheduleTone; swatch: string; label: string }> = [
+  { tone: "ontime", swatch: "bg-at-ontime", label: "On time" },
+  { tone: "late", swatch: "bg-at-late", label: "Late" },
+  { tone: "early", swatch: "bg-at-early-strong", label: "Early" },
+  { tone: "mixed", swatch: "bg-at-cosmic", label: "Mixed" },
+];
+
 /**
  * Key for the off-schedule board's value and bar colours. Each value already
  * carries its own word ("4m 8s late"), so colour is never the only signal, but
  * on a week view ten green rows under a heading reading "Most off-schedule" look
  * like good news until something says what the green means.
+ * @param props - Component props.
+ * @param props.tones - Key only these tones; every tone when omitted.
  * @returns The key row.
  */
-function DelayColourKey(): JSX.Element {
-  const keys = [
-    { swatch: "bg-at-ontime", label: "On time" },
-    { swatch: "bg-at-late", label: "Late" },
-    { swatch: "bg-at-early-strong", label: "Early" },
-    { swatch: "bg-at-ink", label: "Mixed" },
-  ];
+function DelayColourKey({ tones }: { tones?: ReadonlySet<OffScheduleTone> }): JSX.Element {
+  const keys = DELAY_KEYS.filter((k) => !tones || tones.has(k.tone));
   return (
     <SwatchKey
       className="mt-1"
@@ -158,6 +164,12 @@ export interface RankBoardProps {
   minEvents?: number;
   /** The heading level: `h3` under a band heading (the default), `h2` where the board is a page section itself. */
   headingLevel?: "h2" | "h3";
+  /**
+   * For a board standing alone: key only the colours its rows use, drop the key
+   * when they all share one, and drop the height reserved for levelling two
+   * boards side by side.
+   */
+  compactKey?: boolean;
 }
 
 /**
@@ -179,6 +191,7 @@ export interface RankBoardProps {
  * @param props.total - How many routes the full ranking holds (optional).
  * @param props.minEvents - The arrivals bar a route had to clear to be ranked (optional).
  * @param props.headingLevel - The heading level.
+ * @param props.compactKey - Key only the colours in use, and drop the reserved height.
  * @returns The board element.
  */
 export function RankBoard({
@@ -194,11 +207,21 @@ export function RankBoard({
   total,
   minEvents,
   headingLevel = "h3",
+  compactKey = false,
 }: RankBoardProps): JSX.Element {
   // Off-schedule bars are scaled to the worst row on this board, so the top row
   // always fills its track and the ten rows read as a shape rather than as ten
   // numbers. The on-time board needs no scale: its bar is the share itself.
   const worst = Math.max(0, ...rows.map(rowMagnitude));
+  // A one-colour board needs no key: each value already says "late" or "early".
+  const tones = compactKey
+    ? new Set(
+        rows
+          .map((r) => offScheduleValue(r.avg_delay_sec, r.avg_abs_delay_sec, r.mode).tone)
+          .filter((t) => t !== "none"),
+      )
+    : undefined;
+  const showKey = metric === "delay" && (tones === undefined || tones.size > 1);
   return (
     <section className="bg-at-surface">
       <SectionHeading as={headingLevel} className={cn("mb-1", accentClass)}>
@@ -220,14 +243,14 @@ export function RankBoard({
       {/* Both boards reserve the same block, caption plus key, so the two row
           lists start level. The key only has something to say on the signed
           board, where the colour varies. */}
-      <div className="mb-3 min-h-14">
+      <div className={cn("mb-3", !compactKey && "min-h-14")}>
         {caption && <p className="text-sm text-at-muted">{caption}</p>}
         {minEvents !== undefined && rows.length > 0 && (
           <p className="text-xs text-at-muted">
             Only routes with at least {formatCount(minEvents)} arrivals are ranked.
           </p>
         )}
-        {metric === "delay" && <DelayColourKey />}
+        {showKey && <DelayColourKey tones={tones} />}
       </div>
       {rows.length === 0 ? (
         <EmptyState inset>

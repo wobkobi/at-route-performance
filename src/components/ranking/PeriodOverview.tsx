@@ -236,9 +236,16 @@ async function loadPeriodCore(view: PeriodView): Promise<PeriodCore> {
  * The verdict and KPI strip for the period.
  * @param props - Component props.
  * @param props.batch - The period's reads.
+ * @param props.cancelledHref - The Cancellations page for the period, linking that figure.
  * @returns The strip.
  */
-export async function PeriodVerdict({ batch }: { batch: PeriodBatch }): Promise<JSX.Element> {
+export async function PeriodVerdict({
+  batch,
+  cancelledHref,
+}: {
+  batch: PeriodBatch;
+  cancelledHref?: string;
+}): Promise<JSX.Element> {
   const core = await batch.core;
   return (
     <FleetSummary
@@ -247,6 +254,7 @@ export async function PeriodVerdict({ batch }: { batch: PeriodBatch }): Promise<
       schoolAdded={core.schoolAdded}
       tripPunctuality={core.tripPunctuality}
       soFar={core.soFar}
+      cancelledHref={cancelledHref}
     />
   );
 }
@@ -257,17 +265,27 @@ export async function PeriodVerdict({ batch }: { batch: PeriodBatch }): Promise<
  * @param props - Component props.
  * @param props.batch - The period's reads.
  * @param props.when - The shown window as words, for the empty-state copy.
+ * @param props.boardView - The worst-trips board's window and filters, for the trip page's back link.
  * @returns The card.
  */
 export async function PeriodTripCard({
   batch,
   when,
+  boardView,
 }: {
   batch: PeriodBatch;
   when: string;
+  boardView?: Readonly<Record<string, string | undefined>>;
 }): Promise<JSX.Element> {
   const shame = await batch.shame;
-  return <ShameOfDay trip={shame.worst} ranked={shame.days.length > 0} when={when} />;
+  return (
+    <ShameOfDay
+      trip={shame.worst}
+      ranked={shame.days.length > 0}
+      when={when}
+      boardView={boardView}
+    />
+  );
 }
 
 /**

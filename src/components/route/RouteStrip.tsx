@@ -115,6 +115,10 @@ export interface RouteStripProps {
   marks: StripMarks | null;
   /** The day a stop's link opens on, or undefined for today or the week. */
   stopDay?: string;
+  /** The week or month window a stop's link opens on, or undefined for the day view. */
+  stopWindow?: string;
+  /** The week's or month's period a stop's link opens on, or undefined for the rolling default. */
+  stopPeriod?: string;
   /** Drawn in a half-width column, where two columns of stops would crush the names. */
   narrow?: boolean;
 }
@@ -135,6 +139,8 @@ export interface RouteStripProps {
  * @param props.alertRows - Rows named in a live alert.
  * @param props.marks - The day's closures and detours, or null.
  * @param props.stopDay - The day a stop's link opens on.
+ * @param props.stopWindow - The week or month window a stop's link opens on.
+ * @param props.stopPeriod - The period a stop's link opens on.
  * @param props.narrow - Keep to one column at every width.
  * @returns The diagram section.
  */
@@ -146,6 +152,8 @@ export function RouteStrip({
   alertRows,
   marks,
   stopDay,
+  stopWindow,
+  stopPeriod,
   narrow = false,
 }: RouteStripProps): JSX.Element {
   const searchParams = useSearchParams();
@@ -221,7 +229,7 @@ export function RouteStrip({
    */
   const hrefOf = (i: number): string | null => {
     const id = strip.rows[i]?.stopIds[0];
-    return id ? stopHref(id, { day: stopDay }) : null;
+    return id ? stopHref(id, { day: stopDay, window: stopWindow, period: stopPeriod }) : null;
   };
 
   /**
