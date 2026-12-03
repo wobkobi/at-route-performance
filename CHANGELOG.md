@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.7] - 2026-12-03
+
+### Fixed
+
+- The search box reads the page's query inside a Suspense boundary, so the statically rendered 404
+  page builds again
+
 ## [2.60.6] - 2026-12-03
 
 ### Fixed

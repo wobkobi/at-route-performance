@@ -23,6 +23,7 @@ import { buildHref } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  Suspense,
   useEffect,
   useId,
   useRef,
@@ -89,20 +90,46 @@ export interface SiteSearchProps {
 /**
  * The search box and its live list of route and stop matches.
  * @param props - Component props.
+ * @returns The search.
+ */
+export function SiteSearch(props: SiteSearchProps): JSX.Element {
+  // Reading the query suspends a statically rendered page (the 404); until it
+  // resolves, the box runs with no params, so its links carry no period or mode.
+  return (
+    <Suspense fallback={<SiteSearchBody {...props} params={new URLSearchParams()} />}>
+      <SiteSearchWithParams {...props} />
+    </Suspense>
+  );
+}
+
+/**
+ * The search reading the live query params.
+ * @param props - Component props.
+ * @returns The search.
+ */
+function SiteSearchWithParams(props: SiteSearchProps): JSX.Element {
+  const searchParams = useSearchParams();
+  return <SiteSearchBody {...props} params={new URLSearchParams(searchParams.toString())} />;
+}
+
+/**
+ * The search box and its matches, linking with the given query params.
+ * @param props - Component props.
  * @param props.autoFocus - Focus the box on mount.
  * @param props.onNavigate - Called when a match is followed.
  * @param props.size - Box size.
  * @param props.className - Wrapper classes.
+ * @param props.params - The current URL's query params, whose period, mode and day the links keep.
  * @returns The search.
  */
-export function SiteSearch({
+function SiteSearchBody({
   autoFocus = false,
   onNavigate,
   size = "compact",
   className,
-}: SiteSearchProps): JSX.Element {
+  params,
+}: SiteSearchProps & { params: URLSearchParams }): JSX.Element {
   const router = useRouter();
-  const params = useSearchParams();
   const id = useId();
   const [text, setText] = useState("");
   const [routes, setRoutes] = useState<CompareCandidate[] | null>(null);
