@@ -62,7 +62,7 @@ const ICON_ZOOM = 15;
 
 /**
  * From this zoom up to {@link ICON_ZOOM} the canvas dots become bigger filled
- * dots with the mode's glyph in white (ink on early green). They are DOM markers too, drawn as they
+ * dots with the mode's glyph in white. They are DOM markers too, drawn as they
  * come into view; a suburb's view holds a few hundred at most, where the whole
  * region's thousand stay on the canvas as plain dots.
  */
@@ -365,20 +365,23 @@ export default function LiveMap({
       }
       return [...nearest].sort((a, b) => a[1] - b[1]);
     };
-    // One measure per frame however fast the pointer moves. Leaving one line for
-    // the next schedules the clear and the relight in the same frame, so the
-    // lines in between never flash back.
+    // One measure per frame however fast the pointer moves. The hover is heard on
+    // the map rather than on each path: the canvas only reports the topmost path
+    // under the pointer, so a path's own mouseout fired whenever the pointer
+    // crossed onto a neighbour or left a hairline by a pixel, and the lit routes
+    // flickered. Measuring every move against within() lights exactly the
+    // routes in reach and clears them once none are.
     let frame = 0;
     /**
-     * Light every route within reach of the pointer.
-     * @param e - The pointer on a line.
+     * Light every route within reach of the pointer, or none.
+     * @param e - The pointer over the map.
      */
     const hover = (e: Leaflet.LeafletMouseEvent): void => {
       const at = e.layerPoint;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => light(new Set(within(at).map(([slug]) => slug))));
     };
-    /** Put every lit route back once the pointer is off the lines. */
+    /** Put every lit route back once the pointer leaves the map. */
     const leave = (): void => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => light(new Set()));
@@ -414,18 +417,22 @@ export default function LiveMap({
         if (at.length < 2) continue;
         const path = L.polyline(at, { renderer, color: line.colour });
         path.on("click", pick);
-        path.on("mouseover", hover);
-        path.on("mousemove", hover);
-        path.on("mouseout", leave);
         path.addTo(lineLayer).bringToBack();
         drawn.push({ path, line, slot: run.slot, at });
       }
     }
     place();
     map.on("zoomend", place);
+    map.on("mousemove", hover);
+    // The container's own leave, not the map's mouseout: Leaflet also fires
+    // mouseout on the map whenever the pointer leaves a canvas path.
+    const box = map.getContainer();
+    box.addEventListener("mouseleave", leave);
     return () => {
       cancelAnimationFrame(frame);
       map.off("zoomend", place);
+      map.off("mousemove", hover);
+      box.removeEventListener("mouseleave", leave);
     };
   }, [lines, modes, ready, showLines, route]);
 
@@ -438,6 +445,9 @@ export default function LiveMap({
     const { L, map, layer, renderer } = m;
     const colour = bandColours();
     const glyphColour = bandTextColours();
+    // Dots in the dark early green, as the map's key shows them: the bright one
+    // takes a white glyph at only 2.1:1, the dark one at 5.3:1.
+    const dotFill = { ...colour, early: glyphColour.early };
     const glyphs = readGlyphs(glyphRef.current);
     const shown = vehicles.filter(
       (v) => modes.has(v.mode) && v.stored && (route === null || v.slug === route),
@@ -470,7 +480,7 @@ export default function LiveMap({
             radius: v.mode === "BUS" ? 4 : 6,
             weight: 1,
             color: PALETTE.surface,
-            fillColor: colour[status.band],
+            fillColor: dotFill[status.band],
             fillOpacity: 0.9,
           })
             .bindPopup(popupHtml(v, status.detail, operatorsRef.current))
@@ -489,11 +499,10 @@ export default function LiveMap({
                 bearing: v.bearing,
               })
             : vehicleDotIcon(L, {
-                fill: colour[status.band],
+                fill: dotFill[status.band],
                 glyph,
-                // White on the bright early green is 2.1:1; ink is 7.5:1, as on the early badge.
-                glyphFill: status.band === "early" ? PALETTE.ink : "#fff",
-                size: v.mode === "BUS" ? 20 : 24,
+                glyphFill: "#fff",
+                size: v.mode === "BUS" ? 26 : 30,
               });
         L.marker([v.lat, v.lon], { icon, keyboard: false })
           .bindPopup(popupHtml(v, status.detail, operatorsRef.current))

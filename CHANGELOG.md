@@ -32,6 +32,19 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.5] - 2026-12-03
+
+### Fixed
+
+- Route lines on the live map light from the map's own pointer moves, so they stop flickering as the
+  pointer crosses between neighbouring lines
+- "Near me" on the live map works again: the Permissions-Policy header lets this origin ask for the
+  reader's position
+- Early vehicles show in the dark early green with a white glyph, as the key shows them; the dots
+  are bigger and the map is taller on a wide screen
+- Network lines no longer depend on arrival history, so a rebuild before the first train of the day
+  keeps every rail line; MEX and EVNT, which the realtime feed never reports, stay off
+
 ## [2.60.4] - 2026-12-03
 
 ### Fixed
