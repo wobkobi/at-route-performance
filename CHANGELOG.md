@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.63.0] - 2026-12-04
+
+### Added
+
+- The health check (/api/health) now also reports how long ago the last arrival landed, and fails
+  when none has for 20 minutes between 6am and 11pm, so polls that run but store nothing are caught,
+  not only polls that stop.
+
 ## [2.62.4] - 2026-12-04
 
 ### Fixed
