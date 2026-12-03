@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.62.2] - 2026-12-04
+
+### Fixed
+
+- A local build no longer refuses to start: NEXT_DEPLOYMENT_ID is present but empty outside the
+  Docker image, and an empty build ID stops the server, so an empty value now falls back to Next's
+  own ID.
+
 ## [2.62.1] - 2026-12-03
 
 ### Fixed
