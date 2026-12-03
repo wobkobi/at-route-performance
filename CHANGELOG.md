@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.62.4] - 2026-12-04
+
+### Fixed
+
+- Each realtime poll now logs how old AT's feed is, by its header and by its newest vehicle
+  position, and warns when either is over 5 minutes old, so a feed that answers but has stopped
+  moving shows up in the logs instead of only on the map.
+
 ## [2.62.3] - 2026-12-04
 
 ### Fixed

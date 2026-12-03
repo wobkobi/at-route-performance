@@ -6,6 +6,7 @@
 
 import { INGEST_INTERVAL_SEC } from "@/lib/data/revalidate";
 import { fetchATTripUpdates, type TripUpdate } from "@/lib/feed/at";
+import { feedEpochSec } from "@/lib/feed/freshness";
 import { currentPositions } from "@/lib/map/live-staleness";
 import { unstable_cache } from "@/lib/mem-cache";
 import type { VehicleReading } from "@/lib/off-route";
@@ -215,6 +216,10 @@ export interface VehicleSnapshot {
   readings: VehicleReading[];
   /** Every vehicle the feed names, on a trip or not, for the fleet register. */
   fleet: FleetEntry[];
+  /** The feed's `header.timestamp`, epoch seconds, or null when it sent none. */
+  headerAt: number | null;
+  /** The newest position `timestamp` across every vehicle, epoch seconds, or null. */
+  newestAt: number | null;
 }
 
 /** One vehicle's descriptor from the feed, as the fleet register stores it. */
@@ -244,10 +249,14 @@ export async function fetchVehicleSnapshot(): Promise<VehicleSnapshot> {
   });
   if (!res.ok) throw new Error(`AT vehicle locations ${res.status}`);
   const raw = (await res.json()) as {
-    response?: { entity?: VehicleEntity[] };
+    response?: { header?: { timestamp?: number | string }; entity?: VehicleEntity[] };
+    header?: { timestamp?: number | string };
     entity?: VehicleEntity[];
   };
-  const entities = (raw.response ?? raw).entity ?? [];
+  const root = raw.response ?? raw;
+  const entities = root.entity ?? [];
+  const headerAt = feedEpochSec(root.header?.timestamp);
+  let newestAt: number | null = null;
   const byTrip = new Map<string, string>();
   const carsByTrip = new Map<string, number>();
   const cars = consistCars(entities);
@@ -255,6 +264,10 @@ export async function fetchVehicleSnapshot(): Promise<VehicleSnapshot> {
   const fleet: FleetEntry[] = [];
   for (const e of entities) {
     const v = e.vehicle;
+    // Every vehicle counts towards the newest stamp, on a trip or not, so an
+    // idle fleet still shows whether the feed itself is moving.
+    const seenAt = feedEpochSec(v?.timestamp);
+    if (seenAt != null && (newestAt == null || seenAt > newestAt)) newestAt = seenAt;
     const id = v?.vehicle?.id;
     if (id) {
       fleet.push({
@@ -284,7 +297,7 @@ export async function fetchVehicleSnapshot(): Promise<VehicleSnapshot> {
       });
     }
   }
-  return { byTrip, carsByTrip, readings, fleet };
+  return { byTrip, carsByTrip, readings, fleet, headerAt, newestAt };
 }
 
 /**
