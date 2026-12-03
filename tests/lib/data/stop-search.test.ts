@@ -29,6 +29,33 @@ vi.mock("@/lib/mem-cache", () => ({
     },
 }));
 
+/**
+ * A stop row as the search selects it.
+ * @param id - Stop id.
+ * @param name - Stop name.
+ * @param code - Stop code.
+ * @param parentStation - Parent station id, if a platform.
+ * @returns The row.
+ */
+function row(
+  id: string,
+  name: string,
+  code: string,
+  parentStation: string | null = null,
+): Record<string, unknown> {
+  return { id, name, code, parentStation, platformCode: null };
+}
+
+/**
+ * Answer every scan with the rows, and the parent lookup with none.
+ * @param rows - The rows each scan returns.
+ */
+function reads(rows: Record<string, unknown>[]): void {
+  findMany.mockImplementation((args: { where: Record<string, unknown> }) =>
+    Promise.resolve("parentStation" in args.where ? [] : rows),
+  );
+}
+
 beforeEach(() => {
   stored.clear();
   findMany.mockReset();
@@ -36,12 +63,28 @@ beforeEach(() => {
 
 describe("searchStops", () => {
   it("caches a search that finds a stop", async () => {
-    findMany.mockResolvedValueOnce([
-      { id: "8524", name: "Pitt Street", code: "8524", parentStation: null, platformCode: null },
-    ]);
-    findMany.mockResolvedValueOnce([]);
+    reads([row("8524", "Pitt Street", "8524")]);
     expect(await searchStops("pitt")).toEqual([{ id: "8524", name: "Pitt Street", code: "8524" }]);
     expect(stored.size).toBe(1);
+  });
+
+  it("ranks a station named for the text above poles on a street that contains it", async () => {
+    reads([
+      row("1", "Ellerslie Panmure Highway 1", "1001"),
+      row("2", "Ellerslie Panmure Highway 2", "1002"),
+      row("3", "Panmure Station Platform", "3003", "station-parent"),
+      row("4", "Panmure Road", "1004"),
+    ]);
+    const names = (await searchStops("panmure")).map((m) => m.name);
+    expect(names[0]).toMatch(/^Panmure Station/);
+    expect(names.indexOf("Panmure Road")).toBeLessThan(
+      names.indexOf("Ellerslie Panmure Highway 1"),
+    );
+  });
+
+  it("puts an exact code before any name match", async () => {
+    reads([row("1", "Panmure Station", "9"), row("2", "Elsewhere", "1234")]);
+    expect((await searchStops("1234"))[0]?.code).toBe("1234");
   });
 
   it("answers an unmatched search empty and stores no entry for it", async () => {

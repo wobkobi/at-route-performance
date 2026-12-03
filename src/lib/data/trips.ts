@@ -7,9 +7,9 @@ import { routeIdsForSlug } from "@/lib/data/routes";
 import { prisma } from "@/lib/db";
 import {
   isGhostDeviation,
-  medianDeviation,
   realDeviationExprFor,
   realDeviationMatchFor,
+  runLevelFromBests,
 } from "@/lib/deviation";
 import { AtHttpError, fetchAll, getJson } from "@/lib/feed/at-static";
 import { unstable_cache } from "@/lib/mem-cache";
@@ -319,11 +319,11 @@ export async function getTripTimeline(
       const chosen = [...bestByStop.values()].sort(
         (a, b) => +new Date(toIso(a.scheduled_at)) - +new Date(toIso(b.scheduled_at)),
       );
-      const runMedian = medianDeviation(chosen.map((r) => r.deviation_sec)) ?? 0;
+      const runLevel = runLevelFromBests(chosen.map((r) => r.deviation_sec)) ?? 0;
 
       const stops: TripStop[] = [];
       for (const r of chosen) {
-        if (isGhostDeviation(r.deviation_sec, runMedian)) continue;
+        if (isGhostDeviation(r.deviation_sec, runLevel)) continue;
         stops.push({
           stop_id: stationId(r.stop_id, r.name, stationPartsOf(r)),
           name: stationName(r.name, stationPartsOf(r)),
@@ -347,7 +347,7 @@ export async function getTripTimeline(
         stops,
       };
     },
-    ["trip-timeline-v3", tripId, routeId, day?.start.toISOString() ?? "all"],
+    ["trip-timeline-v4", tripId, routeId, day?.start.toISOString() ?? "all"],
     // The "all" variant follows the trip's latest day and stays short-lived.
     day ?? null,
     LIVE_DAY_REVALIDATE,

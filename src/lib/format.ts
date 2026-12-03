@@ -225,9 +225,11 @@ export const OFF_SCHEDULE_BAR_CLASS: Record<OffScheduleTone, string> = {
  * The value a board ranked by average absolute deviation prints for one row.
  * Always a distance: a run 2m late inside the on-time window reads "2m late" in
  * the on-time colour, never the bare words "on time", or a board sorted "Most
- * off" would list rows whose value names no distance at all. A consistently
- * late or early row carries its direction; a mixed one, whose signed average
- * is partly cancelled out, shows the magnitude as "5m 10s off".
+ * off" would list rows whose value names no distance at all. The figure is
+ * always the absolute average the board ranks by, so the column reads in
+ * descending order: a row that ran mostly one way (see
+ * {@link isConsistentlyLateOrEarly}) carries that direction ("5m 15s early"),
+ * and a mixed one, whose signed average is largely cancelled out, reads "5m 10s off".
  * @param signedSec - Signed average deviation in seconds, or null when unknown.
  * @param absSec - Average absolute deviation in seconds, or null to fall back
  *   to the signed value's magnitude.
@@ -245,13 +247,15 @@ export function offScheduleValue(
   if (!isConsistentlyLateOrEarly(signed, abs)) {
     return { text: `${formatDuration(abs)} off`, tone: "mixed" };
   }
-  // Banded, not compared raw: `delayBand` rounds first, as the text does, so two
-  // rows both reading "5m late" (299.6s and 300.4s) get one colour - and the
-  // same colour the map pin and the vehicle page give that run.
-  const tone = delayBand(signed, mode);
+  // The magnitude takes the signed average's direction, so the text and its
+  // colour come from one figure. Banded, not compared raw: `delayBand` rounds
+  // first, as the text does, so two rows both reading "5m late" (299.6s and
+  // 300.4s) get one colour - the one the map pin gives that run.
+  const directed = signed < 0 ? -abs : abs;
+  const tone = delayBand(directed, mode);
   // A zero threshold names the distance even inside the window; only a run
   // that rounds to exactly 0s still reads "on time".
-  return { text: formatDelay(signed, { thresholdSec: 0 }), tone };
+  return { text: formatDelay(directed, { thresholdSec: 0 }), tone };
 }
 
 /**

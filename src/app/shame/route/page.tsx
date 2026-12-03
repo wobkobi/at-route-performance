@@ -28,6 +28,7 @@ import {
   getRouteBoardOfWeek,
   getShameDayHours,
   MIN_ROUTE_EVENTS_HOUR,
+  MIN_ROUTE_TRIPS_HOUR,
   PERIOD_REVALIDATE,
   SHAME_RANKED_LIMIT,
   TODAY_REVALIDATE,
@@ -316,7 +317,7 @@ async function RouteDayBoard({
   const renderHourSlot = hourSlotRenderer(renderDayRow, {
     serviceDate,
     title: "No route fits this hour",
-    reason: `No route had ${MIN_ROUTE_EVENTS_HOUR} arrivals from trips starting this hour`,
+    reason: `No route had ${MIN_ROUTE_EVENTS_HOUR} arrivals over ${MIN_ROUTE_TRIPS_HOUR} trips starting this hour`,
   });
 
   return (
@@ -395,7 +396,7 @@ async function RouteHoursBoard({
       emptyMessage={
         noHourStarted(hoursInRange(hours), serviceDate)
           ? notStartedMessage(hours)
-          : `No route had ${MIN_ROUTE_EVENTS_HOUR} arrivals from trips starting ${hoursNoun(hours)}.`
+          : `No route had ${MIN_ROUTE_EVENTS_HOUR} arrivals over ${MIN_ROUTE_TRIPS_HOUR} trips starting ${hoursNoun(hours)}.`
       }
       footerMessage={`Showing the worst ${SHAME_RANKED_LIMIT} of ${formatCount(total)} routes.`}
       showFooter={total > rows.length}

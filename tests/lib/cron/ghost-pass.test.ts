@@ -17,7 +17,7 @@ import {
   type TripLevel,
 } from "@/lib/cron/ghost-pass";
 import { dateWindow } from "@/lib/data/raw";
-import { GHOST_GAP_SEC } from "@/lib/deviation";
+import { GHOST_GAP_SEC, runLevelExpr } from "@/lib/deviation";
 import {
   nzServiceDayRange,
   serviceDayClockInstant,
@@ -70,7 +70,7 @@ describe("ghostPassPipeline", () => {
         vehicleId: { $min: "$veh" },
       },
     });
-    // The element at floor(n / 2) of the sorted readings, as medianDeviation picks.
+    // The level comes from the shared split-aware rule, as runLevelFromBests picks in memory.
     expect(project).toEqual({
       $project: {
         _id: 1,
@@ -79,12 +79,7 @@ describe("ghostPassPipeline", () => {
         stops: 1,
         routeId: 1,
         vehicleId: 1,
-        level: {
-          $arrayElemAt: [
-            { $sortArray: { input: "$deviations", sortBy: 1 } },
-            { $toInt: { $floor: { $divide: [{ $size: "$deviations" }, 2] } } },
-          ],
-        },
+        level: runLevelExpr("$deviations"),
       },
     });
   });

@@ -8,7 +8,9 @@ import {
   inProgressTrips,
   MAX_POSITION_AGE_SEC,
   MAX_STOP_UPDATE_AGE_SEC,
+  movingReadings,
   OFF_ROUTE_M,
+  PARKED_M,
   shapePrefix,
   type Sighting,
   type VehicleReading,
@@ -140,7 +142,12 @@ describe("confirmedDetour", () => {
    * @param min - Minutes after the base.
    * @returns The sighting.
    */
-  const seen = (min: number): Sighting => ({ at: at(min), lat: 0, lon: 0, distanceM: 400 });
+  const seen = (min: number): Sighting => ({
+    at: at(min),
+    lat: -36.85,
+    lon: 174.76 + min / 100,
+    distanceM: 400,
+  });
   const run = [0, 4, 8, 20, 24, 28].map(at);
 
   it("confirms readings with arrivals on both sides", () => {
@@ -157,5 +164,38 @@ describe("confirmedDetour", () => {
 
   it("ignores a bus that has not reached its first stop", () => {
     expect(confirmedDetour([seen(-10), seen(-5)], run)).toEqual([]);
+  });
+
+  it("ignores a vehicle standing still off its path", () => {
+    // The Wiri depot train of 2 Dec 2026: three polls 934 m off its line, within 3 m of each other.
+    const parked = [12, 14, 16].map((m) => ({ ...seen(12), at: at(m) }));
+    expect(confirmedDetour(parked, run)).toEqual([]);
+  });
+});
+
+describe("movingReadings", () => {
+  /**
+   * A position some metres north of a fixed point.
+   * @param northM - Metres north.
+   * @returns The position.
+   */
+  const pos = (northM: number): { lat: number; lon: number } => ({
+    lat: -37.0086 + northM / 111_320,
+    lon: 174.8661,
+  });
+
+  it("keeps the first reading and each one moved on from the last", () => {
+    expect(movingReadings([pos(0), pos(500), pos(1000)])).toEqual([pos(0), pos(500), pos(1000)]);
+  });
+
+  it("drops a reading within PARKED_M of the one before it", () => {
+    expect(movingReadings([pos(0), pos(2), pos(PARKED_M - 1), pos(PARKED_M + 60)])).toEqual([
+      pos(0),
+      pos(PARKED_M + 60),
+    ]);
+  });
+
+  it("keeps nothing from nothing", () => {
+    expect(movingReadings([])).toEqual([]);
   });
 });

@@ -14,6 +14,7 @@ import {
   MIN_MODE_EVENTS,
   parseDelayDirection,
 } from "@/lib/rankings";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { lineName } from "@/lib/route/line-name";
 import { compareRouteNumbers, routeDisplayName } from "@/lib/route/slug";
 import {
@@ -251,7 +252,7 @@ function sortValue(r: ExplorerRoute, sort: Exclude<ExplorerSort, "route">): numb
     case "early":
       return r.early_pct ?? null;
     case "arrivals":
-      return r.events;
+      return measuredArrivals(r);
     case "cancelled":
       return r.cancelled;
   }

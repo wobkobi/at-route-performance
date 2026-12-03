@@ -7,6 +7,7 @@ import { Panel } from "@/components/ui/Panel";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
 import { formatCount, formatPct } from "@/lib/format";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { serviceDayLabel } from "@/lib/time/service-day";
 import type { RouteDay } from "@/types/api";
 import Link from "next/link";
@@ -81,7 +82,7 @@ export function RouteWeekSummary({
                 </Link>
               </th>
               <td className={cn(CELL_CLASS, "text-right tabular-nums")}>
-                {formatCount(day.events)}
+                {formatCount(measuredArrivals(day))}
               </td>
               <td className={cn(CELL_CLASS, "text-right tabular-nums")}>
                 <OffScheduleValue signedSec={day.avg_delay_sec} absSec={null} mode={mode} />

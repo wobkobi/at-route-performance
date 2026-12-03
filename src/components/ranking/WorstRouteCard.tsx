@@ -3,7 +3,13 @@
 
 import { ModeIcon } from "@/components/ModeIcon";
 import { OffScheduleLine } from "@/components/OffScheduleLine";
-import { NoWorst, WorstCard, WorstCardBucket, WorstCardTitle } from "@/components/ui/WorstCard";
+import {
+  NoWorst,
+  WorstCard,
+  WorstCardBucket,
+  WorstCardTitle,
+  worstSliceEyebrow,
+} from "@/components/ui/WorstCard";
 import { routeHref } from "@/lib/page/hrefs";
 import { routeDisplayName, routeSubtitle } from "@/lib/route/slug";
 import { dayLinkParam } from "@/lib/time/day-url";
@@ -53,7 +59,8 @@ export interface WorstRouteCardProps {
  * it rather than on a whole-day figure that would answer the card's own sentence
  * with a different number. On a page narrowed to part of the day the row pools
  * those hours instead, and the line and the link name the range. The eyebrow
- * stays "Worst route", the name its board goes by.
+ * names the slice too ("Worst route hour"), so the card is not read as the
+ * worst route of the whole day.
  * @param props - Component props.
  * @param props.route - The crowned route row (or null).
  * @param props.ranked - Whether the board ranked any route.
@@ -92,7 +99,11 @@ export function WorstRouteCard({
       [HOURS_PARAM]: route.date ? undefined : hourRangeParam(hours ?? singleHourRange(route.hour)),
     });
   return (
-    <WorstCard tone="worst" eyebrow="Worst route" href={href}>
+    <WorstCard
+      tone="worst"
+      eyebrow={worstSliceEyebrow("route", { date: route.date, hours })}
+      href={href}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <ModeIcon
           mode={route.mode}

@@ -2,11 +2,12 @@
 // route diagram's two figure columns and its version chips. ArrivalEvent carries none of those,
 // so each reading is joined to its run's TripMeta row. Folded into figures by
 // lib/strip/stop-split.ts. Arrivals timed at a stop while it was closed that way are left out
-// (rule 26): the feed keeps timing buses past closed stops.
+// (rule 26): the feed keeps timing buses past closed stops. A pier or platform the pattern never
+// named is folded onto its parent station, as the route's stop table folds it.
 import { cachedForRange, scheduledAtWindow } from "@/lib/data/cache";
 import { aggregateRows } from "@/lib/data/raw";
 import { LIVE_DAY_REVALIDATE } from "@/lib/data/revalidate";
-import { closedArrivalsMatch, queryRouteClosures } from "@/lib/data/route-closures";
+import { closedArrivalsStages, platformCanonMap } from "@/lib/data/route-closures";
 import { routeIdsForSlug } from "@/lib/data/routes";
 import { realDeviationMatchFor } from "@/lib/deviation";
 import { onTimeSingleModeSum } from "@/lib/on-time";
@@ -33,7 +34,7 @@ async function queryRouteStopSplit(
   rawToCanon: ReadonlyMap<string, string>,
 ): Promise<StopSplitRow[]> {
   const routeIds = await routeIdsForSlug(slug);
-  const closed = closedArrivalsMatch(await queryRouteClosures(routeIds, range), rawToCanon);
+  const closed = await closedArrivalsStages(routeIds, range, rawToCanon);
   const result = await aggregateRows<StopSplitRow>("ArrivalEvent", [
     {
       $match: {
@@ -52,7 +53,8 @@ async function queryRouteStopSplit(
       },
     },
     { $set: { meta: { $first: "$meta" } } },
-    ...(closed ? [{ $match: closed }] : []),
+    // This pipeline already joins the run's direction above, so only the match itself is kept.
+    ...closed.filter((stage) => "$match" in stage),
     {
       $group: {
         _id: {
@@ -79,7 +81,15 @@ async function queryRouteStopSplit(
       },
     },
   ]);
-  return result;
+  // The view knows only the platforms its pattern names: a ferry pattern on Pier 3 left Pier 4's
+  // arrivals keyed by a stop the diagram never draws, so the terminal read "no arrivals".
+  const unknown = result.map((r) => r.stop_id).filter((id) => !rawToCanon.has(id));
+  if (unknown.length === 0) return result;
+  const canon = await platformCanonMap(unknown);
+  return result.map((r) => {
+    const station = canon.get(r.stop_id);
+    return station && station !== r.stop_id ? { ...r, stop_id: station } : r;
+  });
 }
 
 /**
@@ -100,7 +110,7 @@ export function getRouteStopSplit(
 ): Promise<StopSplitRow[]> {
   return cachedForRange(
     (classified) => queryRouteStopSplit(slug, range, mode, classified, rawToCanon),
-    ["route-stop-split-v2", slug, range.start.toISOString(), range.end.toISOString(), mode],
+    ["route-stop-split-v3", slug, range.start.toISOString(), range.end.toISOString(), mode],
     range,
     LIVE_DAY_REVALIDATE,
   );

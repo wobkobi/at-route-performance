@@ -34,6 +34,7 @@ import { ROUTE_NAME_CLASS } from "@/lib/page/row";
 import { flipDir, type SortDir } from "@/lib/page/table-sort";
 import { useUrlParams } from "@/lib/page/use-url-param";
 import { summariseRows } from "@/lib/rankings";
+import { measuredArrivals } from "@/lib/rider-wait";
 import {
   DEFAULT_FILTERS,
   defaultDir,
@@ -74,6 +75,8 @@ export interface RouteExplorerProps {
    * could not be read. Unresolved, so the list never waits on the feed.
    */
   running: Promise<string[] | null>;
+  /** "so far, to 12:02 pm" while the window is still running, else null. */
+  soFar: string | null;
 }
 
 /** The on/off filters gathered under More. */
@@ -155,6 +158,7 @@ function activeFilterCount(f: ExplorerFilters): number {
  * @param props.initialShown - How many rows to show, parsed from the query string.
  * @param props.routeParams - Params each route link carries.
  * @param props.running - Slugs of the routes running now, unresolved.
+ * @param props.soFar - "so far, to 12:02 pm" while the window runs, or null.
  * @returns The explorer.
  */
 export function RouteExplorer({
@@ -165,6 +169,7 @@ export function RouteExplorer({
   initialShown,
   routeParams,
   running,
+  soFar,
 }: RouteExplorerProps): JSX.Element {
   const [filters, setFilters] = useState<ExplorerFilters>(initialFilters);
   const [shown, setShown] = useState(initialShown);
@@ -305,7 +310,7 @@ export function RouteExplorer({
 
   return (
     <div className="space-y-4">
-      <FleetSummary data={hero} />
+      <FleetSummary data={hero} soFar={soFar} />
 
       <Panel aria-label="Search and filter routes" pad="sm" className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -620,7 +625,7 @@ export function RouteExplorer({
                     <OffScheduleValue signedSec={r.avg_delay_sec} absSec={null} mode={r.mode} />
                   </td>
                   <td className={cn(WIDE_FIGURE, "hidden text-right tabular-nums md:table-cell")}>
-                    {formatCount(r.events)}
+                    {formatCount(measuredArrivals(r))}
                   </td>
                   <td
                     className={cn(

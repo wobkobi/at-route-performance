@@ -4,6 +4,7 @@
 // Glossary: one scheduled journey is a "trip" in all user copy, never a "run" or a "service".
 
 import { ON_TIME_LATE_SEC, earlyToleranceFor } from "@/lib/on-time";
+import { MIN_BOARD_EVENTS } from "@/lib/rankings";
 
 /**
  * The site's name, for the masthead, the footer lockup, the tab title and the
@@ -77,6 +78,38 @@ export const ON_TIME_CAPTION = onTimeWindowSentence();
  * still reads on a phone, where the two boards are stacked rather than paired.
  */
 export const ON_TIME_SHARE_CAPTION = "Share of arrivals inside the on-time window";
+
+/**
+ * The note beside an Arrivals figure whose on-time and average figures also
+ * count the stops cancelled trips missed. Arrivals itself counts only what was
+ * read, so the note says what else the figures beside it take in.
+ * @param missed - Missed stops counted as waits.
+ * @returns The note, or null when no stop was missed.
+ */
+export function missedStopsNote(missed: number | undefined): string | null {
+  if (!missed) return null;
+  const n = missed.toLocaleString("en-NZ");
+  return `+${n} missed ${missed === 1 ? "stop" : "stops"} counted as waits`;
+}
+
+/**
+ * The note under an arrivals count too thin to rank, naming the bar the boards
+ * hold a route to, so a figure off a handful of readings is read as one.
+ * @param measured - The arrivals measured.
+ * @returns "Small sample, under 100 arrivals", or null at or over the bar or with none.
+ */
+export function smallSampleNote(measured: number): string | null {
+  return measured > 0 && measured < MIN_BOARD_EVENTS
+    ? `Small sample, under ${MIN_BOARD_EVENTS} arrivals`
+    : null;
+}
+
+/**
+ * Footnote for a table whose Arrivals column counts measured readings while its
+ * on-time and average columns also take in the stops cancelled trips missed.
+ */
+export const MEASURED_ARRIVALS_COPY =
+  "Arrivals counts the readings measured; the on-time and average figures also count each stop a cancelled trip missed.";
 
 /**
  * The trailing clause of a page description, naming whose schedule and whose

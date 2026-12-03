@@ -546,9 +546,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
 
       // C) Stamp this trip's rows with the run's own service date: AT's
-      // `start_date` when the feed sends one, else the service day of the run's
-      // earliest scheduled stop. One day per run, so a run crossing the
-      // boundary hour is not split across two days.
+      // `start_date` plus the run's start, put through the 04:00 rule, else the
+      // service day of the run's earliest scheduled stop. One day per run, so a
+      // run crossing the boundary hour is not split across two days.
       const runRows = stopRows.slice(rowsBefore);
       const firstRow = runRows[0];
       if (firstRow !== undefined) {

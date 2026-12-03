@@ -125,7 +125,7 @@ export default async function LivePage({
         <LiveMapWrapper
           mode={mode}
           initialRoute={route}
-          className="at-card h-[min(27.5rem,65svh)] sm:h-140"
+          className="at-card h-[min(27.5rem,65svh)] sm:h-140 lg:h-[clamp(35rem,70svh,56rem)]"
         />
         <p className="text-xs text-at-muted">
           Tap a dot for its trip and vehicle, or a line for the routes on it. Buses are the small

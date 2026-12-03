@@ -30,7 +30,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
-import { MEASURED_AGAINST } from "@/lib/copy";
+import { MEASURED_AGAINST, missedStopsNote, smallSampleNote } from "@/lib/copy";
 import {
   findCanonicalRouteSlug,
   findSuccessorRouteSlug,
@@ -74,7 +74,7 @@ import { resolveRequestedDay, resolveRequestedMonth, resolveShownDay } from "@/l
 import { dayRangeNav, periodRangeNav, type PeriodWindow } from "@/lib/page/range";
 import { resolveRange } from "@/lib/page/rankings";
 import { sortRows, tableSort, type SortColumn, type SortParamNames } from "@/lib/page/table-sort";
-import { withTripPenalty } from "@/lib/rider-wait";
+import { measuredArrivals, withTripPenalty } from "@/lib/rider-wait";
 import { routeDisplayName, routeSlug, routeSubtitle } from "@/lib/route/slug";
 import { buildRouteView, type RouteView } from "@/lib/route/view";
 import { aggregateWeek } from "@/lib/route/week";
@@ -84,6 +84,7 @@ import { stripMarks } from "@/lib/strip/marks";
 import { buildStrip, type StripSide } from "@/lib/strip/route-strip";
 import { splitStopFigures } from "@/lib/strip/stop-split";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
+import { soFarPhrase } from "@/lib/time/format";
 import { requestNow } from "@/lib/time/request-now";
 import { nzLocalHour, nzServiceDayString, type DateRange } from "@/lib/time/service-day";
 import { hourRangeParam, isHourInRange, parseHourRange } from "@/lib/time/time-of-day";
@@ -187,11 +188,40 @@ interface StatsSearchParams {
   srev?: string;
 }
 
+/**
+ * Notes stacked one per line under a figure, or null when none applies.
+ * @param lines - The notes, null for each that does not apply.
+ * @returns The stacked notes, or null.
+ */
+function stackedNotes(lines: (string | null)[]): JSX.Element | null {
+  const shown = lines.filter((l): l is string => l !== null);
+  if (shown.length === 0) return null;
+  return (
+    <>
+      {shown.map((l) => (
+        <span key={l} className="block">
+          {l}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The distance a stop row's off-schedule value prints, so the column sorts in
+ * the order it reads.
+ * @param s - The stop row.
+ * @returns Its average absolute deviation, or the signed average's magnitude.
+ */
+function stopOffBy(s: RouteByStop): number | null {
+  return s.avg_abs_delay_sec ?? (s.avg_delay_sec === null ? null : Math.abs(s.avg_delay_sec));
+}
+
 /** The Stops table's sortable columns; absent is the busiest stop first. */
 const STOP_COLUMNS: SortColumn<RouteByStop>[] = [
   { key: "stop", value: "name", first: "asc" },
   { key: "arrivals", value: "events" },
-  { key: "delay", value: "avg_delay_sec" },
+  { key: "delay", value: stopOffBy },
 ];
 
 /** The Stops table's own names: `tsort` and `trev` belong to the trips board. */
@@ -497,6 +527,11 @@ export default async function RoutePage({
   // Week view: use neutral stop colouring (no day-specific delay data on the map).
   const weekMapStops = mapStops.map((s) => ({ ...s, avg_delay_sec: null, on_time_pct: null }));
   const weekSummary = aggregateWeek(weekDays);
+  const weekMeasured = weekSummary ? measuredArrivals(weekSummary) : 0;
+  const dayMeasured = summary ? measuredArrivals(summary) : 0;
+  // A part of the day the clock is not in has ended or not begun, so it is not "so far".
+  const daySoFar =
+    hours && !isHourInRange(nzLocalHour(now), hours) ? null : soFarPhrase(range.end, now);
   const weekPunctuality: PunctualityBreakdown = {
     on_time_pct: weekSummary?.on_time_pct ?? null,
     early_pct: null,
@@ -702,8 +737,16 @@ export default async function RoutePage({
                 tripPunctualityP ? "sm:grid-cols-4" : "sm:grid-cols-3",
               )}
             >
-              <StatCell label="Arrivals" note={weekFigureNote}>
-                {formatCount(weekSummary?.events ?? 0)}
+              <StatCell
+                label="Arrivals"
+                note={stackedNotes([
+                  weekFigureNote,
+                  soFarPhrase(weekRange.end, now),
+                  missedStopsNote(weekSummary?.missed_stops),
+                  smallSampleNote(weekMeasured),
+                ])}
+              >
+                {formatCount(weekMeasured)}
               </StatCell>
               <PunctualityStat
                 bare
@@ -803,7 +846,16 @@ export default async function RoutePage({
                 tripPunctualityP ? "sm:grid-cols-5" : "sm:grid-cols-4",
               )}
             >
-              <StatCell label="Arrivals">{formatCount(summary?.events ?? 0)}</StatCell>
+              <StatCell
+                label="Arrivals"
+                note={stackedNotes([
+                  daySoFar,
+                  missedStopsNote(summary?.missed_stops),
+                  smallSampleNote(dayMeasured),
+                ])}
+              >
+                {formatCount(dayMeasured)}
+              </StatCell>
               <StatCell label="Trips">{formatCount(totalTrips)}</StatCell>
               <PunctualityStat
                 bare
@@ -853,11 +905,11 @@ export default async function RoutePage({
               stop list (byStop) come from one getRouteStats call, which takes no
               direction at all, and AT's trip tallies split by no direction
               either, so "Trips" and the runs below describe one direction while
-              "Arrivals", "On time", "Punctual trips" and the stops describe both. */}
+              "Arrivals", "On time", "Punctual at both ends" and the stops describe both. */}
           {activeDir != null && (
             <p className="text-xs text-at-muted">
               {tripPunctualityP
-                ? "Arrivals, Avg off by, On time, Punctual trips and the stop list cover both directions"
+                ? "Arrivals, Avg off by, On time, Punctual at both ends and the stop list cover both directions"
                 : "Arrivals, Avg off by, On time and the stop list cover both directions"}
               ; Trips, the trips below, the map and the diagram pick out this one.
             </p>
@@ -934,7 +986,7 @@ export default async function RoutePage({
                             <td className={cn(CELL_CLASS, "text-right whitespace-nowrap")}>
                               <OffScheduleValue
                                 signedSec={s.avg_delay_sec}
-                                absSec={null}
+                                absSec={s.avg_abs_delay_sec ?? null}
                                 mode={routeMode}
                               />
                             </td>
@@ -942,16 +994,14 @@ export default async function RoutePage({
                         ))}
                       </tbody>
                     </DataTable>
-                    {/* These rows and the strip above them are computed over
-                        different populations: applyPenalty adds a visit per missed
-                        stop to the strip's Arrivals, and no per-stop row takes a
-                        share of it, so the column genuinely does not add up to the
-                        figure above. Only worth saying when a penalty was applied. */}
-                    {punctuality.cancellations === "counted" && (
+                    {/* Arrivals above and these rows both count measured readings,
+                        but the strip's on-time and average figures also take in a
+                        wait per missed stop, which no per-stop row takes a share
+                        of. Only worth saying when a penalty was applied. */}
+                    {(summary?.missed_stops ?? 0) > 0 && (
                       <p className="border-t border-at-border px-4 py-3 text-xs text-at-muted">
-                        Stop rows count measured arrivals only, so on a day with cancellations they
-                        add up to less than Arrivals above, which counts each missed stop as a rider
-                        wait.
+                        Stop rows count measured arrivals only. The on-time and average figures
+                        above also count each stop a cancelled trip missed as a rider wait.
                       </p>
                     )}
                   </details>

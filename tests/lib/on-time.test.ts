@@ -49,4 +49,12 @@ describe("isConsistentlyLateOrEarly", () => {
     expect(isConsistentlyLateOrEarly(-90, 90)).toBe(true);
     expect(isConsistentlyLateOrEarly(10, 240)).toBe(false);
   });
+
+  it("calls an aggregate one-directional when its signed average keeps most of the magnitude", () => {
+    // Route 311: 0% late, 68.6% early, signed -4m 26s against 5m 15s absolute.
+    expect(isConsistentlyLateOrEarly(-266, 315)).toBe(true);
+    expect(isConsistentlyLateOrEarly(240, 300)).toBe(true);
+    expect(isConsistentlyLateOrEarly(239, 300)).toBe(false);
+    expect(isConsistentlyLateOrEarly(0, 0)).toBe(true);
+  });
 });

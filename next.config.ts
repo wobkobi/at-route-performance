@@ -148,7 +148,8 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "same-origin" },
-          { key: "Permissions-Policy", value: "geolocation=(), microphone=()" },
+          // The live map's "Near me" asks for the reader's position, so this origin keeps geolocation.
+          { key: "Permissions-Policy", value: "geolocation=(self), microphone=()" },
           {
             key: "Strict-Transport-Security",
             value: "max-age=63072000; includeSubDomains; preload",

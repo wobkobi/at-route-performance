@@ -19,7 +19,7 @@ import {
   REROUTE_EFFECTS,
   type ServiceAlert,
 } from "@/lib/feed/at-alerts";
-import { MIN_ARRIVALS_AFTER, MIN_SIGHTINGS } from "@/lib/off-route";
+import { MIN_ARRIVALS_AFTER, MIN_SIGHTINGS, movingReadings } from "@/lib/off-route";
 import { parseStartDate } from "@/lib/time/run-day";
 import {
   MS_PER_HOUR,
@@ -143,6 +143,8 @@ export interface TraceArrival {
 /** One off-route reading of a run. */
 export interface TraceReading {
   at: Date;
+  lat: number;
+  lon: number;
   /** The reroute alert on the route when the reading was taken. */
   alert: string | null;
 }
@@ -277,8 +279,8 @@ export function feedMarks(
 
 /**
  * The stretches a run left its road over. Each reading is held to
- * `confirmedDetour`'s rule (after the run's first arrival, and before at least
- * {@link MIN_ARRIVALS_AFTER} more), and readings with no arrival between them
+ * `confirmedDetour`'s rule (moved on from the reading before it, after the run's
+ * first arrival, and before at least {@link MIN_ARRIVALS_AFTER} more), and readings with no arrival between them
  * form one stretch, which needs {@link MIN_SIGHTINGS} of them. Its ends are the
  * last arrival before its first reading and the first after its last: on the 22
  * Sep detours the stops in between recorded no arrivals at all.
@@ -289,11 +291,10 @@ export function excursions(run: RunTrace): Excursion[] {
   const arrivals = [...run.arrivals].sort((a, b) => a.at.getTime() - b.at.getTime());
   const first = arrivals[0];
   if (!first) return [];
-  const kept = [...run.readings]
-    .sort((a, b) => a.at.getTime() - b.at.getTime())
-    .filter(
-      (r) => r.at > first.at && arrivals.filter((a) => a.at > r.at).length >= MIN_ARRIVALS_AFTER,
-    );
+  const sorted = [...run.readings].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const kept = movingReadings(sorted).filter(
+    (r) => r.at > first.at && arrivals.filter((a) => a.at > r.at).length >= MIN_ARRIVALS_AFTER,
+  );
   const out: Excursion[] = [];
   let group: TraceReading[] = [];
   /** Close the stretch being built, keeping it when it has enough readings and two ends. */

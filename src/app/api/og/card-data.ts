@@ -54,6 +54,7 @@ import type { PeriodWindow } from "@/lib/page/range";
 import { clampPeriod, periodRangeNav } from "@/lib/page/range";
 import { isCrownable, pickWorst } from "@/lib/page/shame";
 import { summariseRows, visibleRows } from "@/lib/rankings";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { routeDisplayName, routeSubtitle } from "@/lib/route/slug";
 import { aggregateWeek } from "@/lib/route/week";
 import { schoolAllows } from "@/lib/school-bus";
@@ -108,6 +109,21 @@ export interface SubjectCardData {
   body: SubjectBodyProps;
   /** Whether everything the card describes is in the past. */
   complete: boolean;
+}
+
+/**
+ * The visits an on-time share was taken over, as a card line names them:
+ * measured arrivals, plus the missed stops of cancelled trips when the share
+ * counted any, so the line never calls a missed stop an arrival.
+ * @param row - The figures behind the share.
+ * @param row.events - Every visit counted, missed stops included.
+ * @param row.missed_stops - Missed stops among them.
+ * @returns "1,234 arrivals", or "1,234 arrivals and 56 missed stops".
+ */
+function arrivalsPhrase(row: { events: number; missed_stops?: number }): string {
+  const arrivals = plural(measuredArrivals(row), "arrival");
+  const missed = row.missed_stops ?? 0;
+  return missed > 0 ? `${arrivals} and ${plural(missed, "missed stop")}` : arrivals;
 }
 
 /**
@@ -231,7 +247,7 @@ export async function routeCardData(card: RouteCard): Promise<SubjectCardData | 
         hero: onTimeHero(week?.on_time_pct),
         lines: week
           ? [
-              `of ${plural(week.events, "arrival")} on time`,
+              `of ${arrivalsPhrase(week)} on time`,
               week.avg_abs_delay_sec == null
                 ? ""
                 : `${formatDuration(week.avg_abs_delay_sec)} off schedule on average`,
@@ -253,7 +269,7 @@ export async function routeCardData(card: RouteCard): Promise<SubjectCardData | 
       lines:
         summary && summary.on_time_pct != null
           ? [
-              `of ${plural(summary.events, "arrival")} on time`,
+              `of ${arrivalsPhrase(summary)} on time`,
               summary.avg_abs_delay_sec == null
                 ? ""
                 : `${formatDuration(summary.avg_abs_delay_sec)} off schedule on average`,
@@ -359,7 +375,7 @@ export async function stopCardData(card: StopCard): Promise<SubjectCardData | nu
       lines:
         summary && abs != null
           ? [
-              `off schedule on average, across ${plural(summary.events, "arrival")}`,
+              `off schedule on average, across ${plural(measuredArrivals(summary), "arrival")}`,
               summary.on_time_pct == null ? "" : `${formatPct(summary.on_time_pct)} on time`,
             ].filter(Boolean)
           : [],
@@ -505,7 +521,7 @@ export async function shameCardData(card: ShameCard): Promise<SubjectCardData> {
           hero: offHero(r.avg_delay_sec, r.avg_abs_delay_sec, r.mode),
           lines: [
             r.date ? `on average on ${serviceDayLabel(r.date)}` : "on average",
-            `${plural(r.events, "arrival")} that day`,
+            `${plural(measuredArrivals(r), "arrival")} that day`,
           ],
         };
     } else {
@@ -518,7 +534,7 @@ export async function shameCardData(card: ShameCard): Promise<SubjectCardData> {
           hero: { text: formatDuration(s.avg_abs_delay_sec), toneClass: "text-at-ink" },
           lines: [
             `off schedule on average on ${serviceDayLabel(s.date)}`,
-            `${plural(s.events, "arrival")} that day`,
+            `${plural(measuredArrivals(s), "arrival")} that day`,
           ],
         };
     }
@@ -557,7 +573,7 @@ export async function shameCardData(card: ShameCard): Promise<SubjectCardData> {
         hero: offHero(r.avg_delay_sec, r.avg_abs_delay_sec, r.mode),
         lines: [
           `on average in the ${nzHourLabel(r.hour)} hour`,
-          `${plural(r.events, "arrival")} in that hour`,
+          `${plural(measuredArrivals(r), "arrival")} in that hour`,
         ],
       };
   } else {
@@ -574,7 +590,7 @@ export async function shameCardData(card: ShameCard): Promise<SubjectCardData> {
         hero: { text: formatDuration(s.avg_abs_delay_sec), toneClass: "text-at-ink" },
         lines: [
           `off schedule on average in the ${nzHourLabel(s.hour)} hour`,
-          `${plural(s.events, "arrival")} in that hour`,
+          `${plural(measuredArrivals(s), "arrival")} in that hour`,
         ],
       };
   }
@@ -651,7 +667,7 @@ export async function listCardData(card: ListCard): Promise<SubjectCardData> {
         lines:
           s && s.on_time_pct != null
             ? [
-                `ran ${plural(s.events, "arrival")}, ${formatPct(s.on_time_pct)} on time`,
+                `ran ${arrivalsPhrase(s)}, ${formatPct(s.on_time_pct)} on time`,
                 s.avg_abs_delay_sec == null
                   ? ""
                   : `${formatDuration(s.avg_abs_delay_sec)} off schedule on average`,

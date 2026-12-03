@@ -26,6 +26,16 @@ function minutes(sec: number): string {
 /** What makes a trip punctual, built from the windows above so the copy cannot drift from the test. */
 export const PUNCTUAL_DEFINITION = `Leaves its first stop between ${minutes(DEPART_EARLY_SEC)} early and ${minutes(PUNCTUAL_DEPART_LATE_SEC)} late, and reaches its last stop no more than ${minutes(PUNCTUAL_ARRIVE_LATE_SEC)} late.`;
 
+/**
+ * The punctual share's name wherever it is shown. It judges a trip at its two
+ * ends only, so it can sit at 100% beside an on-time share of a third: the name
+ * says which ends, not "punctual" alone, which reads as every stop.
+ */
+export const PUNCTUAL_LABEL = "Punctual at both ends";
+
+/** The one line under the punctual share, so the ends it judges show without opening the popover. */
+export const PUNCTUAL_SHORT = "Judged at the first and last stop only";
+
 /** What makes a trip reliable, built the same way. */
 export const RELIABLE_DEFINITION = `Leaves its first stop between ${minutes(DEPART_EARLY_SEC)} early and ${minutes(RELIABLE_DEPART_LATE_SEC)} late.`;
 

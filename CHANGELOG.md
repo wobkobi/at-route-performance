@@ -32,6 +32,66 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.7] - 2026-12-03
+
+### Fixed
+
+- The search box reads the page's query inside a Suspense boundary, so the statically rendered 404
+  page builds again
+
+## [2.60.6] - 2026-12-03
+
+### Fixed
+
+- A train parked off its line (Wiri depot on 2 Dec) no longer counts as a detour: each off-route
+  reading must have moved more than 50 m from the one before
+
+## [2.60.5] - 2026-12-03
+
+### Fixed
+
+- Route lines on the live map light from the map's own pointer moves, so they stop flickering as the
+  pointer crosses between neighbouring lines
+- "Near me" on the live map works again: the Permissions-Policy header lets this origin ask for the
+  reader's position
+- Early vehicles show in the dark early green with a white glyph, as the key shows them; the dots
+  are bigger and the map is taller on a wide screen
+- Network lines no longer depend on arrival history, so a rebuild before the first train of the day
+  keeps every rail line; MEX and EVNT, which the realtime feed never reports, stay off
+
+## [2.60.4] - 2026-12-03
+
+### Fixed
+
+- Stop search ranks a name that equals or starts with the text first, then a word that starts with
+  it, and stations before single platforms, so a common word no longer pushes a station off the list
+- Search results keep the period and mode for a route and the day for a stop, the Overview and
+  Routes links keep the area filter, and the day picker's hint has one full stop
+
+## [2.60.3] - 2026-12-03
+
+### Fixed
+
+- A live day's split trip takes its level from the side of the run nearest the timetable, as the
+  nightly ghost pass does, so a bus whose later cycle overwrote most of its stops (route 161 on 3
+  Dec) no longer reads 55 minutes late on the trip, shame and ranking boards
+- A route, stop or trip reads "early" or "late" only when it ran mostly one way; a mixed one reads
+  "off", and the off-schedule column sorts by the distance it prints
+- Arrivals timed at a stop while it was closed stay out of the route figures, the rankings and the
+  nightly rollups, as they already stayed out of the route page; a closure shuts every platform of
+  its station
+- The route diagram folds a ferry pier or rail platform its pattern never named onto its station, so
+  a terminal no longer reads "no arrivals"
+- Cancellations and arrivals of a trip leaving between midnight and 4am count towards the previous
+  service day, as the rest of that night does
+- Arrivals counts only the readings measured, with the stops cancelled trips missed shown as a note
+  beside it, and every arrivals count leaves out readings the ghost pass hid
+- The Route Shame board crowns a route hour only when at least three trips started in it
+- Figures for a window still running say "so far, to 12:02 pm"; "Punctual trips" is now "Punctual at
+  both ends"; "See all N ranked" says only routes with 100 arrivals are ranked; a crowned card names
+  its slice ("Worst route hour"); a thin figure says "Small sample, under 100 arrivals"; and a
+  time-range filter says why trip punctuality is not shown
+
 ## [2.60.2] - 2026-12-03
 
 ### Fixed

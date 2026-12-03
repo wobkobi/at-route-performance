@@ -78,6 +78,17 @@ export function nzClockTime(at: string | Date): string {
 }
 
 /**
+ * "so far, to 12:02 pm" for a window still running, so a total read mid-day is
+ * not taken for the whole day's; null once the window has closed.
+ * @param end - The window's end.
+ * @param now - The request's clock.
+ * @returns The phrase, or null for a closed window.
+ */
+export function soFarPhrase(end: Date, now: Date): string | null {
+  return end > now ? `so far, to ${nzClockTime(now)}` : null;
+}
+
+/**
  * An instant as its clock time, adding the day and month when it is not today,
  * so an alert running for weeks does not read as tonight.
  * @param at - The instant.

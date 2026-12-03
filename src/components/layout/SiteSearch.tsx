@@ -17,11 +17,13 @@ import {
 } from "@/lib/compare";
 import type { StopMatch } from "@/lib/data";
 import { routeHref, stopHref } from "@/lib/page/hrefs";
+import { carriedParams } from "@/lib/page/site-nav";
 import type { RouteDisplay } from "@/lib/route/slug";
 import { buildHref } from "@/lib/utils";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
+  Suspense,
   useEffect,
   useId,
   useRef,
@@ -88,18 +90,45 @@ export interface SiteSearchProps {
 /**
  * The search box and its live list of route and stop matches.
  * @param props - Component props.
+ * @returns The search.
+ */
+export function SiteSearch(props: SiteSearchProps): JSX.Element {
+  // Reading the query suspends a statically rendered page (the 404); until it
+  // resolves, the box runs with no params, so its links carry no period or mode.
+  return (
+    <Suspense fallback={<SiteSearchBody {...props} params={new URLSearchParams()} />}>
+      <SiteSearchWithParams {...props} />
+    </Suspense>
+  );
+}
+
+/**
+ * The search reading the live query params.
+ * @param props - Component props.
+ * @returns The search.
+ */
+function SiteSearchWithParams(props: SiteSearchProps): JSX.Element {
+  const searchParams = useSearchParams();
+  return <SiteSearchBody {...props} params={new URLSearchParams(searchParams.toString())} />;
+}
+
+/**
+ * The search box and its matches, linking with the given query params.
+ * @param props - Component props.
  * @param props.autoFocus - Focus the box on mount.
  * @param props.onNavigate - Called when a match is followed.
  * @param props.size - Box size.
  * @param props.className - Wrapper classes.
+ * @param props.params - The current URL's query params, whose period, mode and day the links keep.
  * @returns The search.
  */
-export function SiteSearch({
+function SiteSearchBody({
   autoFocus = false,
   onNavigate,
   size = "compact",
   className,
-}: SiteSearchProps): JSX.Element {
+  params,
+}: SiteSearchProps & { params: URLSearchParams }): JSX.Element {
   const router = useRouter();
   const id = useId();
   const [text, setText] = useState("");
@@ -222,6 +251,10 @@ export function SiteSearch({
     else all[at - 1]?.focus();
   };
 
+  // Routes keep the period and mode; a stop page reads only the day.
+  const carried = carriedParams(params);
+  const stopQuery = { day: carried.day };
+
   let note: ReactNode = null;
   if (typed && total === 0 && !pending) {
     note =
@@ -281,7 +314,7 @@ export function SiteSearch({
           {routeMatches.length > 0 && (
             <ResultGroup label="Routes">
               {routeMatches.map((c) => (
-                <ResultLink key={c.id} href={routeHref(c.id)} onClick={onNavigate}>
+                <ResultLink key={c.id} href={routeHref(c.id, carried)} onClick={onNavigate}>
                   {c.route && (
                     <ModeIcon
                       mode={c.route.mode}
@@ -302,7 +335,7 @@ export function SiteSearch({
           {stopMatches.length > 0 && (
             <ResultGroup label="Stops">
               {stopMatches.map((c) => (
-                <ResultLink key={c.id} href={stopHref(c.id)} onClick={onNavigate}>
+                <ResultLink key={c.id} href={stopHref(c.id, stopQuery)} onClick={onNavigate}>
                   <span className="min-w-0 truncate font-semibold">{c.name}</span>
                   {c.detail && <span className="shrink-0 text-at-muted">{c.detail}</span>}
                 </ResultLink>

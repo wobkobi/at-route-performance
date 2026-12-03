@@ -16,6 +16,11 @@ export interface FleetSummary {
   late_pct: number | null;
   route_count: number;
   /**
+   * Stops cancelled trips missed, counted inside `events` as rider waits (see
+   * `applyPenalty` in lib/rider-wait.ts); absent or 0 when none were.
+   */
+  missed_stops?: number;
+  /**
    * Trips flagged cancelled in the window, counted from the flags because a
    * cancellation produces no arrival row (the percentages take it in as the
    * wait for the next trip) - null when the count wasn't fetched.

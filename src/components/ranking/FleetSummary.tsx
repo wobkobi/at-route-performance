@@ -16,9 +16,11 @@ import { SchoolAdded } from "@/components/SchoolAdded";
 import { SplitBar } from "@/components/SplitBar";
 import { TripPunctualityStatStreamed } from "@/components/TripPunctualityStat";
 import { cn } from "@/lib/cn";
+import { missedStopsNote, smallSampleNote } from "@/lib/copy";
 import { formatCount, formatDuration, formatPct, UNKNOWN_VALUE } from "@/lib/format";
+import { measuredArrivals } from "@/lib/rider-wait";
 import type { SchoolDelta } from "@/lib/school-bus";
-import type { PunctualityCounts } from "@/lib/trip/punctuality";
+import { PUNCTUAL_LABEL, type PunctualityCounts } from "@/lib/trip/punctuality";
 import { dayVerdict, LEAN_PHRASE, VERDICT_BANDS, verdictLean } from "@/lib/verdict";
 import type { FleetSummary as FleetSummaryData } from "@/types/dashboard";
 import type { JSX } from "react";
@@ -45,6 +47,17 @@ export interface FleetSummaryProps {
    * have no stop times to judge their trips by. A promise of null is a read that failed.
    */
   tripPunctuality?: Promise<PunctualityCounts | null> | null;
+  /**
+   * Why the trip punctuality figure is left out, shown as a muted line in its
+   * place (verdict strip only), so a filter that withholds it does not hide it
+   * silently. Ignored while `tripPunctuality` is given.
+   */
+  tripPunctualityNote?: string | null;
+  /**
+   * "so far, to 12:02 pm" while the window is still running, from
+   * `soFarPhrase`; omitted, or null, once it has closed.
+   */
+  soFar?: string | null;
 }
 
 const LABEL_CLASS = "at-eyebrow text-at-muted";
@@ -98,16 +111,19 @@ function VerdictScale(): JSX.Element {
  * @param props.data - Aggregated totals for the window.
  * @param props.breakdown - The on-time split behind the popover.
  * @param props.five - Whether the strip below has five columns.
+ * @param props.soFar - "so far, to 12:02 pm" while the window runs, or null.
  * @returns The panel.
  */
 function VerdictPanel({
   data,
   breakdown,
   five,
+  soFar,
 }: {
   data: FleetSummaryData;
   breakdown: PunctualityBreakdown;
   five: boolean;
+  soFar: string | null;
 }): JSX.Element {
   const band = dayVerdict(data.on_time_pct);
   const lean = band ? verdictLean(data.early_pct, data.late_pct) : null;
@@ -175,10 +191,10 @@ function VerdictPanel({
       </div>
       <div className={cn("lg:max-w-sm", five ? "lg:col-span-3" : "lg:col-span-2")}>
         {/* The arrivals count and the shares below have different denominators on
-            purpose: arrivals include readings the nightly ghost pass hid, and
-            every rate divides by the real ones (see lib/cron/aggregate.ts). "X% of N
-            arrivals" welded them into one claim neither number supports, so the
-            count is stated here and the shares are read off the bar. */}
+            purpose: the count is the readings measured, while every share also
+            counts each stop a cancelled trip missed as a wait. "X% of N arrivals"
+            welded them into one claim neither number supports, so the count is
+            stated here and the shares are read off the bar. */}
         <p className="text-sm text-at-muted">
           {data.on_time_pct === null
             ? // Zero arrivals and too few measured ones both leave the share null,
@@ -187,7 +203,8 @@ function VerdictPanel({
               data.events === 0
               ? "No arrivals were recorded, so there is no verdict to give."
               : "Too few measured arrivals for a verdict."
-            : `${formatCount(data.events)} arrivals` +
+            : `${formatCount(measuredArrivals(data))} arrivals` +
+              (soFar ? ` ${soFar}` : "") +
               (data.avg_abs_delay_sec === null
                 ? ""
                 : `, avg off by ${formatDuration(data.avg_abs_delay_sec)}`)}
@@ -211,6 +228,8 @@ function VerdictPanel({
  * @param props.verdict - Lead with the verdict panel.
  * @param props.schoolAdded - How much including school services added to each count.
  * @param props.tripPunctuality - AT's trip punctuality, still loading (verdict strip only).
+ * @param props.tripPunctualityNote - Why trip punctuality is left out, shown in its place.
+ * @param props.soFar - "so far, to 12:02 pm" while the window runs (optional).
  * @returns The KPI strip element.
  */
 export function FleetSummary({
@@ -218,6 +237,8 @@ export function FleetSummary({
   verdict = false,
   schoolAdded = null,
   tripPunctuality = null,
+  tripPunctualityNote = null,
+  soFar = null,
 }: FleetSummaryProps): JSX.Element {
   const breakdown: PunctualityBreakdown = {
     on_time_pct: data.on_time_pct,
@@ -238,16 +259,24 @@ export function FleetSummary({
   // scale so its cells stay level with PunctualityStat's `sm` siblings.
   const valueClass = cn("at-figure", verdict ? "text-2xl sm:text-3xl" : "text-xl");
   const five = verdict && tripPunctuality !== null;
+  const withheldNote = verdict && !five ? tripPunctualityNote : null;
+  const measured = measuredArrivals(data);
+  // The verdict sentence already says "so far", so the strip under it does not repeat it.
+  const arrivalNotes = [
+    verdict ? null : soFar,
+    missedStopsNote(data.missed_stops),
+    smallSampleNote(measured),
+  ].filter((n): n is string => n !== null);
   return (
     <div className={verdict ? undefined : "at-card"}>
-      {verdict && <VerdictPanel data={data} breakdown={breakdown} five={five} />}
+      {verdict && <VerdictPanel data={data} breakdown={breakdown} five={five} soFar={soFar} />}
       <div
         className={cn(
           "grid grid-cols-2",
           verdict
             ? cn(
                 "gap-x-6 gap-y-5 border-t border-at-border pt-5",
-                five ? "lg:grid-cols-5" : "lg:grid-cols-4",
+                five || withheldNote ? "lg:grid-cols-5" : "lg:grid-cols-4",
               )
             : "sm:grid-cols-4",
         )}
@@ -255,9 +284,14 @@ export function FleetSummary({
         <div className={cell}>
           <div className={LABEL_CLASS}>Arrivals</div>
           <div className={valueClass}>
-            {formatCount(data.events)}
+            {formatCount(measured)}
             <SchoolAdded n={schoolAdded?.events} />
           </div>
+          {arrivalNotes.map((note) => (
+            <div key={note} className="text-xs text-at-muted">
+              {note}
+            </div>
+          ))}
         </div>
         {!verdict && (
           <PunctualityStat
@@ -308,6 +342,12 @@ export function FleetSummary({
             className="col-span-2 lg:col-span-1"
             align="end-lg"
           />
+        )}
+        {withheldNote && (
+          <div className="col-span-2 lg:col-span-1">
+            <div className={LABEL_CLASS}>{PUNCTUAL_LABEL}</div>
+            <p className="mt-1 text-xs text-at-muted">{withheldNote}</p>
+          </div>
         )}
       </div>
       {/* A route with cancellations but no arrivals still counts under Routes, so

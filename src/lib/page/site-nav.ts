@@ -140,15 +140,23 @@ export function carriedHref(path: string, params: URLSearchParams): string {
   return buildHref(path, carriedParams(params));
 }
 
+/** Pages that read `area`, so their links keep it; the other boards ignore it. */
+const AREA_PAGES: ReadonlySet<string> = new Set(["/", "/routes"]);
+
 /**
  * The link to a section or directory page, carrying the current day, window,
- * period and mode, or only the params it names in `carries`.
+ * period and mode, or only the params it names in `carries`. The Overview and
+ * Routes links also keep the area filter.
  * @param section - The section or page.
  * @param params - The current URL's query params.
  * @returns The href.
  */
 export function navHref(section: SitePage, params: URLSearchParams): string {
-  if (!section.carries) return carriedHref(section.href, params);
+  if (!section.carries) {
+    const carried = carriedParams(params);
+    if (AREA_PAGES.has(section.href)) carried.area = params.get("area");
+    return buildHref(section.href, carried);
+  }
   const carried = carriedParams(params);
   return buildHref(
     section.href,
