@@ -21,10 +21,11 @@ export const TRIP_ROW_CLASS = "border-t border-at-border first:border-0";
 /**
  * The link filling the row. It is the whole row, not just the name, so a thumb
  * landing on the time, a badge, the value or the chevron opens the trip. The
- * negative margin lets the hover tint reach the container's padding edge.
+ * negative margin lets the hover tint and stripe reach the container's edge; it
+ * must equal the panel's `pad="sm"` padding (`p-3`), or the tint overshoots the border.
  */
 export const TRIP_ROW_LINK_CLASS =
-  "-mx-4 flex items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-at-shore-pale";
+  "-mx-3 flex items-center gap-3 px-3 py-2.5 text-sm transition-colors hover:bg-at-shore-pale";
 
 /**
  * Name and badges share a wrapping line. Every badge is `shrink-0`, so with them

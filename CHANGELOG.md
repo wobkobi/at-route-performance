@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.8] - 2026-12-03
+
+### Fixed
+
+- Striped and hovered rows in the cancelled trips list and a route's trip board no longer run past
+  the panel's border on either side.
+
 ## [2.60.7] - 2026-12-03
 
 ### Fixed
