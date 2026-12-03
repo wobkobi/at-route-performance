@@ -192,8 +192,12 @@ export function CompareSearch({
         {Object.entries(view).map(([k, v]) =>
           v ? <input key={k} type="hidden" name={k} value={v} /> : null,
         )}
+        <label htmlFor="compare-search" className="w-full text-sm font-semibold">
+          {kind === "routes" ? "Add a route" : "Add a stop"}
+        </label>
         <input
           ref={inputRef}
+          id="compare-search"
           type="search"
           name="q"
           value={text}
@@ -201,7 +205,6 @@ export function CompareSearch({
           onKeyDown={onInputKey}
           autoComplete="off"
           placeholder={kind === "routes" ? "Route number or name" : "Stop name or number"}
-          aria-label={kind === "routes" ? "Search routes" : "Search stops"}
           aria-describedby="compare-search-hint"
           className="at-field min-w-0 flex-1"
         />
