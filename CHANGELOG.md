@@ -32,6 +32,16 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.62.3] - 2026-12-04
+
+### Fixed
+
+- The live map recovers on its own instead of needing a hard reload: a position over 10 minutes old
+  is no longer drawn, a poll that hangs gives up after 20 seconds, a slow answer can no longer
+  overwrite a newer one, and the server filters old positions after its cache answers, so a cache
+  that keeps serving a frozen list empties the map rather than pinning it. When the positions are
+  behind, a note over the map says the time they are from.
+
 ## [2.62.2] - 2026-12-04
 
 ### Fixed

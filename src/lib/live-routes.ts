@@ -139,6 +139,8 @@ export interface LiveMapVehicle {
   school: boolean;
   /** Whether the trip has any history stored; the map never draws a trip with none. */
   stored: boolean;
+  /** When the position was taken, epoch seconds, so the map can drop one that has gone old. */
+  seenAt: number | null;
 }
 
 /** The route facts {@link mapVehicles} joins onto the feed, each optional. */
@@ -188,6 +190,7 @@ export function mapVehicles(
       operatorCode: operators[slug] ?? null,
       school: school?.has(slug) ?? false,
       stored: stored === null || stored.has(v.tripId as string),
+      seenAt: v.seenAt,
     };
   });
 }

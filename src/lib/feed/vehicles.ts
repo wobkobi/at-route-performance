@@ -6,6 +6,7 @@
 
 import { INGEST_INTERVAL_SEC } from "@/lib/data/revalidate";
 import { fetchATTripUpdates, type TripUpdate } from "@/lib/feed/at";
+import { currentPositions } from "@/lib/map/live-staleness";
 import { unstable_cache } from "@/lib/mem-cache";
 import type { VehicleReading } from "@/lib/off-route";
 import { parseBearing } from "@/lib/vehicle/status";
@@ -294,12 +295,20 @@ export async function fetchVehicleSnapshot(): Promise<VehicleSnapshot> {
  * calls (10,080/week fixed) and service-alert calls (2,016/week), total stays
  * comfortably under AT's 35,000 calls/week quota. Filter by route at the call
  * site.
- * @returns Live vehicles across the network.
+ *
+ * The age filter ({@link currentPositions}) runs on every read, after the cache
+ * answers, rather than inside {@link queryLiveVehicles}. The Data Cache is
+ * file-backed and outlives restarts, so an entry it keeps serving past its
+ * window (a revalidation that keeps failing, or a feed that answers with a
+ * frozen snapshot) would otherwise pin the map to old positions; filtering
+ * against this read's clock empties the map instead.
+ * @returns Live vehicles across the network whose position is recent.
  */
 export async function getLiveVehicles(): Promise<LiveVehicle[]> {
-  return unstable_cache(queryLiveVehicles, ["live-vehicles-v3"], {
+  const list = await unstable_cache(queryLiveVehicles, ["live-vehicles-v3"], {
     revalidate: INGEST_INTERVAL_SEC,
   })();
+  return currentPositions(list, Date.now());
 }
 
 /**

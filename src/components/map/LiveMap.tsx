@@ -14,6 +14,7 @@ import { glyphFor } from "@/components/ModeIcon";
 import { cn } from "@/lib/cn";
 import type { LiveMapVehicle } from "@/lib/live-routes";
 import { coreBounds } from "@/lib/map/frame";
+import { currentPositions, newestSeenAt, stalenessNote } from "@/lib/map/live-staleness";
 import { nearbyFrame } from "@/lib/map/near-frame";
 import { shiftPixels } from "@/lib/map/shared-roads";
 import { bandColours, bandTextColours, cssVar, escapeHtml } from "@/lib/map/style";
@@ -45,6 +46,16 @@ const AUCKLAND_BOUNDS: [[number, number], [number, number]] = [
   [-37.45, 174.1],
   [-35.85, 175.6],
 ];
+
+/**
+ * How long one /api/live request may take before it is abandoned and the poll
+ * counts as failed. Well under the poll interval, so a hung request reports
+ * itself long before the next poll would have.
+ */
+const POLL_TIMEOUT_MS = 20_000;
+
+/** How often the drawn positions are aged against the clock between polls. */
+const AGE_TICK_MS = 60_000;
 
 /** Closest a located reader is framed, so a dot beside them does not fill the screen. */
 const NEAR_MAX_ZOOM = 17;
@@ -174,8 +185,17 @@ export default function LiveMap({
     lineLayer: Leaflet.LayerGroup;
     hereLayer: Leaflet.LayerGroup;
   } | null>(null);
-  // The last poll's vehicles, so a mode change redraws without refetching.
+  // The last good poll's vehicles whose positions are still current, so a mode
+  // change redraws without refetching. The poll's full list stays in polledRef,
+  // and the age tick below refilters it, so dots go old and drop off even while
+  // every poll is failing.
   const [vehicles, setVehicles] = useState<LiveMapVehicle[] | null>(null);
+  const polledRef = useRef<LiveMapVehicle[] | null>(null);
+  // When a poll last succeeded and the newest position it carried, for the
+  // staleness note; `now` is the clock that note is read against.
+  const [lastOkAt, setLastOkAt] = useState<number | null>(null);
+  const [newestAt, setNewestAt] = useState<number | null>(null);
+  const [now, setNow] = useState(0);
   // Set with each poll's vehicles, before they render, so the popups read the same poll's names.
   const operatorsRef = useRef<Operator[]>([]);
   // The same vehicles for a road path's popup, which is built on open outside React.
@@ -243,13 +263,27 @@ export default function LiveMap({
   // Poll while the tab is visible.
   useEffect(() => {
     if (!ready) return;
+    // Polls run independently, so a slow one can land after the one started
+    // after it; only a response newer than the last one applied is drawn.
+    let issued = 0;
+    let applied = 0;
     /**
-     * Fetch every vehicle on a trip and hand them to the redraw.
+     * Fetch every vehicle on a trip and hand them to the redraw. A request still
+     * open after {@link POLL_TIMEOUT_MS} is abandoned and counts as a failure,
+     * so a hung connection reports itself instead of leaving the map as it was.
      * @param signal - Aborted when the effect cleans up.
      */
     const poll = async (signal: AbortSignal): Promise<void> => {
+      const seq = ++issued;
+      const ctrl = new AbortController();
+      /** Abandon this request, on cleanup or at the timeout. */
+      const abort = (): void => {
+        ctrl.abort();
+      };
+      signal.addEventListener("abort", abort);
+      const timer = setTimeout(abort, POLL_TIMEOUT_MS);
       try {
-        const res = await fetch("/api/live", { cache: "no-store", signal });
+        const res = await fetch("/api/live", { cache: "no-store", signal: ctrl.signal });
         if (signal.aborted) return;
         if (!res.ok) {
           setFailed(true);
@@ -259,16 +293,42 @@ export default function LiveMap({
           vehicles: LiveMapVehicle[];
           operators?: Operator[];
         };
-        if (signal.aborted) return;
+        if (signal.aborted || seq < applied) return;
+        applied = seq;
+        const at = Date.now();
         setFailed(false);
+        setLastOkAt(at);
+        setNow(at);
+        setNewestAt(newestSeenAt(data.vehicles));
         operatorsRef.current = data.operators ?? [];
-        setVehicles(data.vehicles);
+        polledRef.current = data.vehicles;
+        setVehicles(currentPositions(data.vehicles, at));
       } catch {
         if (!signal.aborted) setFailed(true);
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
       }
     };
     return startVisiblePoll(poll, MAP_POLL_MS);
   }, [ready]);
+
+  // Age the drawn positions against the clock between polls. The drawn list is
+  // replaced only when a dot actually drops off: each redraw closes any open
+  // popup, so an unchanged list keeps its identity and the map is left alone.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const at = Date.now();
+      setNow(at);
+      const polled = polledRef.current;
+      if (!polled) return;
+      setVehicles((prev) => {
+        const kept = currentPositions(polled, at);
+        return prev && kept.length === prev.length ? prev : kept;
+      });
+    }, AGE_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
 
   // The road paths, fetched once the map exists. A failure costs the underlay
   // and nothing else, so it is not reported: the dots draw without it.
@@ -701,6 +761,7 @@ export default function LiveMap({
     });
   };
 
+  const staleNote = stalenessNote({ failed, lastOkAt, newestAt, nowMs: now });
   return (
     <div className={cn("relative w-full", className)}>
       <div ref={divRef} className="isolate h-full w-full bg-at-bg" />
@@ -730,12 +791,12 @@ export default function LiveMap({
           Use two fingers to move the map
         </p>
       )}
-      {failed && (
+      {staleNote && (
         <p
           role="status"
           className="absolute top-2 right-2 z-10 max-w-60 border border-at-border bg-at-surface px-2 py-1 text-xs text-at-ink"
         >
-          Live positions could not be refreshed. Trying again in two minutes.
+          {staleNote}
         </p>
       )}
     </div>
