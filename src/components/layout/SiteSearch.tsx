@@ -17,10 +17,11 @@ import {
 } from "@/lib/compare";
 import type { StopMatch } from "@/lib/data";
 import { routeHref, stopHref } from "@/lib/page/hrefs";
+import { carriedParams } from "@/lib/page/site-nav";
 import type { RouteDisplay } from "@/lib/route/slug";
 import { buildHref } from "@/lib/utils";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   useEffect,
   useId,
@@ -101,6 +102,7 @@ export function SiteSearch({
   className,
 }: SiteSearchProps): JSX.Element {
   const router = useRouter();
+  const params = useSearchParams();
   const id = useId();
   const [text, setText] = useState("");
   const [routes, setRoutes] = useState<CompareCandidate[] | null>(null);
@@ -222,6 +224,10 @@ export function SiteSearch({
     else all[at - 1]?.focus();
   };
 
+  // Routes keep the period and mode; a stop page reads only the day.
+  const carried = carriedParams(params);
+  const stopQuery = { day: carried.day };
+
   let note: ReactNode = null;
   if (typed && total === 0 && !pending) {
     note =
@@ -281,7 +287,7 @@ export function SiteSearch({
           {routeMatches.length > 0 && (
             <ResultGroup label="Routes">
               {routeMatches.map((c) => (
-                <ResultLink key={c.id} href={routeHref(c.id)} onClick={onNavigate}>
+                <ResultLink key={c.id} href={routeHref(c.id, carried)} onClick={onNavigate}>
                   {c.route && (
                     <ModeIcon
                       mode={c.route.mode}
@@ -302,7 +308,7 @@ export function SiteSearch({
           {stopMatches.length > 0 && (
             <ResultGroup label="Stops">
               {stopMatches.map((c) => (
-                <ResultLink key={c.id} href={stopHref(c.id)} onClick={onNavigate}>
+                <ResultLink key={c.id} href={stopHref(c.id, stopQuery)} onClick={onNavigate}>
                   <span className="min-w-0 truncate font-semibold">{c.name}</span>
                   {c.detail && <span className="shrink-0 text-at-muted">{c.detail}</span>}
                 </ResultLink>

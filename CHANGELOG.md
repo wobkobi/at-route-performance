@@ -32,6 +32,15 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.4] - 2026-12-03
+
+### Fixed
+
+- Stop search ranks a name that equals or starts with the text first, then a word that starts with
+  it, and stations before single platforms, so a common word no longer pushes a station off the list
+- Search results keep the period and mode for a route and the day for a stop, the Overview and
+  Routes links keep the area filter, and the day picker's hint has one full stop
+
 ## [2.60.3] - 2026-12-03
 
 ### Fixed
