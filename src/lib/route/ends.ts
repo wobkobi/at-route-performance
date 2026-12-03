@@ -16,6 +16,26 @@ export interface EndsVariant {
 const ENDS_RE = /^(.+?)\s+to\s+(.+?)(?:\s+via\s+.+)?$/i;
 
 /**
+ * What AT's train headsigns add to a station's name: a loop direction ("Newmarket
+ * 2 Anti Clockwise"), then a platform number ("Swanson 1"). Stripped in that
+ * order, so the direction comes off before the number it follows. One or two
+ * digits only, so a street number in a bus destination is left alone, and never
+ * after "Pier": a ferry pier's number is part of its name ("Downtown Pier 5").
+ */
+const DIRECTION_RE = /\s+(?:anti[\s-]?)?clockwise$/i;
+const PLATFORM_RE = /(?<!\bpier)\s+\d{1,2}$/i;
+
+/**
+ * One end as a reader names it: the station without its platform or loop
+ * direction, and without the stray quote marks some headsigns carry.
+ * @param end - One side of a headsign's "to".
+ * @returns The cleaned place name.
+ */
+function cleanEnd(end: string): string {
+  return end.replaceAll('"', "").trim().replace(DIRECTION_RE, "").replace(PLATFORM_RE, "").trim();
+}
+
+/**
  * One headsign's two ends, or null when it names no "to" (a loop such as "Royal
  * Heights Loop") or starts and ends at the same place.
  * @param headsign - The trip headsign.
@@ -24,7 +44,10 @@ const ENDS_RE = /^(.+?)\s+to\s+(.+?)(?:\s+via\s+.+)?$/i;
 export function headsignEnds(headsign: string | null): { from: string; to: string } | null {
   const m = headsign ? ENDS_RE.exec(headsign.trim()) : null;
   if (!m) return null;
-  const [, from, to] = m as unknown as [string, string, string];
+  const [, rawFrom, rawTo] = m as unknown as [string, string, string];
+  const from = cleanEnd(rawFrom);
+  const to = cleanEnd(rawTo);
+  if (!from || !to) return null;
   return from.toLowerCase() === to.toLowerCase() ? null : { from, to };
 }
 

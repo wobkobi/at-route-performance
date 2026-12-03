@@ -1,7 +1,8 @@
 // tests/lib/map/route-geo.test.ts
 // Unit tests for the road-line geometry helpers in route-geo.ts: the sideways
-// offset and the simplification the network overlay thins a stored shape with.
-import { offsetPath, simplifyPath } from "@/lib/map/route-geo";
+// offset, the simplification the network overlay thins a stored shape with, and
+// the pass that drops stop-bay spurs before it.
+import { dropSpurs, offsetPath, simplifyPath } from "@/lib/map/route-geo";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -102,5 +103,41 @@ describe("simplifyPath", () => {
     expect(coarse).toEqual([zigzag[0], zigzag[20]]);
     expect(at(fine, 0)).toEqual(zigzag[0]);
     expect(at(fine, fine.length - 1)).toEqual(zigzag[20]);
+  });
+});
+
+describe("dropSpurs", () => {
+  it("drops a stop-bay spur that steps out and back to the same point", () => {
+    // Route 70 on Khyber Pass Road: out about 7 m and straight back.
+    const path: [number, number][] = [
+      [-36.86707, 174.77542],
+      [-36.86692, 174.77469],
+      [-36.86698, 174.77468],
+      [-36.86692, 174.77469],
+      [-36.86689, 174.77454],
+    ];
+    expect(dropSpurs(path, 2, 30)).toEqual([
+      [-36.86707, 174.77542],
+      [-36.86692, 174.77469],
+      [-36.86689, 174.77454],
+    ]);
+  });
+
+  it("keeps an out-and-back leg longer than the reach", () => {
+    const path: [number, number][] = [
+      [-36.85, 174.7],
+      [-36.849, 174.7],
+      [-36.85, 174.7],
+    ];
+    expect(dropSpurs(path, 2, 30)).toEqual(path);
+  });
+
+  it("leaves a path with no spurs unchanged", () => {
+    const path: [number, number][] = [
+      [-36.85, 174.7],
+      [-36.849, 174.7],
+      [-36.848, 174.701],
+    ];
+    expect(dropSpurs(path, 2, 30)).toEqual(path);
   });
 });

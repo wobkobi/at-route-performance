@@ -15,6 +15,7 @@ import { DAY_REVALIDATE } from "@/lib/data/revalidate";
 import { getDirectoryRoutes } from "@/lib/data/routes";
 import { prisma } from "@/lib/db";
 import { type RouteShape, routePaths } from "@/lib/map/route-branches";
+import { dropSpurs } from "@/lib/map/route-geo";
 import { laneRuns } from "@/lib/map/shared-roads";
 import { unstable_cache } from "@/lib/mem-cache";
 import { routeColour } from "@/lib/route/colour";
@@ -30,6 +31,9 @@ import type { NetworkLine } from "@/types/api";
  * whole network.
  */
 const OVERVIEW_TOLERANCE_M = 2;
+
+/** The longest stop-bay spur dropped from a path, in metres (see dropSpurs). */
+const SPUR_REACH_M = 30;
 
 /** Rounding factor for the wire: five decimal places, about a metre. */
 const WIRE_SCALE = 1e5;
@@ -176,7 +180,11 @@ export async function getNetworkLines(): Promise<NetworkLine[]> {
       // since two routes on one road can thin to paths a street's width apart.
       // Each path goes in on its own, and its runs come back to its route.
       const inputs = held.flatMap((h) =>
-        h.paths.map((points) => ({ colour: h.colour, mode: h.mode, points })),
+        h.paths.map((points) => ({
+          colour: h.colour,
+          mode: h.mode,
+          points: dropSpurs(points, OVERVIEW_TOLERANCE_M, SPUR_REACH_M),
+        })),
       );
       const lanes = laneRuns(inputs, OVERVIEW_TOLERANCE_M);
       let next = 0;
