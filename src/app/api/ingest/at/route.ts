@@ -27,7 +27,12 @@ import {
   runWriteCommand,
   throwOnWriteErrors,
 } from "@/lib/db";
-import { arrivalWriteStages, NO_DELAY_SOURCE, type ArrivalWrite } from "@/lib/deviation";
+import {
+  arrivalWriteStages,
+  isPrediction,
+  NO_DELAY_SOURCE,
+  type ArrivalWrite,
+} from "@/lib/deviation";
 import { fetchATTripUpdates } from "@/lib/feed/at";
 import { claimIngestLease, releaseIngestLease, UNLEASED } from "@/lib/feed/ingest-lease";
 import { lastRecordedRun, recordIngestRun } from "@/lib/feed/ingest-run";
@@ -239,6 +244,8 @@ interface DebugStats {
   withTime: number;
   withDelay: number;
   withTripDelay: number;
+  /** Stop time updates skipped as timed after the poll (see isPrediction). */
+  predicted: number;
   loose: boolean;
   /** Stop time updates skipped for an empty or non-string trip, route or stop id. */
   badIds?: number;
@@ -426,6 +433,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     let withTime = 0;
     let withDelay = 0;
     let withTripDelay = 0;
+    let predicted = 0;
     let badIds = 0;
     /** Per-route STU counters, kept only when `debug=1` asked for them. */
     const byRoute: Record<string, RouteDebugStats> | null = wantDebug ? {} : null;
@@ -473,6 +481,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       // A) Stop-level rows (handle single-object or array STU).
       const stuList = toStuArray(tu.stop_time_update);
       const rowsBefore = stopRows.length;
+      const predictedBefore = predicted;
       // Tag every stop row with the running vehicle (the trip_update's own vehicle
       // if present, else the locations-feed join) so the trip boards can name it.
       const vehicleId =
@@ -488,6 +497,12 @@ export async function POST(request: Request): Promise<NextResponse> {
         if (routeStats) routeStats.withSTU++;
         const a = stu.arrival ?? stu.departure;
         if (!a?.time) continue;
+        // A stop not yet reached is a prediction, not an arrival: kept out so a
+        // train's pre-departure placeholder never stands as an on-time reading.
+        if (isPrediction(a.time, pollAt.getTime())) {
+          predicted++;
+          continue;
+        }
         withTime++;
         if (routeStats) routeStats.withTime++;
 
@@ -523,7 +538,9 @@ export async function POST(request: Request): Promise<NextResponse> {
 
       // B) Trip-level fallback: fires when the loop above produced no rows for
       // this trip (either no STUs at all, or every STU lacked arrival.time).
-      if (stopRows.length === rowsBefore) {
+      // A trip whose updates were all predictions has not been seen running, so
+      // its trip-level delay is a prediction too.
+      if (stopRows.length === rowsBefore && predicted === predictedBefore) {
         const tDelay = (tu as { delay?: unknown }).delay;
         if (typeof tDelay === "number" && isId(tu.trip.trip_id) && isId(tu.trip.route_id)) {
           withTripDelay++;
@@ -746,6 +763,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         withTime,
         withDelay,
         withTripDelay,
+        predicted,
         loose,
         badIds,
         ...(byRoute ? { byRoute } : {}),

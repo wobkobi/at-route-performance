@@ -401,6 +401,27 @@ export function unclassifiedRunLevelStages(classified: boolean): Prisma.InputJso
 export const NO_DELAY_SOURCE = "AT_GTFSRT_NO_DELAY";
 
 /**
+ * Slack for clock drift between AT's feed and this server before a reading counts
+ * as timed in the future. A minute is well under the gap between two stops.
+ */
+const PREDICTION_TOLERANCE_MS = 60_000;
+
+/**
+ * Whether a stop time update is timed after the poll that read it: a prediction
+ * for a stop not yet reached, not an arrival. AT seeds every train trip that has
+ * not left with one such update for its first stop, delay 0 at the timetabled
+ * minute, and never revisits that stop once the train is moving, so storing it
+ * would leave an on-time arrival that was never observed. The stop is stored when
+ * a poll sees it passed.
+ * @param timeSec - The update's arrival (or departure) time, epoch seconds.
+ * @param pollMs - When the poll ran, epoch millis.
+ * @returns True when the update is still ahead of the poll.
+ */
+export function isPrediction(timeSec: number, pollMs: number): boolean {
+  return timeSec * 1000 > pollMs + PREDICTION_TOLERANCE_MS;
+}
+
+/**
  * Mongo `$match` fragment keeping only observations that count towards the
  * stats: everything the nightly pass did not flag as a ghost, minus the
  * no-delay rows. For a window the pass has not classified yet, the
