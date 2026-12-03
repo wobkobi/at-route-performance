@@ -32,6 +32,19 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.61.3] - 2026-12-03
+
+### Fixed
+
+- The nightly cleanup also clears cached results nothing has asked for in two weeks, so the cache
+  folder on the server cannot keep growing.
+
+## [2.61.2] - 2026-12-03
+
+### Fixed
+
+- The compare search box has a visible Add a route or Add a stop label, not just placeholder text.
+
 ## [2.61.1] - 2026-12-03
 
 ### Fixed

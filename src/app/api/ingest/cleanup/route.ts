@@ -11,6 +11,7 @@
 // success: false, which is the only field anything alerts on.
 
 import { apiError } from "@/lib/api-error";
+import { pruneDataCache } from "@/lib/cache-prune";
 import { requireCronAuth } from "@/lib/cron/auth";
 import {
   buildCleanupPlan,
@@ -195,6 +196,13 @@ export function POST(req: Request): NextResponse {
 
   const now = new Date(startTime);
   after(() => runAndRecord(startTime, params, now));
+  // Disk only, so it runs whatever the database guards decide.
+  if (!params.dryRun) {
+    after(async () => {
+      const pruned = await pruneDataCache(now);
+      if (pruned.deleted > 0) console.log("[CLEANUP] Pruned the data cache", pruned);
+    });
+  }
 
   return NextResponse.json(
     {
