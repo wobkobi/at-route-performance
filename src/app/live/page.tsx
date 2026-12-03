@@ -18,7 +18,12 @@ import { Panel } from "@/components/ui/Panel";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
 import { ON_TIME_WINDOW_NOTE } from "@/lib/copy";
-import { getDirectoryRoutes, getRouteModeMap, type DirectoryRoute } from "@/lib/data";
+import {
+  getDirectoryRoutes,
+  getRouteEndsBySlug,
+  getRouteModeMap,
+  type DirectoryRoute,
+} from "@/lib/data";
 import { logReadFailure, readFallback } from "@/lib/db";
 import { getLiveVehicles } from "@/lib/feed/vehicles";
 import { formatCount, formatPct } from "@/lib/format";
@@ -110,6 +115,7 @@ export default async function LivePage({
       route: route ?? undefined,
     }),
   );
+  const routeOptions = await mapRouteOptions(mode);
 
   // On a phone the map comes straight after the heading (order 1), with the
   // mode box and the figures after it (2) and the table last (3): a screen of
@@ -143,6 +149,7 @@ export default async function LivePage({
         <LiveMapWrapper
           mode={mode}
           initialRoute={route}
+          routeOptions={routeOptions}
           className="at-card h-[min(27.5rem,65svh)] sm:h-140 lg:h-[clamp(35rem,70svh,56rem)]"
         />
         <p className="text-xs text-at-muted">
@@ -184,6 +191,30 @@ export default async function LivePage({
       </p>
     </main>
   );
+}
+
+/**
+ * Suggestions for the map's route box: every current route of the page's mode,
+ * one per slug, labelled with its end points where the patterns name them. Both
+ * reads are cached for hours, and a failure only loses the suggestions.
+ * @param mode - The page's mode filter, or null for every mode.
+ * @returns Slug and label pairs, in the directory's short-name order.
+ */
+async function mapRouteOptions(mode: Mode | null): Promise<{ slug: string; label: string }[]> {
+  const [directory, ends] = await Promise.all([
+    getDirectoryRoutes().catch(readFallback("directory-routes", [])),
+    getRouteEndsBySlug().catch(readFallback<Record<string, string>>("route-ends", {})),
+  ]);
+  const seen = new Set<string>();
+  const options: { slug: string; label: string }[] = [];
+  for (const r of directory) {
+    if (mode && r.mode !== mode) continue;
+    const slug = routeSlug(r.routeId);
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    options.push({ slug, label: ends[slug] ?? routeSubtitle(r) ?? routeDisplayName(r) });
+  }
+  return options;
 }
 
 /**
