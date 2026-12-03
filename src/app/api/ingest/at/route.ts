@@ -499,7 +499,8 @@ export async function POST(request: Request): Promise<NextResponse> {
         if (!a?.time) continue;
         // A stop not yet reached is a prediction, not an arrival: kept out so a
         // train's pre-departure placeholder never stands as an on-time reading.
-        if (isPrediction(a.time, pollAt.getTime())) {
+        const issued = typeof tu.timestamp === "number" ? tu.timestamp : undefined;
+        if (isPrediction(a.time, pollAt.getTime(), issued)) {
           predicted++;
           continue;
         }
