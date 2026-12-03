@@ -5,6 +5,7 @@ import {
   arrivalWriteStages,
   GHOST_GAP_SEC,
   isGhostDeviation,
+  isPrediction,
   NO_DELAY_SOURCE,
   realDeviationExprFor,
   realDeviationMatchFor,
@@ -315,5 +316,26 @@ describe("unclassifiedRunLevelStages", () => {
       },
     });
     expect(stages.at(-1)).toEqual({ $replaceRoot: { newRoot: "$readings" } });
+  });
+});
+
+describe("isPrediction", () => {
+  const poll = Date.parse("2026-12-03T07:00:00Z");
+  /**
+   * An instant in epoch seconds, as the feed times a stop.
+   * @param iso - The instant.
+   * @returns Its epoch seconds.
+   */
+  const sec = (iso: string): number => Date.parse(iso) / 1000;
+
+  it("reads a stop timed ahead of the poll as a prediction", () => {
+    // A train not yet left: its first stop at the timetabled minute, 20 min out.
+    expect(isPrediction(sec("2026-12-03T07:20:00Z"), poll)).toBe(true);
+  });
+
+  it("keeps a stop already passed, and allows a minute of clock drift", () => {
+    expect(isPrediction(sec("2026-12-03T06:58:30Z"), poll)).toBe(false);
+    expect(isPrediction(sec("2026-12-03T07:00:45Z"), poll)).toBe(false);
+    expect(isPrediction(sec("2026-12-03T07:01:30Z"), poll)).toBe(true);
   });
 });

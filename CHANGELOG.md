@@ -32,6 +32,16 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.61.1] - 2026-12-03
+
+### Fixed
+
+- Train figures no longer count a stop the train had not reached yet. Before a train leaves, AT's
+  feed holds its first stop at the timetabled minute with no delay, and that was stored as an
+  on-time arrival the train never made; 5.9% of train arrivals on 3 December were these, so trains
+  read as more punctual than they ran. Readings timed after the poll are now skipped and the stop is
+  stored once a poll sees it passed.
+
 ## [2.61.0] - 2026-12-03
 
 ### Added
