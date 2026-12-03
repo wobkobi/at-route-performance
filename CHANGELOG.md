@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.61.5] - 2026-12-03
+
+### Fixed
+
+- Train placeholders read just after a train's timetabled departure, while it is still standing, are
+  no longer stored as on-time arrivals: a reading AT issued before the time it reports is treated as
+  a prediction.
+
 ## [2.61.4] - 2026-12-03
 
 ### Fixed

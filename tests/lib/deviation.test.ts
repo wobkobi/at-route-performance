@@ -338,4 +338,18 @@ describe("isPrediction", () => {
     expect(isPrediction(sec("2026-12-03T07:00:45Z"), poll)).toBe(false);
     expect(isPrediction(sec("2026-12-03T07:01:30Z"), poll)).toBe(true);
   });
+
+  it("reads a passed stop issued hours before its time as a prediction", () => {
+    // The placeholder once its minute has passed with the train still standing.
+    expect(isPrediction(sec("2026-12-03T06:59:00Z"), poll, sec("2026-12-02T17:40:00Z"))).toBe(true);
+  });
+
+  it("keeps a passed stop issued after its time, and allows a minute of drift", () => {
+    expect(isPrediction(sec("2026-12-03T06:59:00Z"), poll, sec("2026-12-03T06:59:20Z"))).toBe(
+      false,
+    );
+    expect(isPrediction(sec("2026-12-03T06:59:00Z"), poll, sec("2026-12-03T06:58:30Z"))).toBe(
+      false,
+    );
+  });
 });
