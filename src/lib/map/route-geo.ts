@@ -8,7 +8,38 @@
 // enough for an offset of a few metres anywhere; the shift uses the right-hand
 // normal of each segment, flipped by `side` for the opposing direction.
 
-import { M_PER_DEG, perpMetres } from "@/lib/geo/distance";
+import { M_PER_DEG, metresBetween, perpMetres } from "@/lib/geo/distance";
+
+/**
+ * Drop out-and-back spurs: a point the path steps out to and then returns from,
+ * landing within `metres` of where it left. AT's shapes have these where a bus
+ * pulls into a stop bay, and on a map they draw as a thin spike off the road.
+ * Simplifying keeps them, since the tip sits well off the chord. A spur whose
+ * tip is more than `reach` away is kept, so a route's real out-and-back leg
+ * down a side street still draws.
+ * @param points - The path as `[lat, lon]` pairs.
+ * @param metres - How close the return must land to the point it left.
+ * @param reach - The furthest a spur's tip may sit from that point.
+ * @returns The path without its short spurs.
+ */
+export function dropSpurs(
+  points: [number, number][],
+  metres: number,
+  reach: number,
+): [number, number][] {
+  const out: [number, number][] = [];
+  for (const p of points) {
+    const tip = out.at(-1);
+    const from = out.at(-2);
+    // The step back lands where the spur left, so both the tip and the return go.
+    if (tip && from && metresBetween(from, p) <= metres && metresBetween(from, tip) <= reach) {
+      out.pop();
+      continue;
+    }
+    out.push(p);
+  }
+  return out;
+}
 
 /**
  * Ramer-Douglas-Peucker: keep the points where a `[lat, lon]` path bends by

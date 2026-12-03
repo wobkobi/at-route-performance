@@ -9,7 +9,13 @@ services:
     restart: unless-stopped
     env_file: /mnt/ssd/ssd/apps/at-route-performance/.env
     read_only: true
-    tmpfs: [/tmp]
+    # Next 16.4 writes regenerated pages under .next/server/route-cache, which the
+    # read-only root refuses ("Failed to update prerender cache ... ENOENT"), so
+    # that folder gets its own tmpfs, owned by node. Lost on restart, which only
+    # means each page is rebuilt on its first request.
+    tmpfs:
+      - /tmp
+      - /app/.next/server/route-cache:uid=1000,gid=1000
     security_opt: [no-new-privileges:true]
     # Runs as node (uid 1000) on port 3000 and writes only to volumes it owns,
     # so it needs no Linux capability at all.

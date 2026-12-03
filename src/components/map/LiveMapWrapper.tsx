@@ -92,19 +92,24 @@ function flip<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
  * @param props.mode - The page's mode filter, or null for every mode.
  * @param props.initialRoute - A route number to narrow to, from the page's `route` param; a
  *   change to the param re-seeds the route box.
+ * @param props.routeOptions - The routes the box suggests as the reader types, each with
+ *   the label shown beside its number.
  * @param props.className - Height classes for the map's box.
  * @returns The toggles and the sized map.
  */
 export default function LiveMapWrapper({
   mode,
   initialRoute = null,
+  routeOptions = [],
   className,
 }: {
   mode: Mode | null;
   initialRoute?: string | null;
+  routeOptions?: readonly { slug: string; label: string }[];
   className?: string;
 }): JSX.Element {
   const routeId = useId();
+  const listId = useId();
   const [routeText, setRouteText] = useState(initialRoute ?? "");
   // A link that changes the page's `route` param (the table's Map buttons)
   // re-renders this wrapper in place rather than remounting it, so the box is
@@ -149,11 +154,19 @@ export default function LiveMapWrapper({
           value={routeText}
           onChange={(e) => setRouteText(e.target.value)}
           placeholder="All routes"
+          list={listId}
           autoComplete="off"
           spellCheck={false}
           maxLength={10}
           className="min-h-11 w-32 border border-at-border bg-at-surface px-2 text-sm text-at-ink placeholder:text-at-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-at-shore"
         />
+        {/* The browser's own suggestion list: it filters as the reader types and
+            works from the keyboard and on phones, with no widget to maintain. */}
+        <datalist id={listId}>
+          {routeOptions.map((o) => (
+            <option key={o.slug} value={o.slug} label={o.label} />
+          ))}
+        </datalist>
       </div>
       {/* One row that scrolls sideways on a phone: wrapped, the six toggles took
           two or three rows above the map. */}

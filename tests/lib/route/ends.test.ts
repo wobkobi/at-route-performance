@@ -17,6 +17,22 @@ describe("headsignEnds", () => {
     });
   });
 
+  it("drops a train platform, a loop direction and stray quotes, but keeps a pier", () => {
+    expect(headsignEnds("Swanson 1 To Manukau 1 Via Waitemata 1")).toEqual({
+      from: "Swanson",
+      to: "Manukau",
+    });
+    expect(headsignEnds('"Newmarket 2 Anti Clockwise To Pukekohe 1 Via NKT 4')).toEqual({
+      from: "Newmarket",
+      to: "Pukekohe",
+    });
+    expect(headsignEnds("Manukau 2 Clockwise To Newmarket 2")).toEqual({
+      from: "Manukau",
+      to: "Newmarket",
+    });
+    expect(headsignEnds("Half Moon Bay To Downtown Pier 5")?.to).toBe("Downtown Pier 5");
+  });
+
   it("names nothing for a loop or a round trip", () => {
     expect(headsignEnds("Royal Heights Loop")).toBeNull();
     expect(headsignEnds("Britomart To Britomart")).toBeNull();

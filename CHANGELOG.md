@@ -32,6 +32,50 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.62.0] - 2026-12-03
+
+### Added
+
+- The live map's Route box suggests routes as you type, each with where it runs between, so a route
+  can be picked without knowing its exact number.
+
+## [2.61.8] - 2026-12-03
+
+### Fixed
+
+- A route picked on the live map is drawn down the road's centre instead of stepping between lanes
+  made for routes not shown, and the network's lines no longer show thin spikes where a route pulls
+  into a stop bay.
+
+## [2.61.7] - 2026-12-03
+
+### Fixed
+
+- Route end points no longer carry a train platform number, a loop's direction or a stray quote
+  mark, so the Eastern Line reads Swanson - Manukau rather than Swanson 1 - Manukau 2 Clockwise.
+
+## [2.61.6] - 2026-12-03
+
+### Fixed
+
+- Zooming the live map no longer stutters: vehicle popups are built when opened rather than for
+  every vehicle on each zoom, and the road lanes are re-laid once a zoom settles.
+
+## [2.61.5] - 2026-12-03
+
+### Fixed
+
+- Train placeholders read just after a train's timetabled departure, while it is still standing, are
+  no longer stored as on-time arrivals: a reading AT issued before the time it reports is treated as
+  a prediction.
+
+## [2.61.4] - 2026-12-03
+
+### Fixed
+
+- The server no longer logs a failed page-cache write for every page it rebuilds; the folder Next
+  writes rebuilt pages to has its own temporary space.
+
 ## [2.61.3] - 2026-12-03
 
 ### Fixed
