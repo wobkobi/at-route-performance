@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.61.4] - 2026-12-03
+
+### Fixed
+
+- The server no longer logs a failed page-cache write for every page it rebuilds; the folder Next
+  writes rebuilt pages to has its own temporary space.
+
 ## [2.61.3] - 2026-12-03
 
 ### Fixed
