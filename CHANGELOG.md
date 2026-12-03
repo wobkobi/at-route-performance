@@ -32,6 +32,48 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.63.0] - 2026-12-04
+
+### Added
+
+- The health check (/api/health) now also reports how long ago the last arrival landed, and fails
+  when none has for 20 minutes between 6am and 11pm, so polls that run but store nothing are caught,
+  not only polls that stop.
+
+## [2.62.4] - 2026-12-04
+
+### Fixed
+
+- Each realtime poll now logs how old AT's feed is, by its header and by its newest vehicle
+  position, and warns when either is over 5 minutes old, so a feed that answers but has stopped
+  moving shows up in the logs instead of only on the map.
+
+## [2.62.3] - 2026-12-04
+
+### Fixed
+
+- The live map recovers on its own instead of needing a hard reload: a position over 10 minutes old
+  is no longer drawn, a poll that hangs gives up after 20 seconds, a slow answer can no longer
+  overwrite a newer one, and the server filters old positions after its cache answers, so a cache
+  that keeps serving a frozen list empties the map rather than pinning it. When the positions are
+  behind, a note over the map says the time they are from.
+
+## [2.62.2] - 2026-12-04
+
+### Fixed
+
+- A local build no longer refuses to start: NEXT_DEPLOYMENT_ID is present but empty outside the
+  Docker image, and an empty build ID stops the server, so an empty value now falls back to Next's
+  own ID.
+
+## [2.62.1] - 2026-12-03
+
+### Fixed
+
+- The Cloudflare purge runs once for each new image: the build ID is now the image's git sha, where
+  the deployment ID had held it constant so every start skipped the purge. A skipped purge now logs
+  why, and the compose file pulls :latest on every update
+
 ## [2.62.0] - 2026-12-03
 
 ### Added

@@ -27,13 +27,20 @@ export async function purgeCdnOnNewBuild(dir: string = process.cwd()): Promise<b
   const zone = process.env.CF_ZONE_ID;
   const token = process.env.CF_API_TOKEN;
   const host = process.env.SITE_URL ? URL.parse(process.env.SITE_URL)?.hostname : undefined;
-  if (!zone || !token || !host) return false;
+  // Each skip is logged, so a purge that never runs shows in the start-up log.
+  if (!zone || !token || !host) {
+    console.log("[CDN] Purge off", { zone: Boolean(zone), token: Boolean(token), host });
+    return false;
+  }
 
   const marker = path.join(dir, ".next", "cache", "cdn-purged-build");
   try {
     const buildId = (await readFile(path.join(dir, ".next", "BUILD_ID"), "utf8")).trim();
     const last = await readFile(marker, "utf8").catch(() => "");
-    if (last.trim() === buildId) return false;
+    if (last.trim() === buildId) {
+      console.log("[CDN] Build already purged", { buildId });
+      return false;
+    }
 
     const res = await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/purge_cache`, {
       method: "POST",

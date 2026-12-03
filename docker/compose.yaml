@@ -6,6 +6,9 @@
 services:
   website:
     image: ghcr.io/wobkobi/at-route-performance:latest
+    # :latest is only fetched when missing, so an app update would rerun the
+    # cached image without this.
+    pull_policy: always
     restart: unless-stopped
     env_file: /mnt/ssd/ssd/apps/at-route-performance/.env
     read_only: true
@@ -64,6 +67,7 @@ services:
   # time, over this app's own network. Reads CRON_SECRET from the same .env.
   scheduler:
     image: ghcr.io/wobkobi/at-route-performance:latest
+    pull_policy: always
     restart: unless-stopped
     command: ["node", "--disable-warning=ExperimentalWarning", "scheduler.ts"]
     env_file: /mnt/ssd/ssd/apps/at-route-performance/.env
