@@ -139,4 +139,9 @@ describe("mapVehicles", () => {
     expect(out.map((v) => v.school)).toEqual([true, false]);
     expect(out.map((v) => v.bearing)).toEqual([88, null]);
   });
+
+  it("passes each position's timestamp through so the map can age it", () => {
+    const out = mapVehicles([{ ...veh("70-202", 0), seenAt: 1_800_000_000 }], new Map());
+    expect(out[0]?.seenAt).toBe(1_800_000_000);
+  });
 });

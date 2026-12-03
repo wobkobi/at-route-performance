@@ -49,7 +49,8 @@ export interface Entity {
   trip_update?: TripUpdate;
 }
 export interface AtTripUpdates {
-  header?: { timestamp?: number };
+  /** Feed header; `timestamp` is epoch seconds, sometimes sent as a numeric string. */
+  header?: { timestamp?: number | string };
   entity: Entity[];
 }
 
@@ -72,7 +73,9 @@ export function toTripUpdates(raw: unknown): AtTripUpdates {
     }
   }
   const header =
-    isObj(root) && isObj(root.header) ? (root.header as { timestamp?: number }) : undefined;
+    isObj(root) && isObj(root.header)
+      ? (root.header as { timestamp?: number | string })
+      : undefined;
   return { header, entity };
 }
 

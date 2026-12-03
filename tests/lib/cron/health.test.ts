@@ -3,7 +3,13 @@
 // only import from cleanup is type-only, so the module graph never reaches the
 // client.
 import type { CleanupRunDetail, RecordedCleanupRun } from "@/lib/cron/cleanup";
-import { INGEST_STALE_SEC, projectCleanupHealth, projectIngestHealth } from "@/lib/cron/health";
+import {
+  ARRIVAL_STALE_SEC,
+  INGEST_STALE_SEC,
+  projectArrivalHealth,
+  projectCleanupHealth,
+  projectIngestHealth,
+} from "@/lib/cron/health";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -110,5 +116,92 @@ describe("projectIngestHealth", () => {
   it("reads a poll stamped a moment ahead of the clock as age zero", () => {
     const ahead = new Date(now.getTime() + 2_000);
     expect(projectIngestHealth("up", ahead, now).lastIngestAgeSec).toBe(0);
+  });
+});
+
+describe("projectArrivalHealth", () => {
+  // 12:00 NZDT on 4 Dec, well inside service hours.
+  const midday = new Date("2026-12-03T23:00:00.000Z");
+
+  /**
+   * An instant a number of seconds before another.
+   * @param at - The reference instant.
+   * @param sec - Seconds to go back.
+   * @returns The earlier instant.
+   */
+  const before = (at: Date, sec: number): Date => new Date(at.getTime() - sec * 1000);
+
+  /** Far past the limit, so only the hour decides the verdict. */
+  const THREE_HOURS = 3 * 3600;
+
+  it("is fresh while the newest arrival due is inside the window", () => {
+    expect(projectArrivalHealth("up", before(midday, 120), midday)).toEqual({
+      ok: true,
+      lastArrivalAgeSec: 120,
+      arrivals: "fresh",
+    });
+  });
+
+  it("holds at exactly the limit and goes stale one second past it", () => {
+    expect(projectArrivalHealth("up", before(midday, ARRIVAL_STALE_SEC), midday).ok).toBe(true);
+    expect(projectArrivalHealth("up", before(midday, ARRIVAL_STALE_SEC + 1), midday)).toEqual({
+      ok: false,
+      lastArrivalAgeSec: ARRIVAL_STALE_SEC + 1,
+      arrivals: "stale",
+    });
+  });
+
+  it("is stale during service hours when no arrival is on record", () => {
+    expect(projectArrivalHealth("up", null, midday)).toEqual({
+      ok: false,
+      lastArrivalAgeSec: null,
+      arrivals: "stale",
+    });
+  });
+
+  it("starts checking at 06:00 Auckland time, not a minute before", () => {
+    // 05:59 and 06:00 NZDT on 4 Dec.
+    const lastOff = new Date("2026-12-03T16:59:00.000Z");
+    const firstOn = new Date("2026-12-03T17:00:00.000Z");
+    expect(projectArrivalHealth("up", before(lastOff, THREE_HOURS), lastOff)).toEqual({
+      ok: true,
+      lastArrivalAgeSec: THREE_HOURS,
+      arrivals: "off-hours",
+    });
+    expect(projectArrivalHealth("up", before(firstOn, THREE_HOURS), firstOn).arrivals).toBe(
+      "stale",
+    );
+  });
+
+  it("stops checking at 23:00 Auckland time", () => {
+    // 22:59 and 23:00 NZDT on 4 Dec.
+    const lastOn = new Date("2026-12-04T09:59:00.000Z");
+    const firstOff = new Date("2026-12-04T10:00:00.000Z");
+    expect(projectArrivalHealth("up", before(lastOn, THREE_HOURS), lastOn).arrivals).toBe("stale");
+    expect(projectArrivalHealth("up", before(firstOff, THREE_HOURS), firstOff)).toEqual({
+      ok: true,
+      lastArrivalAgeSec: THREE_HOURS,
+      arrivals: "off-hours",
+    });
+  });
+
+  it("follows Auckland standard time in winter", () => {
+    // 05:59 and 06:00 NZST on 1 Jul, twelve hours ahead of UTC rather than thirteen.
+    const lastOff = new Date("2026-06-30T17:59:00.000Z");
+    const firstOn = new Date("2026-06-30T18:00:00.000Z");
+    expect(projectArrivalHealth("up", null, lastOff).arrivals).toBe("off-hours");
+    expect(projectArrivalHealth("up", null, firstOn).arrivals).toBe("stale");
+  });
+
+  it("is unknown when the database is down, leaving the ingest check to fail the probe", () => {
+    expect(projectArrivalHealth("down", null, midday)).toEqual({
+      ok: true,
+      lastArrivalAgeSec: null,
+      arrivals: "unknown",
+    });
+  });
+
+  it("reads an arrival a moment ahead of the clock as age zero", () => {
+    expect(projectArrivalHealth("up", before(midday, -2), midday).lastArrivalAgeSec).toBe(0);
   });
 });

@@ -34,6 +34,13 @@ import {
   type ArrivalWrite,
 } from "@/lib/deviation";
 import { fetchATTripUpdates } from "@/lib/feed/at";
+import {
+  FEED_STALE_SEC,
+  feedAges,
+  feedEpochSec,
+  staleFeedAges,
+  type FeedAges,
+} from "@/lib/feed/freshness";
 import { claimIngestLease, releaseIngestLease, UNLEASED } from "@/lib/feed/ingest-lease";
 import { lastRecordedRun, recordIngestRun } from "@/lib/feed/ingest-run";
 import {
@@ -422,10 +429,32 @@ export async function POST(request: Request): Promise<NextResponse> {
       console.warn("[INGEST] Vehicle feed read failed; rows go unnamed this poll", {
         error: err instanceof Error ? err.message : String(err),
       });
-      return { byTrip: new Map(), carsByTrip: new Map(), readings: [], fleet: [] };
+      return {
+        byTrip: new Map(),
+        carsByTrip: new Map(),
+        readings: [],
+        fleet: [],
+        headerAt: null,
+        newestAt: null,
+      };
     });
     const vehicleByTrip = vehicles.byTrip;
     cpu.mark("vehicles");
+
+    // A feed AT has stopped updating still answers 200 with the same snapshot,
+    // so a poll against it looks healthy; only the stamps inside show the age.
+    const ages = feedAges(
+      {
+        tripHeaderAt: feedEpochSec(feed.header?.timestamp),
+        vehicleHeaderAt: vehicles.headerAt,
+        vehicleNewestAt: vehicles.newestAt,
+      },
+      Date.now(),
+    );
+    const staleFeeds = staleFeedAges(ages);
+    if (staleFeeds.length > 0) {
+      console.warn("[INGEST] Feed stale", { ...ages, stale: staleFeeds, limitSec: FEED_STALE_SEC });
+    }
 
     let seen = 0;
     let withTU = 0;
@@ -740,7 +769,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       // to log the outage the status line would hide.
       held: hold.writes.length,
       spooled,
-    } as {
+      ...ages,
+    } as FeedAges & {
       inserted: number;
       tried: number;
       tripInserted: number;
@@ -784,6 +814,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       unchanged,
       tripInserted: tripResult.count,
       tripTried: tripRows.length,
+      ...ages,
       offRouteInserted: offRouteCount,
       fleetWritten: fleetCount,
       closuresWritten: closureCount,
