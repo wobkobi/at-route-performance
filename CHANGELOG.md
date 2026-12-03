@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.61.5] - 2026-12-03
+
+### Fixed
+
+- Zooming the live map no longer stutters: vehicle popups are built when opened rather than for
+  every vehicle on each zoom, and the road lanes are re-laid once a zoom settles.
+
 ## [2.61.4] - 2026-12-03
 
 ### Fixed

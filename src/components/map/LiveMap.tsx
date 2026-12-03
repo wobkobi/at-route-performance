@@ -69,6 +69,13 @@ const ICON_ZOOM = 15;
 const DOT_ICON_ZOOM = 13;
 
 /**
+ * Quiet time after a zoomend before the road lanes are re-laid. A wheel step or
+ * a pinch fires zoomend every few frames; this outlasts that gap, so a run of
+ * steps is laid once, and is short enough to read as part of the zoom.
+ */
+const PLACE_SETTLE_MS = 150;
+
+/**
  * A road path's stroke at a zoom. Rail and ferry lines are few and long, so they
  * carry more weight than the bus roads, which overlap and stay hairlines at the
  * whole-region view. Zoomed in, the roads spread apart, so every path thickens
@@ -300,7 +307,11 @@ export default function LiveMap({
       path: Leaflet.Polyline;
       line: NetworkLine;
       slot: number;
-      at: Leaflet.LatLng[];
+      /**
+       * For a lane off the road's centre: its points at zoom 0 and the unit
+       *  direction each moves to the left of travel (see place).
+       */
+      lane: { px: [number, number][]; dir: [number, number][] } | null;
     }[] = [];
     // The routes drawn bold, so a move only restyles the ones that change.
     let lit = new Set<string>();
@@ -312,17 +323,30 @@ export default function LiveMap({
     const place = (): void => {
       const zoom = map.getZoom();
       const spacing = lineStyle("BUS", zoom).weight + 1;
+      // A lane's offset is fixed in screen pixels, so at zoom 0 it is that many
+      // pixels over 2^zoom along the same directions; no point is projected here.
+      const scale = 2 ** zoom;
       for (const d of drawn) {
         d.path.setStyle(lineStyle(d.line.mode, zoom, lit.has(d.line.slug)));
-        if (d.slot === 0) continue;
-        const px = d.at.map((ll): [number, number] => {
-          const p = map.project(ll, zoom);
-          return [p.x, p.y];
-        });
+        if (d.lane === null) continue;
+        const { px, dir } = d.lane;
+        const off = (d.slot * spacing) / scale;
         d.path.setLatLngs(
-          shiftPixels(px, d.slot * spacing).map(([x, y]) => map.unproject([x, y], zoom)),
+          px.map(([x, y], i) => {
+            const [nx, ny] = dir[i] as [number, number];
+            return map.unproject([x + nx * off, y + ny * off], 0);
+          }),
         );
       }
+    };
+    // A wheel or pinch zoom lands as a run of zoomends a few frames apart, and
+    // place() restyles and re-lays every stretch (about 1,800). Wait for the run
+    // to settle so it is done once; meanwhile the canvas scales with the map.
+    let settle = 0;
+    /** Place the lanes once the zoom has stopped changing. */
+    const placeSoon = (): void => {
+      window.clearTimeout(settle);
+      settle = window.setTimeout(place, PLACE_SETTLE_MS);
     };
     /**
      * Light every stretch of the given routes and put the rest back.
@@ -418,11 +442,25 @@ export default function LiveMap({
         const path = L.polyline(at, { renderer, color: line.colour });
         path.on("click", pick);
         path.addTo(lineLayer).bringToBack();
-        drawn.push({ path, line, slot: run.slot, at });
+        // The left-of-travel directions do not change with zoom, so they are
+        // found once here: shiftPixels at distance 1 moves each point by its own.
+        let lane: (typeof drawn)[number]["lane"] = null;
+        if (run.slot !== 0) {
+          const px = at.map((ll): [number, number] => {
+            const p = map.project(ll, 0);
+            return [p.x, p.y];
+          });
+          const dir = shiftPixels(px, 1).map(([x, y], i): [number, number] => {
+            const [bx, by] = px[i] as [number, number];
+            return [x - bx, y - by];
+          });
+          lane = { px, dir };
+        }
+        drawn.push({ path, line, slot: run.slot, lane });
       }
     }
     place();
-    map.on("zoomend", place);
+    map.on("zoomend", placeSoon);
     map.on("mousemove", hover);
     // The container's own leave, not the map's mouseout: Leaflet also fires
     // mouseout on the map whenever the pointer leaves a canvas path.
@@ -430,7 +468,8 @@ export default function LiveMap({
     box.addEventListener("mouseleave", leave);
     return () => {
       cancelAnimationFrame(frame);
-      map.off("zoomend", place);
+      window.clearTimeout(settle);
+      map.off("zoomend", placeSoon);
       map.off("mousemove", hover);
       box.removeEventListener("mouseleave", leave);
     };
@@ -459,7 +498,9 @@ export default function LiveMap({
     // Zoomed out, every dot goes on the canvas once and stays through pans. Zoomed
     // in, markers are added as vehicles come into view and never taken off until
     // the zoom drops back: clearing on each move would shut a popup the moment
-    // Leaflet pans the map to fit it.
+    // Leaflet pans the map to fit it. Popups are built when opened, not here: a
+    // zoom across a tier redraws about a thousand dots, and each popup's times
+    // go through Intl, which made the redraw a visible stall.
     let drawnAs: "dots" | "dotIcons" | "icons" | null = null;
     const placed = new Set<string>();
     /** Draw the dots, or the in-view markers, for the current zoom. */
@@ -483,7 +524,7 @@ export default function LiveMap({
             fillColor: dotFill[status.band],
             fillOpacity: 0.9,
           })
-            .bindPopup(popupHtml(v, status.detail, operatorsRef.current))
+            .bindPopup(() => popupHtml(v, status.detail, operatorsRef.current))
             .addTo(layer);
           continue;
         }
@@ -505,7 +546,7 @@ export default function LiveMap({
                 size: v.mode === "BUS" ? 26 : 30,
               });
         L.marker([v.lat, v.lon], { icon, keyboard: false })
-          .bindPopup(popupHtml(v, status.detail, operatorsRef.current))
+          .bindPopup(() => popupHtml(v, status.detail, operatorsRef.current))
           .addTo(layer);
       }
     };
