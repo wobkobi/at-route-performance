@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.6] - 2026-12-03
+
+### Fixed
+
+- A train parked off its line (Wiri depot on 2 Dec) no longer counts as a detour: each off-route
+  reading must have moved more than 50 m from the one before
+
 ## [2.60.5] - 2026-12-03
 
 ### Fixed
