@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.61.8] - 2026-12-03
+
+### Fixed
+
+- A route picked on the live map is drawn down the road's centre instead of stepping between lanes
+  made for routes not shown, and the network's lines no longer show thin spikes where a route pulls
+  into a stop bay.
+
 ## [2.61.7] - 2026-12-03
 
 ### Fixed

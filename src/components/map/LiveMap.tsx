@@ -444,8 +444,11 @@ export default function LiveMap({
         path.addTo(lineLayer).bringToBack();
         // The left-of-travel directions do not change with zoom, so they are
         // found once here: shiftPixels at distance 1 moves each point by its own.
+        // A route shown alone keeps to the road's centre: its slots make room for
+        // routes that are not drawn, and stepped between them at every junction.
+        const slot = route === null ? run.slot : 0;
         let lane: (typeof drawn)[number]["lane"] = null;
-        if (run.slot !== 0) {
+        if (slot !== 0) {
           const px = at.map((ll): [number, number] => {
             const p = map.project(ll, 0);
             return [p.x, p.y];
@@ -456,7 +459,7 @@ export default function LiveMap({
           });
           lane = { px, dir };
         }
-        drawn.push({ path, line, slot: run.slot, lane });
+        drawn.push({ path, line, slot, lane });
       }
     }
     place();
