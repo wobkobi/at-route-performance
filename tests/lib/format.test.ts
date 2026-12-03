@@ -14,7 +14,7 @@ import {
   shareFraction,
   UNKNOWN_VALUE,
 } from "@/lib/format";
-import { formatGtfsTime, nzClockTime } from "@/lib/time/format";
+import { formatGtfsTime, nzClockTime, soFarPhrase } from "@/lib/time/format";
 import { describe, expect, it } from "vitest";
 
 describe("formatDelay", () => {
@@ -87,6 +87,11 @@ describe("offScheduleValue", () => {
   it("shows only the magnitude when early and late cancel out", () => {
     expect(offScheduleValue(30, 310, "BUS")).toEqual({ text: "5m 10s off", tone: "mixed" });
     expect(offScheduleValue(null, 200, "BUS")).toEqual({ text: "3m 20s off", tone: "mixed" });
+  });
+
+  it("prints the ranked magnitude with the direction of a mostly one-way row", () => {
+    expect(offScheduleValue(-266, 315, "BUS")).toEqual({ text: "5m 15s early", tone: "early" });
+    expect(offScheduleValue(250, 290, "BUS")).toEqual({ text: "4m 50s late", tone: "ontime" });
   });
 
   it("falls back to the signed magnitude when the absolute average is missing", () => {
@@ -215,5 +220,19 @@ describe("midSentence and sentenceStart", () => {
     expect(midSentence("To Britomart")).toBe("to Britomart");
     expect(sentenceStart("to Britomart via Panmure")).toBe("To Britomart via Panmure");
     expect(sentenceStart("")).toBe("");
+  });
+});
+
+describe("soFarPhrase", () => {
+  // 12:02 pm NZDT on 3 December 2026.
+  const now = new Date("2026-12-02T23:02:00Z");
+
+  it("names the clock while the window is still running", () => {
+    expect(soFarPhrase(new Date("2026-12-03T15:00:00Z"), now)).toBe("so far, to 12:02 pm");
+  });
+
+  it("says nothing once the window has closed", () => {
+    expect(soFarPhrase(new Date("2026-12-02T15:00:00Z"), now)).toBeNull();
+    expect(soFarPhrase(now, now)).toBeNull();
   });
 });

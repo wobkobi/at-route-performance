@@ -11,6 +11,7 @@ import {
   type ClosureInput,
   type RunTrace,
   type StopMark,
+  type TraceReading,
 } from "@/lib/stop/closures";
 import { describe, expect, it } from "vitest";
 
@@ -24,6 +25,17 @@ const T0 = Date.parse("2026-09-22T00:00:00Z");
  */
 function at(min: number): Date {
   return new Date(T0 + min * 60_000);
+}
+
+/**
+ * An off-route reading some minutes after {@link T0}, about 900 m further east
+ * each minute, so consecutive readings show the vehicle moving.
+ * @param min - Minutes past {@link T0}.
+ * @param alert - The reroute alert in force, if any.
+ * @returns The reading.
+ */
+function reading(min: number, alert: string | null = null): TraceReading {
+  return { at: at(min), lat: -36.85, lon: 174.76 + min / 100, alert };
 }
 
 /**
@@ -46,10 +58,7 @@ function detourRun(tripId: string, start: number, directionId = 0): RunTrace {
       { stopId: "F", at: at(start + 11), vehicle: true },
       { stopId: "G", at: at(start + 13), vehicle: true },
     ],
-    readings: [
-      { at: at(start + 4), alert: null },
-      { at: at(start + 6), alert: null },
-    ],
+    readings: [reading(start + 4), reading(start + 6)],
   };
 }
 
@@ -258,20 +267,24 @@ describe("excursions", () => {
 
   it("ignores a lone reading, and readings after the run's last stops", () => {
     const run = onRouteRun("t1", 0);
-    run.readings = [
-      { at: at(5), alert: null },
-      ...[13, 15, 17].map((m) => ({ at: at(m), alert: null })),
-    ];
+    run.readings = [5, 13, 15, 17].map((m) => reading(m));
     expect(excursions(run)).toEqual([]);
   });
 
   it("splits readings an arrival separates into two stretches", () => {
     const run = onRouteRun("t1", 0);
-    run.readings = [3, 3.5, 7, 7.5].map((m) => ({ at: at(m), alert: m > 5 ? "Detour" : null }));
+    run.readings = [3, 3.5, 7, 7.5].map((m) => reading(m, m > 5 ? "Detour" : null));
     expect(excursions(run)).toEqual([
       { fromStopId: "B", toStopId: "C", at: at(3), alert: null },
       { fromStopId: "D", toStopId: "E", at: at(7), alert: "Detour" },
     ]);
+  });
+
+  it("ignores a vehicle parked off its path between arrivals", () => {
+    // The Wiri depot train of 2 Dec 2026: three polls at one spot, within metres.
+    const run = onRouteRun("t1", 0);
+    run.readings = [3, 3.1, 3.2].map((m) => ({ ...reading(3), at: at(m) }));
+    expect(excursions(run)).toEqual([]);
   });
 });
 
@@ -455,7 +468,7 @@ describe("reconcileClosures: alerts", () => {
       from: at(0),
     });
     const near = onRouteRun("n1", 40);
-    near.readings = [{ at: at(45), alert: null }];
+    near.readings = [reading(45)];
     const [two] = reconcileClosures(
       poll({ rows: [announced], runs: [onRouteRun("t1", 10), onRouteRun("t2", 20), near] }),
     );

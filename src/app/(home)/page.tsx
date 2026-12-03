@@ -105,6 +105,7 @@ import {
 } from "@/lib/school-bus";
 import { DATA_START_DAY, DATA_START_LABEL } from "@/lib/time/data-start";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
+import { soFarPhrase } from "@/lib/time/format";
 import { requestNow, requestServiceDay } from "@/lib/time/request-now";
 import {
   monthRangeLabel,
@@ -113,7 +114,7 @@ import {
   weekLabel,
   type DateRange,
 } from "@/lib/time/service-day";
-import { hourRangeClock, type HourRange } from "@/lib/time/time-of-day";
+import { hourRangeClock, isHourInRange, type HourRange } from "@/lib/time/time-of-day";
 import { buildHref, stripUnset } from "@/lib/utils";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -459,7 +460,14 @@ export default async function Home({
   });
   const routeParams = routeParamsWithHours(routeLinkParams("day", linkDay, null), filters.hours);
   // The hour under way today, so the time box can grey the hours still to come.
-  const nowHour = linkDay === undefined ? nzLocalHour(await requestNow()) : null;
+  const now = await requestNow();
+  const nowHour = linkDay === undefined ? nzLocalHour(now) : null;
+  // A part of the day the clock is not in has either ended or not begun, so its
+  // totals are not "so far" even on a day still running.
+  const soFar =
+    filters.hours && !isHourInRange(nzLocalHour(now), filters.hours)
+      ? null
+      : soFarPhrase(range.end, now);
 
   const nav = dayRangeNav(shown, earliestDay, today);
 
@@ -522,6 +530,10 @@ export default async function Home({
           verdict
           schoolAdded={schoolAdded}
           tripPunctuality={tripPunctuality}
+          tripPunctualityNote={
+            filters.hours == null ? null : "Whole trips only, not shown for a time range."
+          }
+          soFar={soFar}
         />
         <RankingFiltersNote filters={filters} window="day" live={linkDay === undefined} />
       </section>

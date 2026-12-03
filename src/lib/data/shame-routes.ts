@@ -4,7 +4,7 @@ import { cachedForDay, cachedForRange, scheduledAtWindow } from "@/lib/data/cach
 import { aggregateRows } from "@/lib/data/raw";
 import { type ShameFilter, schoolRouteMatch } from "@/lib/data/shame-filter";
 import { SHAME_RANKED_LIMIT, cachedTripBoardOfDay } from "@/lib/data/shame-trips";
-import { realDeviationMatchFor } from "@/lib/deviation";
+import { realDeviationMatchFor, unclassifiedRunLevelStages } from "@/lib/deviation";
 import { type Mode, modeOrBus } from "@/lib/mode";
 import { type SchoolFilter } from "@/lib/school-bus";
 import {
@@ -41,7 +41,7 @@ export function cachedRouteBoardOfDay(
 ): Promise<ShameRouteRow[]> {
   return cachedForDay(
     (classified) => worstRoutesForRange(nzServiceDayRange(date), mode, schools, classified),
-    ["shame-route-worst-of-day", date, mode ?? "all", schools],
+    ["shame-route-worst-of-day-v2", date, mode ?? "all", schools],
     date,
     revalidate,
   );
@@ -57,13 +57,24 @@ export function cachedRouteBoardOfDay(
 export const MIN_ROUTE_EVENTS_HOUR = 30;
 
 /**
+ * Fewest runs a route needs in a bucket to qualify for the Route Shame board,
+ * alongside {@link MIN_ROUTE_EVENTS_HOUR}. A long route clears the arrivals bar
+ * on one or two runs, and then one bad run is the route's whole hour; three
+ * keeps a crowned hour about the route rather than a single trip, which the
+ * trip board already ranks. On 3 Dec 2026 this set aside 76 of about 950
+ * route-hours, most of them half-hourly routes in a quiet hour.
+ */
+export const MIN_ROUTE_TRIPS_HOUR = 3;
+
+/**
  * Build the shared route-shame pipeline prefix. Groups by `(routeId, tripId)`
  * first so the time-bucket key is derived from each trip's START time (not the
  * hour of each individual stop). This prevents overnight trips from creating
  * spurious late-night slots on the shame board.
  *
  * Pipeline: match range > group by trip > add `groupKey` from trip start >
- * group by (routeId, key) > enforce min-events > join Route > mode/school filters.
+ * group by (routeId, key) > enforce min-events and min-runs > join Route >
+ * mode/school filters.
  * The caller appends "pick worst per key" group and projection stages.
  * @param range - The window to query.
  * @param mode - Route mode filter (null = all).
@@ -93,6 +104,7 @@ function routeShamePipelineBase(
         ...realDeviationMatchFor(classified),
       },
     },
+    ...unclassifiedRunLevelStages(classified),
     // Collapse to one row per (routeId, tripId) so the time bucket uses trip
     // start time, not individual stop times. This keeps overnight routes from
     // bleeding into post-midnight hour slots they don't actually start in.
@@ -122,11 +134,12 @@ function routeShamePipelineBase(
       $group: {
         _id: { routeId: "$_id.routeId", [groupKey]: `$${groupKey}` },
         events: { $sum: "$events" },
+        runs: { $sum: 1 },
         avg_abs_delay_sec: { $avg: "$avg_abs_delay_sec" },
         avg_delay_sec: { $avg: "$avg_delay_sec" },
       },
     },
-    { $match: { events: { $gte: MIN_ROUTE_EVENTS_HOUR } } },
+    { $match: { events: { $gte: MIN_ROUTE_EVENTS_HOUR }, runs: { $gte: MIN_ROUTE_TRIPS_HOUR } } },
     { $lookup: { from: "Route", localField: "_id.routeId", foreignField: "_id", as: "route" } },
     { $unwind: { path: "$route", preserveNullAndEmptyArrays: true } },
   ];
@@ -228,7 +241,7 @@ export async function getRouteBoardOfDay(
       return { worst, hours };
     },
     [
-      "shame-route-of-day-v3",
+      "shame-route-of-day-v4",
       range.start.toISOString(),
       range.end.toISOString(),
       mode ?? "all",
@@ -314,7 +327,7 @@ export async function getRouteBoardInHours(
       };
     },
     [
-      "shame-routes-in-hours",
+      "shame-routes-in-hours-v2",
       `top${SHAME_RANKED_LIMIT}`,
       range.start.toISOString(),
       range.end.toISOString(),

@@ -32,19 +32,48 @@ export function parseStartDate(startDate: string | undefined): string | null {
 }
 
 /**
- * The NZ service date a run belongs to. AT's own `start_date` wins: when AT
- * reuses a trip id against a later block it still dates that block itself, so
- * the readings file under the day AT is reporting rather than the day the
- * schedule times suggest. Without it, fall back to the service day of the run's
- * earliest scheduled stop, which agrees with `start_date` in every shape AT
- * writes - a `24:00:00` run resolves to the previous calendar date because its
- * first stop falls before the boundary hour.
- * @param trip - The GTFS-RT trip descriptor.
- * @param runStart - The earliest `scheduledAt` among the run's stop rows.
+ * The site's service date for a run AT dates itself: the departure instant
+ * (AT's calendar date plus the start clock, which may pass 24:00) put through
+ * the boundary-hour rule. AT files an 02:05 run under the calendar date it
+ * leaves on, while the site's day runs 04:00 to 04:00, so that run belongs to
+ * the previous service date. Shared by {@link runServiceDate} and
+ * {@link cancelledServiceDate}, so a run's readings and its cancellation land
+ * on the same day.
+ * @param declared - AT's `start_date` as `YYYY-MM-DD`.
+ * @param sec - The run's start in seconds past that date's midnight.
+ * @param startHour - The boundary hour the answer is expressed in.
  * @returns The service date as `YYYY-MM-DD`.
  */
-export function runServiceDate(trip: Trip, runStart: Date): string {
-  return parseStartDate(trip.start_date) ?? nzServiceDayString(runStart);
+function declaredRunServiceDate(declared: string, sec: number, startHour: number): string {
+  // Start hour 0 makes the range start the plain Auckland midnight of the date.
+  const departure = new Date(nzServiceDayRange(declared, 0).start.getTime() + sec * 1000);
+  return nzServiceDayString(departure, startHour);
+}
+
+/**
+ * The NZ service date a run belongs to. AT's own `start_date` anchors it: when
+ * AT reuses a trip id against a later block it still dates that block itself,
+ * so the readings file under the day AT is reporting rather than the day the
+ * schedule times suggest. The run's start (`start_time`, else the trip id's
+ * start seconds) is placed on that date and put through the boundary-hour rule,
+ * so an 00:00-03:59 run AT dates on the calendar day it leaves joins the
+ * previous service day, as a `24:xx` run on the previous date already does.
+ * With no start to place, AT's date stands. Without `start_date`, fall back to
+ * the service day of the run's earliest scheduled stop.
+ * @param trip - The GTFS-RT trip descriptor.
+ * @param runStart - The earliest `scheduledAt` among the run's stop rows.
+ * @param startHour - The service day's boundary hour.
+ * @returns The service date as `YYYY-MM-DD`.
+ */
+export function runServiceDate(
+  trip: Trip,
+  runStart: Date,
+  startHour: number = SERVICE_START_HOUR,
+): string {
+  const declared = parseStartDate(trip.start_date);
+  if (declared === null) return nzServiceDayString(runStart, startHour);
+  const sec = gtfsTimeSeconds(trip.start_time) ?? tripIdStartSeconds(trip.trip_id);
+  return sec === null ? declared : declaredRunServiceDate(declared, sec, startHour);
 }
 
 /**
@@ -129,9 +158,12 @@ export interface CancelledRun {
 }
 
 /**
- * The service date a cancelled run belongs to. A cancellation carries no stop
- * times, so there are no rows to take a run start from: the anchor is when the
- * flag was seen. AT raises a flag anywhere from half a day before a run to
+ * The service date a cancelled run belongs to. When AT sends `start_date`, the
+ * run's departure (that date plus the start time, or the trip id's start
+ * seconds) goes through the boundary-hour rule, so an 02:05 run AT dates 3 Dec
+ * counts towards 2 Dec like the rest of that night; with no start to place it,
+ * AT's date stands. Without `start_date` there are no rows to take a run start
+ * from: the anchor is when the flag was seen. AT raises a flag anywhere from half a day before a run to
  * several hours after it should have left, so the service day in progress at
  * detection is only the first guess; the captured start time (or the start
  * seconds in the trip id) then moves the run to the neighbouring day whenever
@@ -149,10 +181,12 @@ export function cancelledServiceDate(
   flag: CancelledRun,
   startHour: number = SERVICE_START_HOUR,
 ): string {
-  const declared = parseStartDate(flag.startDate);
-  if (declared !== null) return declared;
-  const day = nzServiceDayString(flag.detectedAt, startHour);
   const sec = gtfsTimeSeconds(flag.startTime) ?? tripIdStartSeconds(flag.tripId);
+  const declared = parseStartDate(flag.startDate);
+  if (declared !== null) {
+    return sec === null ? declared : declaredRunServiceDate(declared, sec, startHour);
+  }
+  const day = nzServiceDayString(flag.detectedAt, startHour);
   if (sec === null) return day;
   const departure = serviceDayClockInstant(nzServiceDayRange(day, startHour).start, sec, startHour);
   const ahead = departure.getTime() - flag.detectedAt.getTime();

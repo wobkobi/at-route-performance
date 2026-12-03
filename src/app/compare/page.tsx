@@ -52,6 +52,7 @@ import {
   windowPhrase,
   type RangeNav,
 } from "@/lib/page/range";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { routeDisplayName, routeSlug, routeSubtitle } from "@/lib/route/slug";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
 import { requestServiceDay } from "@/lib/time/request-now";
@@ -287,7 +288,7 @@ export default async function ComparePage({
         href: routeHref(slug, routeParams),
         route: r,
         figures: {
-          events: r.events,
+          events: measuredArrivals(r),
           on_time_pct: r.on_time_pct,
           early_pct: r.early_pct ?? null,
           late_pct: r.late_pct ?? null,
@@ -333,7 +334,7 @@ export default async function ComparePage({
         detail: null,
         href: stopHref(id, { day: stopDay }),
         route: null,
-        figures: s.summary,
+        figures: s.summary && { ...s.summary, events: measuredArrivals(s.summary) },
         extra: s.routes_count,
       });
     });

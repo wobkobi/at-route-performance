@@ -210,7 +210,7 @@ export function RankBoard({
             <span>{title}</span>
             <ChevronRight aria-hidden className="h-4 w-4 shrink-0" />
             <span className="ml-auto text-sm font-normal text-at-muted">
-              See all{total !== undefined ? ` ${formatCount(total)}` : ""}
+              See all{total !== undefined ? ` ${formatCount(total)} ranked` : ""}
             </span>
           </Link>
         ) : (
@@ -222,6 +222,11 @@ export function RankBoard({
           board, where the colour varies. */}
       <div className="mb-3 min-h-14">
         {caption && <p className="text-sm text-at-muted">{caption}</p>}
+        {minEvents !== undefined && rows.length > 0 && (
+          <p className="text-xs text-at-muted">
+            Only routes with at least {formatCount(minEvents)} arrivals are ranked.
+          </p>
+        )}
         {metric === "delay" && <DelayColourKey />}
       </div>
       {rows.length === 0 ? (

@@ -10,6 +10,7 @@ import {
 import { aggregateRows, dateWindow, toIso } from "@/lib/data/raw";
 import { PERIOD_REVALIDATE } from "@/lib/data/revalidate";
 import { getRouteRiderWait } from "@/lib/data/rider-wait";
+import { networkClosedArrivalsMatch } from "@/lib/data/route-closures";
 import { NO_DELAY_SOURCE, realDeviationExprFor, realDeviationMatchFor } from "@/lib/deviation";
 import type { Mode } from "@/lib/mode";
 import {
@@ -32,6 +33,7 @@ import {
   startedServiceDates,
 } from "@/lib/time/service-day";
 import type { RouteRow } from "@/types/api";
+import type { Prisma } from "@prisma/client";
 
 /** Parameters for {@link getTopRoutes}. */
 export interface TopRoutesParams {
@@ -221,34 +223,35 @@ async function querySummaryRankings(range: DateRange): Promise<RouteRow[]> {
 }
 
 /**
- * Per-route aggregated rows scanned live from `ArrivalEvent`. Slower than
- * {@link querySummaryRankings} but always reflects the current service day.
- * Used as a fallback when today's `DailyRouteSummary` hasn't been written yet.
+ * The live per-route scan behind {@link queryLiveRankings}. One real-reading
+ * condition gates every figure, the arrivals count included: `events` is the
+ * denominator the averages and rates were taken over, so the Arrivals column,
+ * the board bar and the event-weighted merge with summary days and
+ * cancellation penalties all count the same readings. Only days without a
+ * summary reach this scan, so the window is never classified and the magnitude
+ * guard stays on. Readings timed at a closed stop are left out in the reading
+ * match, as the route page leaves them out (see {@link networkClosedArrivalsMatch}).
  * @param range - UTC half-open window.
- * @returns Rows for every route with at least one qualifying event in the window.
+ * @param closed - The closure filter from `networkClosedArrivalsMatch`, folded into the reading
+ *   match, or `{}` for none.
+ * @returns The pipeline.
  */
-async function queryLiveRankings(range: DateRange): Promise<RouteRow[]> {
-  // Inline real-reading condition used for the weighted sums. The total `events`
-  // count includes every row so no route falls below the rankings threshold;
-  // delay averages use only the readings the nightly pass kept. Only days
-  // without a summary reach this scan, so the window is never classified and
-  // the magnitude guard stays on.
+export function liveRankingsPipeline(
+  range: DateRange,
+  closed: Prisma.InputJsonObject = {},
+): Prisma.InputJsonObject[] {
   const plausible = realDeviationExprFor(false);
-  const result = await aggregateRows<RouteRow>("ArrivalEvent", [
+  return [
     {
       $match: {
         scheduledAt: scheduledAtWindow(range),
         source: { $ne: NO_DELAY_SOURCE },
-        // No deviation filter here: every event counted so ghost-run noise
-        // does not hide a route from rankings.
+        ...closed,
       },
     },
     {
       $group: {
         _id: "$routeId",
-        events: { $sum: 1 },
-        // Plausible-event count used as denominator for delay averages so
-        // ghost runs do not skew the mean.
         _plausible: { $sum: { $cond: [plausible, 1, 0] } },
         w_delay: { $sum: { $cond: [plausible, "$deviationSec", 0] } },
         w_abs: { $sum: { $cond: [plausible, { $abs: "$deviationSec" }, 0] } },
@@ -268,7 +271,7 @@ async function queryLiveRankings(range: DateRange): Promise<RouteRow[]> {
         longName: "$route.longName",
         mode: "$route.mode",
         colour: "$route.colour",
-        events: 1,
+        events: "$_plausible",
         avg_delay_sec: {
           $round: [{ $divide: ["$w_delay", { $max: [1, "$_plausible"] }] }, 1],
         },
@@ -295,8 +298,21 @@ async function queryLiveRankings(range: DateRange): Promise<RouteRow[]> {
         },
       },
     },
-  ]);
-  return result;
+  ];
+}
+
+/**
+ * Per-route aggregated rows scanned live from `ArrivalEvent`. Slower than
+ * {@link querySummaryRankings} but always reflects the current service day.
+ * Used as a fallback when today's `DailyRouteSummary` hasn't been written yet.
+ * The window's closures are one small read across every route, and add a
+ * condition only for the routes that had one.
+ * @param range - UTC half-open window.
+ * @returns Rows for every route with at least one qualifying event in the window.
+ */
+async function queryLiveRankings(range: DateRange): Promise<RouteRow[]> {
+  const closed = await networkClosedArrivalsMatch(range);
+  return aggregateRows<RouteRow>("ArrivalEvent", liveRankingsPipeline(range, closed));
 }
 
 /**

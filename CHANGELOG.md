@@ -32,6 +32,30 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.60.3] - 2026-12-03
+
+### Fixed
+
+- A live day's split trip takes its level from the side of the run nearest the timetable, as the
+  nightly ghost pass does, so a bus whose later cycle overwrote most of its stops (route 161 on 3
+  Dec) no longer reads 55 minutes late on the trip, shame and ranking boards
+- A route, stop or trip reads "early" or "late" only when it ran mostly one way; a mixed one reads
+  "off", and the off-schedule column sorts by the distance it prints
+- Arrivals timed at a stop while it was closed stay out of the route figures, the rankings and the
+  nightly rollups, as they already stayed out of the route page; a closure shuts every platform of
+  its station
+- The route diagram folds a ferry pier or rail platform its pattern never named onto its station, so
+  a terminal no longer reads "no arrivals"
+- Cancellations and arrivals of a trip leaving between midnight and 4am count towards the previous
+  service day, as the rest of that night does
+- Arrivals counts only the readings measured, with the stops cancelled trips missed shown as a note
+  beside it, and every arrivals count leaves out readings the ghost pass hid
+- The Route Shame board crowns a route hour only when at least three trips started in it
+- Figures for a window still running say "so far, to 12:02 pm"; "Punctual trips" is now "Punctual at
+  both ends"; "See all N ranked" says only routes with 100 arrivals are ranked; a crowned card names
+  its slice ("Worst route hour"); a thin figure says "Small sample, under 100 arrivals"; and a
+  time-range filter says why trip punctuality is not shown
+
 ## [2.60.2] - 2026-12-03
 
 ### Fixed

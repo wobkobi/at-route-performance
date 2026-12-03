@@ -46,6 +46,8 @@ import {
   type SchoolFilter,
 } from "@/lib/school-bus";
 import { rangeIsEmpty } from "@/lib/time/data-start";
+import { soFarPhrase } from "@/lib/time/format";
+import { requestNow } from "@/lib/time/request-now";
 import type { DateRange } from "@/lib/time/service-day";
 import type { PunctualityCounts } from "@/lib/trip/punctuality";
 import { buildHref, headStart, settleWithin } from "@/lib/utils";
@@ -109,6 +111,8 @@ export interface PeriodCore {
   tripPunctuality: Promise<PunctualityCounts | null> | null;
   /** A mode is chosen and none of its routes clears the bar. */
   noModeData: boolean;
+  /** "so far, to 12:02 pm" while the window is still running, else null. */
+  soFar: string | null;
 }
 
 /**
@@ -180,7 +184,7 @@ async function loadPeriodCore(view: PeriodView): Promise<PeriodCore> {
     filters.hours == null && filters.days == null && schools !== "only"
       ? startTripPunctuality(range, PERIOD_REVALIDATE)
       : null;
-  const [rows, [cancelled, cancelledByRoute, cancelledWithoutSchool]] = await Promise.all([
+  const [rows, [cancelled, cancelledByRoute, cancelledWithoutSchool], now] = await Promise.all([
     getFilteredRankings(range, filters, PERIOD_REVALIDATE),
     hasRankingFilters(filters)
       ? getFilteredCancellations(range, filters, { mode, schools }).then(
@@ -194,6 +198,7 @@ async function loadPeriodCore(view: PeriodView): Promise<PeriodCore> {
             ? getCancelledCount(range, { mode, schools: "exclude" }, PERIOD_REVALIDATE)
             : null,
         ]),
+    requestNow(),
   ]);
   const modeFiltered = mode ? rows.filter((r) => r.mode === mode) : rows;
   const visible = modeFiltered.filter((r) => rowAllowedBySchool(r, schools));
@@ -223,6 +228,7 @@ async function loadPeriodCore(view: PeriodView): Promise<PeriodCore> {
     tripPunctuality:
       sumTripPunctuality?.(shownRouteSlugs(visible, cancelledByRoute.keys())) ?? null,
     noModeData: mode !== null && visible.every((r) => r.events < boardMin),
+    soFar: soFarPhrase(range.end, now),
   };
 }
 
@@ -240,6 +246,7 @@ export async function PeriodVerdict({ batch }: { batch: PeriodBatch }): Promise<
       verdict
       schoolAdded={core.schoolAdded}
       tripPunctuality={core.tripPunctuality}
+      soFar={core.soFar}
     />
   );
 }

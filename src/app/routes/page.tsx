@@ -11,6 +11,7 @@ import { RangeControls } from "@/components/date/RangeControls";
 import { RouteExplorer } from "@/components/route/RouteExplorer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { addTo } from "@/lib/collections";
+import { MEASURED_ARRIVALS_COPY } from "@/lib/copy";
 import {
   getCancelledRoutes,
   getDirectoryRoutes,
@@ -40,7 +41,8 @@ import { parseExplorerFilters, type ExplorerRoute } from "@/lib/route/explorer";
 import { routeSlug } from "@/lib/route/slug";
 import { isSchoolBus } from "@/lib/school-bus";
 import { clampDayParam, dropTodayParam } from "@/lib/time/day-url";
-import { requestServiceDay } from "@/lib/time/request-now";
+import { soFarPhrase } from "@/lib/time/format";
+import { requestNow, requestServiceDay } from "@/lib/time/request-now";
 import type { DateRange } from "@/lib/time/service-day";
 import type { RouteRow } from "@/types/api";
 import type { Metadata } from "next";
@@ -132,6 +134,7 @@ export default async function RoutesPage({
     // the search its idle routes and nothing else.
     getDirectoryRoutes().catch(readFallback("directory-routes", [])),
   ]);
+  const soFar = soFarPhrase(range.end, await requestNow());
   const rowSlugs = new Set(rows.map((r) => routeSlug(r.routeId)));
   const cancelledBySlug = new Map<string, number>();
   for (const c of cancelledRoutes) addTo(cancelledBySlug, c.slug, c.cancelled);
@@ -203,6 +206,7 @@ export default async function RoutesPage({
         running={getLiveVehicles()
           .then(liveRouteSlugs)
           .catch(() => null)}
+        soFar={soFar}
       />
 
       <p className="text-xs text-at-muted">
@@ -211,7 +215,7 @@ export default async function RoutesPage({
         fare zones are AT&apos;s own, and a route is listed under every zone one of its stops is in.
         Routes with cancellations but no recorded arrivals are listed without punctuality figures,
         and routes with neither are listed last, under No arrivals in this window.{" "}
-        {CANCELLED_SPLIT_COPY}
+        {CANCELLED_SPLIT_COPY} {MEASURED_ARRIVALS_COPY}
       </p>
     </main>
   );

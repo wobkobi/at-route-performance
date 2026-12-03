@@ -106,16 +106,28 @@ export function delayBand(deviationSec: number, mode: string): DelayBand {
 }
 
 /**
- * Whether a run/route/stop ran essentially all one direction - its signed
- * average equals its absolute average once rounded. Callers show a direction
- * word ("6m late") when true and a bare magnitude ("12m off") when false (a
- * mixed early/late entity whose signed average is partly cancelled out).
+ * Share of an entity's average distance from the timetable its signed average
+ * must keep for it to read as one direction. A route 68.6% early and 0% late
+ * averages -4m 26s signed against 5m 15s absolute (0.84): its on-time readings
+ * pull the signed figure in a little without any late running to cancel it.
+ * Below this the two directions genuinely offset each other and the entity
+ * reads as mixed.
+ */
+export const ONE_DIRECTION_SHARE = 0.8;
+
+/**
+ * Whether a run/route/stop ran essentially one direction: its signed average
+ * keeps at least {@link ONE_DIRECTION_SHARE} of its absolute average, compared
+ * on the rounded seconds the page prints. A single reading always qualifies
+ * (its two figures are equal). Callers show a direction word ("6m late") when
+ * true and a bare magnitude ("12m off") when false (a mixed early/late entity
+ * whose signed average is largely cancelled out).
  * @param avgDelaySec - Signed average deviation in seconds.
  * @param avgAbsDelaySec - Average absolute deviation in seconds.
  * @returns True when the entity is consistently late or consistently early.
  */
 export function isConsistentlyLateOrEarly(avgDelaySec: number, avgAbsDelaySec: number): boolean {
-  return Math.round(avgAbsDelaySec) === Math.abs(Math.round(avgDelaySec));
+  return Math.abs(Math.round(avgDelaySec)) >= ONE_DIRECTION_SHARE * Math.round(avgAbsDelaySec);
 }
 
 // --- Mongo aggregation fragments -------------------------------------------

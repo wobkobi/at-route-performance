@@ -54,6 +54,7 @@ import {
   MIN_JUDGED_TRIPS,
   PUNCTUAL_BASIS,
   PUNCTUAL_DEFINITION,
+  PUNCTUAL_LABEL,
   punctualPct,
   type PunctualityCounts,
 } from "@/lib/trip/punctuality";
@@ -461,7 +462,7 @@ async function DaysBody({
             </SortHeader>
             {showPunctual && (
               <SortHeader {...head("punctual")} className="hidden sm:table-cell">
-                Punctual trips
+                {PUNCTUAL_LABEL}
               </SortHeader>
             )}
           </tr>
@@ -533,9 +534,10 @@ async function DaysBody({
           reliable share to define. */}
       {showPunctual && (
         <p className="hidden text-xs text-at-muted sm:block">
-          Punctual trips is the share of trips AT counts as punctual, the measure it tracks its own
-          punctuality by. Punctual: {PUNCTUAL_DEFINITION} {PUNCTUAL_BASIS} A dash means fewer than{" "}
-          {MIN_JUDGED_TRIPS} trips to judge that day, or no tally available.
+          {PUNCTUAL_LABEL} is the share of trips AT counts as punctual, the measure it tracks its
+          own punctuality by, judged at each trip&apos;s first and last stop only. Punctual:{" "}
+          {PUNCTUAL_DEFINITION} {PUNCTUAL_BASIS} A dash means fewer than {MIN_JUDGED_TRIPS} trips to
+          judge that day, or no tally available.
         </p>
       )}
     </div>

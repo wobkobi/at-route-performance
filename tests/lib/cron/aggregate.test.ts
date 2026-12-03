@@ -40,7 +40,7 @@ vi.mock("@/lib/db", () => ({
 const range = nzServiceDayRange("2026-09-11");
 
 describe("dailySummaryPipeline", () => {
-  it("matches the day half-open, drops no-delay rows and counts every other event", () => {
+  it("matches the day half-open and drops no-delay rows", () => {
     const [match, group] = dailySummaryPipeline(range, true);
     expect(match).toEqual({
       $match: {
@@ -51,7 +51,15 @@ describe("dailySummaryPipeline", () => {
         source: { $ne: NO_DELAY_SOURCE },
       },
     });
-    expect((group as { $group: { events: unknown } }).$group.events).toEqual({ $sum: 1 });
+    expect((group as { $group: { events?: unknown } }).$group.events).toBeUndefined();
+  });
+
+  it("folds the day's closure filter into the reading match, in both rollups", () => {
+    const closed = { $or: [{ stopId: { $nin: ["a"] } }, { $nor: [{ stopId: { $in: ["a"] } }] }] };
+    const [daily] = dailySummaryPipeline(range, true, closed) as [{ $match: object }];
+    const [hourly] = hourlySummaryPipeline(range, true, closed) as [{ $match: object }];
+    expect(daily.$match).toMatchObject(closed);
+    expect(hourly).toEqual(daily);
   });
 
   it("guards every divisor and carries no percentile stage", () => {
@@ -68,12 +76,13 @@ describe("dailySummaryPipeline", () => {
     expect(unclassified).toContain(String(UNCLASSIFIED_LIMIT_SEC));
   });
 
-  it("counts every event but rates only the real readings", () => {
-    const group = (dailySummaryPipeline(range, true)[1] as { $group: Record<string, unknown> })
-      .$group;
-    // The total stays every row, so a route with ghost readings is not pushed
-    // below the rankings threshold.
-    expect(group.events).toEqual({ $sum: 1 });
+  it("counts and rates only the real readings", () => {
+    const pipeline = dailySummaryPipeline(range, true);
+    const group = (pipeline[1] as { $group: Record<string, unknown> }).$group;
+    // The stored arrivals are the rates' own denominator, so the event-weighted
+    // merge across days and with cancellation penalties weighs what was rated.
+    const project = pipeline.at(-1) as { $project: Record<string, unknown> };
+    expect(project.$project.events).toBe("$_plausible");
     // Each counter carries the same guard the delay averages already use.
     const plausible = JSON.stringify(realDeviationExprFor(true));
     expect(JSON.stringify(group.on_time_strict)).toContain(plausible);

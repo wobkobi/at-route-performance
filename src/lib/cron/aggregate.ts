@@ -7,6 +7,7 @@ import { classifyGhosts, type GhostPassResult } from "@/lib/cron/ghost-pass";
 import { DAY_MARKER, writeTripPunctuality } from "@/lib/cron/trip-punctuality";
 import { writeVehicleSets } from "@/lib/cron/vehicle-sets";
 import { aggregateRows, dateWindow } from "@/lib/data/raw";
+import { networkClosedArrivalsMatch } from "@/lib/data/route-closures";
 import { prisma, runCommand, throwOnWriteErrors } from "@/lib/db";
 import { NO_DELAY_SOURCE, realDeviationExprFor } from "@/lib/deviation";
 import {
@@ -80,13 +81,18 @@ export const CATCH_UP_MAX_DAYS = 3;
  * Routes missing from the static Route collection (seen in realtime before the
  * nightly GTFS sync catches up) are kept with a bare `$unwind` that preserves
  * empties; their on-time pick falls through to the strict (bus) rule.
+ * Readings timed at a stop while it was closed stay out entirely, as the route
+ * page and the live rankings leave them out (see `networkClosedArrivalsMatch`).
  * @param range - The service-day window, half-open like every other read.
  * @param classified - Whether the day's ghost pass has run.
+ * @param closed - The day's closure filter (`networkClosedArrivalsMatch`), folded into the
+ *   reading match; `{}` for none.
  * @returns The pipeline stages.
  */
 export function dailySummaryPipeline(
   range: DateRange,
   classified: boolean,
+  closed: Prisma.InputJsonObject = {},
 ): Prisma.InputJsonObject[] {
   const plausible = realDeviationExprFor(classified);
   return [
@@ -96,13 +102,15 @@ export function dailySummaryPipeline(
         // Loose-mode rows carry no delay and store deviationSec 0; they would
         // read as perfectly on-time arrivals that were never observed.
         source: { $ne: NO_DELAY_SOURCE },
+        ...closed,
       },
     },
     {
       $group: {
         _id: "$routeId",
-        events: { $sum: 1 },
-        // Real-reading count, the denominator for the delay averages.
+        // Real-reading count: the denominator for every figure below, and the
+        // stored `events`, so a summary day weighs and reads its arrivals the
+        // way the live scan of an unsummarised day does.
         _plausible: { $sum: { $cond: [plausible, 1, 0] } },
         w_delay: { $sum: { $cond: [plausible, "$deviationSec", 0] } },
         w_abs: { $sum: { $cond: [plausible, { $abs: "$deviationSec" }, 0] } },
@@ -130,7 +138,7 @@ export function dailySummaryPipeline(
     {
       $project: {
         _id: 1,
-        events: 1,
+        events: "$_plausible",
         avg_delay_sec: 1,
         avg_abs_delay_sec: 1,
         on_time_pct: 1,
@@ -203,11 +211,14 @@ export interface HourlyStats {
  * picked by mode here, so a reader needs no route lookup to add them up.
  * @param range - The service-day window.
  * @param classified - Whether the day's ghost pass has run.
+ * @param closed - The day's closure filter (`networkClosedArrivalsMatch`), folded into the
+ *   reading match; `{}` for none.
  * @returns The pipeline stages.
  */
 export function hourlySummaryPipeline(
   range: DateRange,
   classified: boolean,
+  closed: Prisma.InputJsonObject = {},
 ): Prisma.InputJsonObject[] {
   const plausible = realDeviationExprFor(classified);
   return [
@@ -215,6 +226,7 @@ export function hourlySummaryPipeline(
       $match: {
         scheduledAt: dateWindow(range),
         source: { $ne: NO_DELAY_SOURCE },
+        ...closed,
       },
     },
     {
@@ -307,12 +319,16 @@ export const HOURLY_SUMMARY_INDEXES: Prisma.InputJsonObject = {
  * day's ghost pass (so `classified` holds); the backfill script calls it alone
  * for days whose daily rollup already exists.
  * @param range - The service-day window.
+ * @param closed - The day's closure filter, when the caller has already read it.
  * @returns How many route-hours were written.
  */
-export async function writeHourlySummary(range: DateRange): Promise<number> {
+export async function writeHourlySummary(
+  range: DateRange,
+  closed?: Prisma.InputJsonObject,
+): Promise<number> {
   const stats = await aggregateRows<HourlyStats>(
     "ArrivalEvent",
-    hourlySummaryPipeline(range, true),
+    hourlySummaryPipeline(range, true, closed ?? (await networkClosedArrivalsMatch(range))),
   );
   if (stats.length === 0) return 0;
   // A no-op once the indexes exist; without the unique one every upsert below
@@ -461,7 +477,12 @@ export async function aggregateDay(
   const ghosts = await classifyGhosts(range, serviceDate);
   console.log("[AGGREGATE] Ghost pass complete", { date: serviceDate, ...ghosts });
 
-  const stats = await aggregateRows<DailyStats>("ArrivalEvent", dailySummaryPipeline(range, true));
+  // Read once for both rollups: a few dozen rows, against a day of arrivals.
+  const closed = await networkClosedArrivalsMatch(range);
+  const stats = await aggregateRows<DailyStats>(
+    "ArrivalEvent",
+    dailySummaryPipeline(range, true, closed),
+  );
 
   if (stats.length > 0) {
     const reply = await runCommand(() =>
@@ -477,7 +498,7 @@ export async function aggregateDay(
   const failures: AggregateDayResult["failures"] = {};
   let hourly: number | null = null;
   try {
-    hourly = await writeHourlySummary(range);
+    hourly = await writeHourlySummary(range, closed);
   } catch (error) {
     failures.hourly = error instanceof Error ? error.message : String(error);
     console.error("[AGGREGATE] Hourly rollup failed", {

@@ -70,7 +70,7 @@ export async function recordStopClosures(feed: AtTripUpdates, now = new Date()):
       .catch((): AlertStint[] | null => null),
     prisma.offRouteSighting.findMany({
       where: { seenAt: { gte: since, lte: now } },
-      select: { tripId: true, routeId: true, seenAt: true, alert: true },
+      select: { tripId: true, routeId: true, seenAt: true, lat: true, lon: true, alert: true },
     }),
   ]);
   const rows = stored.map(toClosure);
@@ -154,7 +154,12 @@ export async function recordStopClosures(feed: AtTripUpdates, now = new Date()):
     routeId: trip.routeId,
     directionId: directionOf.get(tripId) ?? feedDirection.get(tripId) ?? null,
     arrivals: [...trip.arrivals.values()],
-    readings: (readingsByTrip.get(tripId) ?? []).map((s) => ({ at: s.seenAt, alert: s.alert })),
+    readings: (readingsByTrip.get(tripId) ?? []).map((s) => ({
+      at: s.seenAt,
+      lat: s.lat,
+      lon: s.lon,
+      alert: s.alert,
+    })),
   }));
 
   const changed = reconcileClosures({ now, rows, alerts, skipped, served, runs });

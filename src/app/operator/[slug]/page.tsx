@@ -17,6 +17,7 @@ import { MoreLink } from "@/components/ui/MoreLink";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { VehicleLiveBadge } from "@/components/VehicleLiveBadge";
+import { MEASURED_ARRIVALS_COPY, missedStopsNote } from "@/lib/copy";
 import {
   getCancelledRoutes,
   getEarliestDataDay,
@@ -58,6 +59,7 @@ import {
   type SortColumn,
   type SortParamNames,
 } from "@/lib/page/table-sort";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { compareRouteNumbers, routeDisplayName, routeSlug, routeSubtitle } from "@/lib/route/slug";
 import { parseSchoolFilter, rowAllowedBySchool, schoolFilterParam } from "@/lib/school-bus";
 import { getFleet, type FleetVehicle } from "@/lib/store/fleet";
@@ -97,7 +99,7 @@ const ROUTE_COLUMNS: SortColumn<OperatorRoute>[] = [
   { key: "route", value: "name", first: "asc" },
   { key: "ontime", value: "onTime" },
   { key: "off", value: "off" },
-  { key: "arrivals", value: "events" },
+  { key: "arrivals", value: "arrivals" },
   { key: "cancelled", value: "cancelled" },
 ];
 
@@ -240,6 +242,7 @@ export default async function OperatorPage({
     const s = routeSlug(r.routeId);
     const prev = routes.get(s);
     const events = r.events + (prev?.events ?? 0);
+    const arrivals = measuredArrivals(r) + (prev?.arrivals ?? 0);
     routes.set(s, {
       slug: s,
       name: routeDisplayName(r),
@@ -248,6 +251,7 @@ export default async function OperatorPage({
       mode: r.mode,
       colour: r.colour,
       events,
+      arrivals,
       onTime: weigh(prev?.onTime, prev?.events ?? 0, r.on_time_pct, r.events),
       off: weigh(prev?.off, prev?.events ?? 0, r.avg_abs_delay_sec, r.events),
       cancelled: cancelled.get(s) ?? 0,
@@ -263,6 +267,7 @@ export default async function OperatorPage({
       mode: c.mode,
       colour: c.colour,
       events: 0,
+      arrivals: 0,
       onTime: null,
       off: null,
       cancelled: c.cancelled,
@@ -335,8 +340,8 @@ export default async function OperatorPage({
               ? UNKNOWN_VALUE
               : formatDuration(mine.avg_abs_delay_sec)}
           </Figure>
-          <Figure label="Arrivals">
-            {formatCount(mine.events)}
+          <Figure label="Arrivals" note={missedStopsNote(mine.missed_stops)}>
+            {formatCount(measuredArrivals(mine))}
             <SchoolAdded n={added("events")} />
           </Figure>
           <Figure label="Cancelled">
@@ -414,7 +419,7 @@ export default async function OperatorPage({
                     {r.off === null ? UNKNOWN_VALUE : formatDuration(r.off)}
                   </td>
                   <td className="hidden p-3 text-right tabular-nums sm:table-cell">
-                    {formatCount(r.events)}
+                    {formatCount(r.arrivals)}
                   </td>
                   <td className="hidden p-3 text-right tabular-nums sm:table-cell">
                     {formatCount(r.cancelled)}
@@ -481,7 +486,8 @@ export default async function OperatorPage({
       <p className="text-xs text-at-muted">
         On time and the average are weighted by how many arrivals each route recorded. A route
         counts as {op.name}&apos;s when AT&apos;s timetable feed names it as the operator of the
-        route&apos;s newest version; a vehicle counts when it ran any of those routes.
+        route&apos;s newest version; a vehicle counts when it ran any of those routes.{" "}
+        {MEASURED_ARRIVALS_COPY}
       </p>
     </main>
   );
@@ -496,7 +502,10 @@ interface OperatorRoute {
   long: string;
   mode: string;
   colour?: string | null;
+  /** Arrivals plus missed stops, the weight its figures were taken over. */
   events: number;
+  /** Arrivals measured, without the missed stops. */
+  arrivals: number;
   onTime: number | null;
   off: number | null;
   cancelled: number;

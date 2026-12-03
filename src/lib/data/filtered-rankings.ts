@@ -13,6 +13,7 @@ import { getRankings } from "@/lib/data/rankings";
 import { aggregateRows, dateWindow } from "@/lib/data/raw";
 import { getRiderWaitOfDates } from "@/lib/data/rider-wait";
 import { getRouteGeography } from "@/lib/data/route-areas";
+import { networkClosedArrivalsMatch } from "@/lib/data/route-closures";
 import { NO_DELAY_SOURCE, realDeviationExprFor } from "@/lib/deviation";
 import type { Mode } from "@/lib/mode";
 import {
@@ -139,20 +140,27 @@ function hourlySummaryRows(range: DateRange, hours: number[]): Promise<RouteRow[
 /**
  * One day's rows over some hours, scanned live from ArrivalEvent. The hour test
  * is an `$expr` and cannot use an index, but it only sees the rows the
- * `scheduledAt` bounds already let through (see route-stats.ts).
+ * `scheduledAt` bounds already let through (see route-stats.ts). Readings at a
+ * closed stop stay out, as the hourly rollup leaves them out.
  * @param range - The service-day window.
  * @param hours - The Auckland clock hours to keep.
  * @param classified - Whether the day's ghost pass has run.
  * @returns Per-route rows.
  */
-function liveHourRows(range: DateRange, hours: number[], classified: boolean): Promise<RouteRow[]> {
+async function liveHourRows(
+  range: DateRange,
+  hours: number[],
+  classified: boolean,
+): Promise<RouteRow[]> {
   const plausible = realDeviationExprFor(classified);
+  const closed = await networkClosedArrivalsMatch(range);
   return aggregateRows<RouteRow>("ArrivalEvent", [
     {
       $match: {
         scheduledAt: scheduledAtWindow(range),
         source: { $ne: NO_DELAY_SOURCE },
         $expr: { $in: [{ $hour: { date: "$scheduledAt", timezone: NZ_TZ } }, hours] },
+        ...closed,
       },
     },
     {

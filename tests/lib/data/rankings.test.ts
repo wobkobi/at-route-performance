@@ -29,6 +29,13 @@ vi.mock("@/lib/data/rider-wait", () => ({
    */
   getRouteRiderWait: () => Promise.resolve({}),
 }));
+vi.mock("@/lib/data/route-closures", () => ({
+  /**
+   * No closed stops.
+   * @returns No filter.
+   */
+  networkClosedArrivalsMatch: () => Promise.resolve({}),
+}));
 vi.mock("@/lib/data/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/data/cache")>()),
   /**

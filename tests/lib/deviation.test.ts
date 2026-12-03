@@ -9,8 +9,11 @@ import {
   realDeviationExprFor,
   realDeviationMatchFor,
   runDeviationLevel,
+  runLevelExpr,
+  runLevelFromBests,
   type TripObservation,
   UNCLASSIFIED_LIMIT_SEC,
+  unclassifiedRunLevelStages,
 } from "@/lib/deviation";
 import { describe, expect, it } from "vitest";
 
@@ -53,6 +56,49 @@ describe("runDeviationLevel", () => {
 
   it("returns null with nothing to go on", () => {
     expect(runDeviationLevel([])).toBeNull();
+  });
+});
+
+describe("runLevelFromBests", () => {
+  // Route 161, 1088-16103-36300-2-59d36ede on 3 Dec 2026: the same bus's next
+  // cycle overwrote 7 of 12 stops, so the ghost side is the majority.
+  const ROUTE_161 = [-6, 3338, -24, 3220, -90, 3271, -103, 3239, -139, 3201, 3476, 3481];
+
+  it("takes the side nearest the schedule when a ghost cycle holds most stops", () => {
+    const level = runLevelFromBests(ROUTE_161) as number;
+    expect(level).toBe(-90);
+    expect(ROUTE_161.filter((d) => !isGhostDeviation(d, level))).toEqual([
+      -6, -24, -90, -103, -139,
+    ]);
+  });
+
+  it("keeps the run when a single ghost sits a cycle early", () => {
+    expect(runLevelFromBests([-3645, 20, 60, 90, 120, 156])).toBe(90);
+  });
+
+  it("is the plain upper median when nothing splits", () => {
+    expect(runLevelFromBests([0, 300, 600, 900, 1200, 1500])).toBe(900);
+    expect(runLevelFromBests([4100, 4200, 4260, 4320])).toBe(4260);
+    expect(runLevelFromBests([55, 60, 62, 65, 70, 2765, 2766])).toBe(65);
+  });
+
+  it("splits only past the ghost gap, which is exclusive", () => {
+    expect(runLevelFromBests([0, 10, GHOST_GAP_SEC + 10, GHOST_GAP_SEC + 20])).toBe(
+      GHOST_GAP_SEC + 10,
+    );
+    expect(runLevelFromBests([0, 10, GHOST_GAP_SEC + 11, GHOST_GAP_SEC + 20])).toBe(10);
+  });
+
+  it("bounds the anchor's side on both sides of a three-way split", () => {
+    expect(runLevelFromBests([-6000, -5900, 30, 40, 50, 6000, 6100, 6200, 6300])).toBe(40);
+  });
+
+  it("breaks a tie for nearest the schedule towards the lower reading", () => {
+    expect(runLevelFromBests([-1400, -1450, 1400, 1450])).toBe(-1400);
+  });
+
+  it("returns null with nothing to go on", () => {
+    expect(runLevelFromBests([])).toBeNull();
   });
 });
 
@@ -247,5 +293,27 @@ describe("arrivalWriteStages", () => {
     expect((values as { $set: Record<string, unknown> }).$set.polledAt).toEqual({
       $cond: ["$_take", { $toDate: polledAtMs }, "$polledAt"],
     });
+  });
+});
+
+describe("unclassifiedRunLevelStages", () => {
+  it("adds nothing once the ghost pass has classified the window", () => {
+    expect(unclassifiedRunLevelStages(true)).toEqual([]);
+  });
+
+  it("keys runs by trip and service day and keeps readings within the gap of the run level", () => {
+    const stages = unclassifiedRunLevelStages(false);
+    const text = JSON.stringify(stages);
+    expect(text).toContain('{"trip":"$_id.trip","day":"$_id.day"}');
+    // The shared level expression, the same rule runLevelFromBests applies in memory.
+    expect(stages).toContainEqual({ $set: { level: runLevelExpr("$bests") } });
+    expect(stages.at(-2)).toEqual({
+      $match: {
+        $expr: {
+          $lte: [{ $abs: { $subtract: ["$readings.deviationSec", "$level"] } }, GHOST_GAP_SEC],
+        },
+      },
+    });
+    expect(stages.at(-1)).toEqual({ $replaceRoot: { newRoot: "$readings" } });
   });
 });

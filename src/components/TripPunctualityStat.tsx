@@ -3,6 +3,8 @@ import { formatCount, formatPct, plural, UNKNOWN_VALUE } from "@/lib/format";
 import {
   MIN_JUDGED_TRIPS,
   PUNCTUAL_DEFINITION,
+  PUNCTUAL_LABEL,
+  PUNCTUAL_SHORT,
   punctualJudged,
   punctualPct,
   RELIABLE_DEFINITION,
@@ -169,11 +171,11 @@ export function TripPunctualityStat({
   return (
     <div className={className}>
       <StatCell
-        label="Punctual trips"
+        label={PUNCTUAL_LABEL}
         size={size}
         info={
           <InfoPopover
-            label="Punctual trips"
+            label={PUNCTUAL_LABEL}
             align={align === "end" ? "end" : "start"}
             // Start-aligned (`sm:left-0`) until `lg`, then flipped to the right edge.
             panelClassName={align === "end-lg" ? "lg:left-auto lg:right-0" : undefined}
@@ -181,7 +183,12 @@ export function TripPunctualityStat({
             <TripBreakdown counts={counts} shown={shown} />
           </InfoPopover>
         }
-        note={tripNote(counts, shown)}
+        note={
+          <>
+            <span className="block">{PUNCTUAL_SHORT}</span>
+            {tripNote(counts, shown)}
+          </>
+        }
       >
         {shown && counts ? formatPct(punctualPct(counts)) : UNKNOWN_VALUE}
       </StatCell>
@@ -218,7 +225,7 @@ export function TripPunctualityStatStreamed({
     <Suspense
       fallback={
         <div className={className}>
-          <StatCell label="Punctual trips" size={size} note="Loading">
+          <StatCell label={PUNCTUAL_LABEL} size={size} note="Loading">
             {UNKNOWN_VALUE}
           </StatCell>
         </div>
