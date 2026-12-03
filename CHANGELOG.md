@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.61.7] - 2026-12-03
+
+### Fixed
+
+- Route end points no longer carry a train platform number, a loop's direction or a stray quote
+  mark, so the Eastern Line reads Swanson - Manukau rather than Swanson 1 - Manukau 2 Clockwise.
+
 ## [2.61.6] - 2026-12-03
 
 ### Fixed
