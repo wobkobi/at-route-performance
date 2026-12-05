@@ -7,8 +7,8 @@
 import { INGEST_INTERVAL_SEC } from "@/lib/data/revalidate";
 import { fetchATTripUpdates, type TripUpdate } from "@/lib/feed/at";
 import { feedEpochSec } from "@/lib/feed/freshness";
-import { currentPositions } from "@/lib/map/live-staleness";
-import { unstable_cache } from "@/lib/mem-cache";
+import { currentPositions, newestSeenAt } from "@/lib/map/live-staleness";
+import { memCache, unstable_cache } from "@/lib/mem-cache";
 import type { VehicleReading } from "@/lib/off-route";
 import { parseBearing } from "@/lib/vehicle/status";
 import { trainCars, type TrainUnit } from "@/lib/vehicle/train-consist";
@@ -157,7 +157,7 @@ async function queryLiveVehicles(): Promise<LiveVehicle[]> {
       occupancy: feedNumber(v?.occupancy_status),
       speedKmh: speed != null ? Math.round(speed * 3.6) : null,
       odometerKm: odometer != null && odometer > 0 ? Math.round(odometer / 1000) : null,
-      seenAt: feedNumber(v?.timestamp),
+      seenAt: feedEpochSec(v?.timestamp),
     });
   }
   return out;
@@ -300,6 +300,37 @@ export async function fetchVehicleSnapshot(): Promise<VehicleSnapshot> {
   return { byTrip, carsByTrip, readings, fleet, headerAt, newestAt };
 }
 
+/** The live vehicle list with the time it was fetched, as the Data Cache holds it. */
+interface LiveEntry {
+  /** When the feed was read, epoch milliseconds. */
+  at: number;
+  /** Every live vehicle with a position, before the age filter. */
+  list: LiveVehicle[];
+}
+
+/** What {@link getLiveFeed} returns. */
+export interface LiveFeed {
+  /** The vehicles whose position is recent enough to show. */
+  vehicles: LiveVehicle[];
+  /** The newest position the feed carried, epoch seconds, or null when none was timestamped. */
+  newestAt: number | null;
+}
+
+/**
+ * How old a cached entry may be before a read goes to the feed itself: one
+ * and a half cache windows, so an entry is never caught in the moment its own
+ * refresh is due.
+ */
+const STALE_ENTRY_MS = INGEST_INTERVAL_SEC * 1500;
+
+/**
+ * Read the feed and stamp the result with the time it was read.
+ * @returns The entry.
+ */
+async function fetchLiveEntry(): Promise<LiveEntry> {
+  return { at: Date.now(), list: await queryLiveVehicles() };
+}
+
 /**
  * Cached snapshot of all live vehicles (120s TTL). The cache is shared across
  * all viewers and requests so the upstream AT feed is hit at most once per
@@ -315,13 +346,36 @@ export async function fetchVehicleSnapshot(): Promise<VehicleSnapshot> {
  * window (a revalidation that keeps failing, or a feed that answers with a
  * frozen snapshot) would otherwise pin the map to old positions; filtering
  * against this read's clock empties the map instead.
+ *
+ * The Data Cache is stale-while-revalidate: the first read after its window
+ * gets the old entry back while the refresh runs behind it. At night, with
+ * reads minutes apart, that entry is often over the age limit, so the filter
+ * would empty it and the CDN would hold the empty answer for every reader.
+ * The entry carries the time it was fetched, and once that is past
+ * {@link STALE_ENTRY_MS} the feed is read directly instead. The entry's own
+ * age is the test rather than its positions', so an entry cached empty or
+ * without timestamps is caught too. The direct read is held for 60s in
+ * process, so a run of quiet-spell reads costs one extra upstream call.
+ * @returns The vehicles whose position is recent, and the newest position
+ *   before that filter (epoch seconds, or null), so a reader can say how far
+ *   behind the feed is even when every position has aged off.
+ */
+export async function getLiveFeed(): Promise<LiveFeed> {
+  let entry = await unstable_cache(fetchLiveEntry, ["live-vehicles-v4"], {
+    revalidate: INGEST_INTERVAL_SEC,
+  })();
+  if (Date.now() - entry.at > STALE_ENTRY_MS) {
+    entry = await memCache("live-vehicles-direct", 60, fetchLiveEntry).catch(() => entry);
+  }
+  return { vehicles: currentPositions(entry.list, Date.now()), newestAt: newestSeenAt(entry.list) };
+}
+
+/**
+ * {@link getLiveFeed}'s vehicles alone, for the callers that need only them.
  * @returns Live vehicles across the network whose position is recent.
  */
 export async function getLiveVehicles(): Promise<LiveVehicle[]> {
-  const list = await unstable_cache(queryLiveVehicles, ["live-vehicles-v3"], {
-    revalidate: INGEST_INTERVAL_SEC,
-  })();
-  return currentPositions(list, Date.now());
+  return (await getLiveFeed()).vehicles;
 }
 
 /**

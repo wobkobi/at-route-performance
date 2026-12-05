@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.63.1] - 2026-12-06
+
+### Fixed
+
+- The live map no longer goes blank after a quiet spell at night: a stale cached vehicle list is
+  replaced by a direct read of AT's feed instead of being filtered down to nothing
+
 ## [2.63.0] - 2026-12-04
 
 ### Added
