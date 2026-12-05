@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.63.3] - 2026-12-06
+
+### Fixed
+
+- Arrivals and live dots no longer show as an hour early when AT measures a run's delay against
+  another version of its trip: delays over 25 minutes early are treated as no reading
+
 ## [2.63.2] - 2026-12-06
 
 ### Fixed

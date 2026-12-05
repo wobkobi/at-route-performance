@@ -6,6 +6,7 @@
 
 import { INGEST_INTERVAL_SEC } from "@/lib/data/revalidate";
 import { fetchATTripUpdates, type TripUpdate } from "@/lib/feed/at";
+import { plausibleDelay } from "@/lib/feed/delay-sanity";
 import { feedEpochSec } from "@/lib/feed/freshness";
 import { currentPositions, newestSeenAt } from "@/lib/map/live-staleness";
 import { memCache, unstable_cache } from "@/lib/mem-cache";
@@ -75,9 +76,11 @@ const DEFAULT_VEHICLES_URL = "https://api.at.govt.nz/realtime/legacy/vehicleloca
 
 /**
  * Representative current delay for a trip: the deviation at its next known stop,
- * falling back to the trip-level delay.
+ * falling back to the trip-level delay. A delay too early to be real (see
+ * {@link plausibleDelay}) reads as none, so the dot shows no reading rather
+ * than an hour early.
  * @param tu - A trip update from the GTFS-RT feed.
- * @returns Signed seconds, or null when the feed carries no delay.
+ * @returns Signed seconds, or null when the feed carries no believable delay.
  */
 function tripDelay(tu: TripUpdate): number | null {
   const stus = Array.isArray(tu.stop_time_update)
@@ -87,9 +90,9 @@ function tripDelay(tu: TripUpdate): number | null {
       : [];
   for (const stu of stus) {
     const d = stu.arrival?.delay ?? stu.departure?.delay;
-    if (typeof d === "number") return d;
+    if (typeof d === "number") return plausibleDelay(d);
   }
-  return typeof tu.delay === "number" ? tu.delay : null;
+  return typeof tu.delay === "number" ? plausibleDelay(tu.delay) : null;
 }
 
 /**
