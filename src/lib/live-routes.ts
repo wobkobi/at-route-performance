@@ -148,10 +148,10 @@ export interface MapVehicleLookups {
   /** Route slug > operator code. */
   operators?: Readonly<Record<string, string>>;
   /**
-   * Trip ids with any history stored, or null when the lookup failed, which
-   * marks every trip stored so the map hides none.
+   * Trip ids known to have no history stored. A trip not in it counts as
+   * stored, so a failed or out-of-date lookup hides nothing it was not asked about.
    */
-  stored?: ReadonlySet<string> | null;
+  unrecorded?: ReadonlySet<string>;
   /** Slugs of the school-service routes. */
   school?: ReadonlySet<string>;
 }
@@ -164,14 +164,14 @@ export interface MapVehicleLookups {
  * @param modeOf - Route id > mode; a route missing from it counts as a bus.
  * @param lookups - Operators, stored trips and school routes.
  * @param lookups.operators - Route slug > operator code.
- * @param lookups.stored - Trip ids with any history stored, or null when the lookup failed.
+ * @param lookups.unrecorded - Trip ids known to have no history stored.
  * @param lookups.school - Slugs of the school-service routes.
  * @returns The map's vehicles.
  */
 export function mapVehicles(
   vehicles: readonly LiveVehicle[],
   modeOf: ReadonlyMap<string, string>,
-  { operators = {}, stored = null, school }: MapVehicleLookups = {},
+  { operators = {}, unrecorded, school }: MapVehicleLookups = {},
 ): LiveMapVehicle[] {
   return onARun(vehicles).map((v) => {
     const slug = routeSlug(v.routeId);
@@ -189,7 +189,7 @@ export function mapVehicles(
       cars: v.cars,
       operatorCode: operators[slug] ?? null,
       school: school?.has(slug) ?? false,
-      stored: stored === null || stored.has(v.tripId as string),
+      stored: !unrecorded?.has(v.tripId as string),
       seenAt: v.seenAt,
     };
   });

@@ -126,9 +126,9 @@ describe("mapVehicles", () => {
     expect(out.map((v) => v.operatorCode)).toEqual(["HE", null]);
   });
 
-  it("marks a vehicle stored only when its trip has history, and every one when the lookup failed", () => {
+  it("marks a vehicle unstored only when its trip is known to have no history", () => {
     const vehicles = [veh("70-202", 30, "t1"), veh("70-202", 0, "t2")];
-    const out = mapVehicles(vehicles, new Map(), { stored: new Set(["t1"]) });
+    const out = mapVehicles(vehicles, new Map(), { unrecorded: new Set(["t2"]) });
     expect(out.map((v) => v.stored)).toEqual([true, false]);
     expect(mapVehicles(vehicles, new Map()).map((v) => v.stored)).toEqual([true, true]);
   });

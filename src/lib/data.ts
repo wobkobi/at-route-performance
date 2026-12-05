@@ -27,7 +27,7 @@ export { getFilteredCancellations, getFilteredRankings } from "@/lib/data/filter
 export type { FilteredCancellations } from "@/lib/data/filtered-rankings";
 export { getGhostRun, getGhostRunFor } from "@/lib/data/ghost-runs";
 export type { GhostRunRow } from "@/lib/data/ghost-runs";
-export { getRecordedLiveTrips } from "@/lib/data/live-stored";
+export { getUnrecordedLiveTrips } from "@/lib/data/live-stored";
 export { getNetworkLines } from "@/lib/data/network-lines";
 export { getDetouredTripIds, getTripDetour } from "@/lib/data/off-route";
 export type { TripDetour } from "@/lib/data/off-route";
