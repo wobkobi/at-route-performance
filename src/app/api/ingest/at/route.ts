@@ -34,6 +34,7 @@ import {
   type ArrivalWrite,
 } from "@/lib/deviation";
 import { fetchATTripUpdates } from "@/lib/feed/at";
+import { plausibleDelay } from "@/lib/feed/delay-sanity";
 import {
   FEED_STALE_SEC,
   feedAges,
@@ -256,6 +257,8 @@ interface DebugStats {
   loose: boolean;
   /** Stop time updates skipped for an empty or non-string trip, route or stop id. */
   badIds?: number;
+  /** Delays, stop or trip level, dropped as too early to be real (see plausibleDelay). */
+  implausible?: number;
   /**
    * The STU counters split by route_id, so one debug poll shows whether a
    * route's arrivals go missing for want of a time or of a delay (the ferries'
@@ -464,6 +467,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     let withTripDelay = 0;
     let predicted = 0;
     let badIds = 0;
+    let implausible = 0;
     /** Per-route STU counters, kept only when `debug=1` asked for them. */
     const byRoute: Record<string, RouteDebugStats> | null = wantDebug ? {} : null;
 
@@ -536,19 +540,23 @@ export async function POST(request: Request): Promise<NextResponse> {
         withTime++;
         if (routeStats) routeStats.withTime++;
 
-        const hasDelay =
-          !(a.delay === undefined || a.delay === null) && typeof a.delay === "number";
-        if (hasDelay) {
+        // A delay too early to be real (AT measured it against another version
+        // of the trip) is treated as no delay at all.
+        const fed = typeof a.delay === "number" ? a.delay : null;
+        if (fed !== null) {
           withDelay++;
           if (routeStats) routeStats.withDelay++;
         }
+        const usable = fed === null ? null : plausibleDelay(fed);
+        if (fed !== null && usable === null) implausible++;
+        const hasDelay = usable !== null;
         if (!hasDelay && !loose) continue;
         if (!isId(tu.trip.trip_id) || !isId(tu.trip.route_id) || !isId(stu.stop_id)) {
           badIds++;
           continue;
         }
 
-        const delay = hasDelay ? (a.delay as number) : 0;
+        const delay = usable ?? 0;
         const time = a.time;
         const actualAt = new Date(time * 1000);
         const scheduledAt = new Date((time - delay) * 1000);
@@ -571,8 +579,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       // A trip whose updates were all predictions has not been seen running, so
       // its trip-level delay is a prediction too.
       if (stopRows.length === rowsBefore && predicted === predictedBefore) {
-        const tDelay = (tu as { delay?: unknown }).delay;
-        if (typeof tDelay === "number" && isId(tu.trip.trip_id) && isId(tu.trip.route_id)) {
+        const fedTripDelay = (tu as { delay?: unknown }).delay;
+        const tDelay = typeof fedTripDelay === "number" ? plausibleDelay(fedTripDelay) : null;
+        if (typeof fedTripDelay === "number" && tDelay === null) implausible++;
+        if (tDelay !== null && isId(tu.trip.trip_id) && isId(tu.trip.route_id)) {
           withTripDelay++;
           const ts =
             typeof tu.timestamp === "number" ? tu.timestamp : Math.floor(Date.now() / 1000);
@@ -797,6 +807,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         predicted,
         loose,
         badIds,
+        implausible,
         ...(byRoute ? { byRoute } : {}),
       };
       body.sample = stopRows[0] ?? tripRows[0] ?? null;
