@@ -32,16 +32,22 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.63.10] - 2026-12-06
+
+### Changed
+
+- The note for 2.63.9 is reworded so it says plainly what changed.
+
 ## [2.63.9] - 2026-12-06
 
 ### Fixed
 
-- A run AT filed several buses under is now measured from the bus that ran it. Its level comes from
-  the bus holding most of its stops near the reading closest to the timetable, so other buses'
-  readings can no longer pull the figure towards their own. On 6 Dec the 364 at 12:05pm showed 44m
-  41s late and topped the worst trips, because a bus 14 min late bridged the real one (+1 to +4 min)
-  and one an hour off (+50 to +57 min); it now reads about 4 min late. The live boards, the nightly
-  check and the trip page apply the same rule.
+- Trips with more than one bus's readings are now judged on the bus that actually did the trip. AT
+  sometimes attaches other buses' readings to a trip, and the site averaged them all together. On 6
+  Dec the 364 at 12:05pm showed 44 min late and topped the worst trips: the bus doing it was 1 to 4
+  min late, but readings from a bus 14 min behind and another nearly an hour behind were mixed in.
+  It now shows about 4 min late. The site picks the bus that turns up at most of the stops close to
+  the timetable, and every page uses the same choice.
 
 ## [2.63.8] - 2026-12-06
 
