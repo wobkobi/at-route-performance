@@ -56,6 +56,11 @@ export function foldVersionRows(rows: readonly RouteRow[]): RouteRow[] {
       ...head,
       events: group.reduce((n, row) => n + row.events, 0),
     };
+    // Penalty visits sit inside `events`, so they sum with it; otherwise the
+    // other versions' penalty visits would count as measured arrivals.
+    const missed = group.reduce((n, row) => n + (row.missed_stops ?? 0), 0);
+    if (missed > 0) merged.missed_stops = missed;
+    else delete merged.missed_stops;
     for (const field of WEIGHTED_FIELDS) {
       const value = mergedMean(group, field);
       if (value !== undefined) merged[field] = value;

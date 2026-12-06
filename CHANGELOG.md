@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.63.5] - 2026-12-06
+
+### Fixed
+
+- A route whose timetable changed mid-window, or that was viewed with a day-type filter, merged its
+  versions but kept only one version's missed stops, so the Arrivals figure and its "+N missed
+  stops" note came up short. The missed stops are now added up across every version.
+
 ## [2.63.4] - 2026-12-06
 
 ### Fixed
