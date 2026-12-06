@@ -18,7 +18,7 @@ import {
   vehiclePopupHtml,
   type MarkerGlyph,
 } from "@/lib/map/vehicle-marker";
-import { MODE_ICON_HEX, type Mode } from "@/lib/mode";
+import type { Mode } from "@/lib/mode";
 import type { ReadingBand } from "@/lib/on-time";
 import type { Operator } from "@/lib/operators";
 import { stopHref } from "@/lib/page/hrefs";
@@ -193,7 +193,7 @@ interface MapState {
 /** A live vehicle's marker and what it last showed, so a poll changes only what moved. */
 interface VehicleEntry {
   marker: Leaflet.Marker;
-  /** Band, glyph, colour and heading the icon was built from; a new icon only when they change. */
+  /** Band, glyph and heading the icon was built from; a new icon only when they change. */
   iconKey: string;
   label: string | null;
 }
@@ -225,7 +225,6 @@ function glide(marker: Leaflet.Marker): void {
  * @param route - The route the map shows.
  * @param route.mode - Its mode, which sets the glyph and the on-time window.
  * @param route.school - Whether it is a school service, which takes the school bus glyph.
- * @param route.colour - The route's own colour for the glyph, or undefined for its mode's.
  * @param op - The route's operator, for the popup's "Run by" line; null when unrecorded.
  * @param focusId - The vehicle the page is about, drawn with a halo; undefined for none.
  * @param labels - Whether each delay label is pinned or shown only on hover, focus or tap.
@@ -233,13 +232,12 @@ function glide(marker: Leaflet.Marker): void {
 function syncVehicles(
   state: MapState,
   vehicles: LiveVehicle[],
-  { mode, school, colour }: { mode: Mode; school: boolean; colour: string | undefined },
+  { mode, school }: { mode: Mode; school: boolean },
   op: Operator | null,
   focusId: string | undefined,
   labels: VehicleLabels,
 ): void {
   const { L, colours } = state;
-  const glyphColour = colour ?? MODE_ICON_HEX[mode];
   const tooltip = vehicleTooltip(labels);
   const { label: glyphLabel } = glyphFor(mode, school);
   const glyph = state.glyphs.get(glyphLabel) ?? null;
@@ -251,7 +249,7 @@ function syncVehicles(
     const status = vehicleStatus(veh.delaySec, mode);
     const bearing = veh.bearing == null ? null : Math.round(veh.bearing);
     const focus = veh.vehicleId === focusId;
-    const iconKey = `${status.band}|${glyphLabel}|${glyphColour}|${bearing}|${focus}`;
+    const iconKey = `${status.band}|${glyphLabel}|${bearing}|${focus}`;
     /**
      * The marker's icon, built only for a new marker or a changed key.
      * @returns The icon.
@@ -259,7 +257,6 @@ function syncVehicles(
     const icon = (): Leaflet.DivIcon =>
       vehicleIcon(L, {
         ring: colours[status.band],
-        glyphColour,
         glyph,
         bearing,
         focus,
@@ -518,8 +515,6 @@ function setInitialViewport(state: MapState, stops: MapStop[], routeLines: Route
  * @param root0.live - Poll and plot live vehicles; only for a view that covers now.
  * @param root0.mode - Route transport mode, selecting the live-vehicle glyph.
  * @param root0.school - The route is a school service, whose vehicles take the school bus glyph.
- * @param root0.colour - The route's own colour (see routeColour) for the live-vehicle glyph;
- *   undefined draws its mode's colour.
  * @param root0.selectedStopId - When set, smoothly pan to this stop and open its popup.
  * @param root0.filterTripId - When set, only show the live vehicle for this trip.
  * @param root0.focusVehicle - The vehicle the page is about: the map opens on it, haloes it, and
@@ -542,7 +537,6 @@ export default function StopMap({
   live = false,
   mode = "BUS",
   school = false,
-  colour,
   selectedStopId,
   filterTripId,
   focusVehicle,
@@ -561,7 +555,6 @@ export default function StopMap({
   live?: boolean;
   mode?: Mode;
   school?: boolean;
-  colour?: string;
   selectedStopId?: string;
   filterTripId?: string;
   focusVehicle?: FocusVehicle;
@@ -595,7 +588,6 @@ export default function StopMap({
     live,
     mode,
     school,
-    colour,
     selectedStopId,
     filterTripId,
     focusVehicle,
@@ -615,7 +607,6 @@ export default function StopMap({
       live,
       mode,
       school,
-      colour,
       selectedStopId,
       filterTripId,
       focusVehicle,
@@ -767,7 +758,6 @@ export default function StopMap({
         filterDirectionIds: pollFDirs,
         mode: pollMode,
         school: pollSchool,
-        colour: pollColour,
         vehicleLabels: pollLabels,
       } = latestRef.current;
       try {
@@ -793,7 +783,7 @@ export default function StopMap({
         syncVehicles(
           state,
           vehicles,
-          { mode: pollMode, school: pollSchool, colour: pollColour },
+          { mode: pollMode, school: pollSchool },
           data.operator ?? null,
           pollFocus?.vehicleId,
           pollLabels,

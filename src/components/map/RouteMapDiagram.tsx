@@ -27,8 +27,6 @@ export interface RouteMapDiagramProps {
   mode: string;
   /** The route is a school service, whose vehicles take the school bus glyph. */
   school: boolean;
-  /** The route's own colour (see routeColour), for the live-vehicle glyph. */
-  colour: string;
   /**
    * When set, only live vehicles whose `directionId` is in this list are shown.
    * Pass all raw GTFS direction ids that alias to the active direction.
@@ -52,7 +50,6 @@ export interface RouteMapDiagramProps {
  * @param props.live - Whether to plot live vehicles.
  * @param props.mode - Route mode.
  * @param props.school - Whether the route is a school service.
- * @param props.colour - The route's own colour, for the live-vehicle glyph.
  * @param props.filterDirectionIds - Raw GTFS direction ids aliasing the active direction.
  * @param props.stopDay - The day a stop's popup link opens on.
  * @param props.stopWindow - The week or month window a stop's popup link opens on.
@@ -66,7 +63,6 @@ export function RouteMapDiagram({
   live,
   mode,
   school,
-  colour,
   filterDirectionIds,
   stopDay,
   stopWindow,
@@ -95,7 +91,6 @@ export function RouteMapDiagram({
         live={live}
         mode={modeOrBus(mode)}
         school={school}
-        colour={colour}
         filterDirectionIds={filterDirectionIds}
         stopLinks
         stopDay={stopDay}
@@ -104,13 +99,7 @@ export function RouteMapDiagram({
         vehicleLabels="hover"
         className="h-[min(31.25rem,60svh)]"
       />
-      <MapMarkKey
-        live={live}
-        mode={modeOrBus(mode)}
-        school={school}
-        colour={colour}
-        labelsOnDemand
-      />
+      <MapMarkKey live={live} mode={modeOrBus(mode)} school={school} labelsOnDemand />
     </Panel>
   );
 }

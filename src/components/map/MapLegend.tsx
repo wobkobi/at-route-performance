@@ -4,7 +4,7 @@
 import { glyphFor } from "@/components/ModeIcon";
 import { DotSwatch, SwatchKey, type SwatchKeyItem } from "@/components/ui/SwatchKey";
 import { VEHICLE_CHEVRON } from "@/lib/map/vehicle-marker";
-import { MODE_ICON_HEX, type Mode } from "@/lib/mode";
+import type { Mode } from "@/lib/mode";
 import type { JSX } from "react";
 
 /**
@@ -55,7 +55,6 @@ export function StopDotKey({
  * @param props.offRoute - The map draws off-route readings.
  * @param props.mode - The route's mode, for the marker's glyph.
  * @param props.school - The route is a school service, which takes the school bus glyph.
- * @param props.colour - The route's own colour for the glyph, or undefined for its mode's.
  * @param props.labelsOnDemand - The map shows a vehicle's delay label only on hover, focus or tap.
  * @returns The key, or null when the map has neither.
  */
@@ -64,14 +63,12 @@ export function MapMarkKey({
   offRoute = false,
   mode = "BUS",
   school = false,
-  colour,
   labelsOnDemand = false,
 }: {
   live: boolean;
   offRoute?: boolean;
   mode?: Mode;
   school?: boolean;
-  colour?: string;
   labelsOnDemand?: boolean;
 }): JSX.Element | null {
   const items: SwatchKeyItem[] = [];
@@ -88,7 +85,7 @@ export function MapMarkKey({
             className="fill-at-surface stroke-at-late"
             strokeWidth="3"
           />
-          <Icon x={10} y={10} size={20} color={colour ?? MODE_ICON_HEX[mode]} />
+          <Icon x={10} y={10} size={20} className="text-at-ink" />
           <path
             d={VEHICLE_CHEVRON}
             transform="rotate(45 20 20)"
@@ -101,8 +98,8 @@ export function MapMarkKey({
       ),
       label: (
         <>
-          A vehicle on the route now, in the route's colour and ringed in its delay colour (grey
-          when there is no reading). The point shows which way it is heading.{" "}
+          A vehicle on the route now, ringed in its delay colour (grey when there is no reading).
+          The point shows which way it is heading.{" "}
           {labelsOnDemand
             ? "Point at, tap or tab to a vehicle to see how far off schedule it is."
             : "A label beside it says how far off schedule it is once it is outside the on-time window."}
