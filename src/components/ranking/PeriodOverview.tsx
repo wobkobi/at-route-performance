@@ -10,7 +10,7 @@ import { RankBoard, type RankDeltas } from "@/components/ranking/RankBoard";
 import { WorstRouteCard } from "@/components/ranking/WorstRouteCard";
 import { WorstStopCard } from "@/components/ranking/WorstStopCard";
 import { ShameOfDay } from "@/components/shame/ShameOfDay";
-import { ON_TIME_CAPTION, ON_TIME_SHARE_CAPTION } from "@/lib/copy";
+import { OFF_SCHEDULE_CAPTION, ON_TIME_SHARE_CAPTION } from "@/lib/copy";
 import {
   getCancelledByRoute,
   getCancelledCount,
@@ -460,7 +460,7 @@ export async function PeriodBoards({
           accentClass="text-at-ink"
           rows={b.offSchedule.slice(0, BOARD_SIZE)}
           metric="delay"
-          caption={ON_TIME_CAPTION}
+          caption={OFF_SCHEDULE_CAPTION}
           cancelled={b.cancelledByRoute}
           deltas={offScheduleDeltas}
           routeParams={routeParams}

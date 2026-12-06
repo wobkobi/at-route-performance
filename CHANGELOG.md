@@ -32,6 +32,15 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.63.4] - 2026-12-06
+
+### Fixed
+
+- The most off-schedule board is coloured by which way the average leans, early or late, instead of
+  by the on-time band the average falls in. A route that was mostly late but averaged under 5
+  minutes showed blue "On time" beside a figure saying it ran late; it now shows red, and the
+  caption says what the colour means.
+
 ## [2.63.3] - 2026-12-06
 
 ### Fixed

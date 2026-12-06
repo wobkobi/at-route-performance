@@ -106,6 +106,17 @@ describe("offScheduleValue", () => {
     expect(offScheduleValue(300.6, 300.6, "BUS")).toEqual({ text: "5m 1s late", tone: "late" });
   });
 
+  it("tones by direction alone when asked, whatever the band", () => {
+    const byDir = { toneBy: "direction" } as const;
+    expect(offScheduleValue(250, 290, "BUS", byDir)).toEqual({ text: "4m 50s late", tone: "late" });
+    expect(offScheduleValue(-120, 120, "FERRY", byDir)).toEqual({
+      text: "2m early",
+      tone: "early",
+    });
+    expect(offScheduleValue(30, 310, "BUS", byDir)).toEqual({ text: "5m 10s off", tone: "mixed" });
+    expect(offScheduleValue(0.2, 0.2, "BUS", byDir)).toEqual({ text: "on time", tone: "ontime" });
+  });
+
   it("reads on time only at exactly zero, and a dash with no figures", () => {
     expect(offScheduleValue(0, 0, "BUS")).toEqual({ text: "on time", tone: "ontime" });
     expect(offScheduleValue(null, null, "BUS")).toEqual({ text: UNKNOWN_VALUE, tone: "none" });

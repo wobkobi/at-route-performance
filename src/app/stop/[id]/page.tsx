@@ -26,7 +26,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
-import { MEASURED_AGAINST, ON_TIME_CAPTION } from "@/lib/copy";
+import { MEASURED_AGAINST, OFF_SCHEDULE_CAPTION } from "@/lib/copy";
 import {
   getEarliestDataDay,
   getLatestEventDate,
@@ -424,7 +424,7 @@ export default async function StopPage({
             accentClass="text-at-ink"
             rows={routes}
             metric="delay"
-            caption={ON_TIME_CAPTION}
+            caption={OFF_SCHEDULE_CAPTION}
             routeParams={routeParams}
             compactKey
           />
