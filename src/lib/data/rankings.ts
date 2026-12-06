@@ -11,7 +11,12 @@ import { aggregateRows, dateWindow, toIso } from "@/lib/data/raw";
 import { PERIOD_REVALIDATE } from "@/lib/data/revalidate";
 import { getRouteRiderWait } from "@/lib/data/rider-wait";
 import { networkClosedArrivalsMatch } from "@/lib/data/route-closures";
-import { NO_DELAY_SOURCE, realDeviationExprFor, realDeviationMatchFor } from "@/lib/deviation";
+import {
+  NO_DELAY_SOURCE,
+  realDeviationExprFor,
+  realDeviationMatchFor,
+  unclassifiedRunLevelStages,
+} from "@/lib/deviation";
 import type { Mode } from "@/lib/mode";
 import {
   earlyTwoCounts,
@@ -78,12 +83,9 @@ async function queryTopRoutes(
     {
       $match: {
         scheduledAt: scheduledAtWindow({ start, end }),
-        // This board drops ghost rows at the match rather than guarding each
-        // counter, and that difference is deliberate: its `events` is only the
-        // row count behind the rate it shows, never a rankings threshold. The
-        // day boards keep every row in `events` and guard the counters instead
-        // (see dailySummaryPipeline). The two shapes agree on every rate and
-        // differ only in what `events` means.
+        // Ghost rows drop at the match. The daily rollup guards each counter
+        // instead (see dailySummaryPipeline), but stores the guarded count as
+        // `events`, so both read `events` as real readings only.
         ...realDeviationMatchFor(classified),
       },
     },
@@ -228,8 +230,10 @@ async function querySummaryRankings(range: DateRange): Promise<RouteRow[]> {
  * denominator the averages and rates were taken over, so the Arrivals column,
  * the board bar and the event-weighted merge with summary days and
  * cancellation penalties all count the same readings. Only days without a
- * summary reach this scan, so the window is never classified and the magnitude
- * guard stays on. Readings timed at a closed stop are left out in the reading
+ * summary reach this scan, so the window is never classified: the magnitude
+ * guard stays on, and the per-run level rule drops a run's readings that sit
+ * far off the rest of it (see {@link unclassifiedRunLevelStages}), as the
+ * nightly pass will. Readings timed at a closed stop are left out in the reading
  * match, as the route page leaves them out (see {@link networkClosedArrivalsMatch}).
  * @param range - UTC half-open window.
  * @param closed - The closure filter from `networkClosedArrivalsMatch`, folded into the reading
@@ -249,6 +253,7 @@ export function liveRankingsPipeline(
         ...closed,
       },
     },
+    ...unclassifiedRunLevelStages(false),
     {
       $group: {
         _id: "$routeId",
@@ -349,7 +354,7 @@ async function summaryDatesIn(range: DateRange): Promise<Set<string>> {
 function cachedLiveRankingsOfDay(date: string, revalidate: number): Promise<RouteRow[]> {
   return cachedForDay(
     () => queryLiveRankings(nzServiceDayRange(date)),
-    ["live-rankings-day", date, String(revalidate)],
+    ["live-rankings-day-v2", date, String(revalidate)],
     date,
     revalidate,
   );

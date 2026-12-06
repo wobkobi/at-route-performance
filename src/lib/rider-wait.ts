@@ -77,17 +77,25 @@ export interface FlaggedTripPenalty extends TripPenalty {
 /**
  * The rider-wait penalty of a day's cancellations, per route and per trip. The
  * next trip is the first run of the same route and direction scheduled after the
- * flagged one (any direction when the flag's is unknown); a trip's stop count is
- * the median of those runs, since a cancelled trip leaves no count of its own.
- * A flag with no scheduled start, or on a route with no runs to measure against,
- * adds nothing.
+ * flagged one (any direction only when the flag's is unknown: a rider bound one
+ * way is not served by a bus going the other); with none, the wait is the cap. A
+ * trip's stop count is the median of the same-direction runs, or of every run on
+ * the route when that direction recorded none, since a cancelled trip leaves no
+ * count of its own. A flag with no scheduled start, or on a route with no runs
+ * to measure against, adds nothing.
+ *
+ * On a day still under way, a run with no readings yet may be the next trip, so
+ * a flag that finds none is left out until the cap has passed since its start:
+ * charging the cap then would count a wait nobody has finished waiting.
  * @param runs - The day's runs.
  * @param flags - The day's flagged trips.
+ * @param now - The present in epoch ms, on a day still under way; omit for a finished day.
  * @returns Penalties keyed by route slug and by trip id.
  */
 export function riderWaitPenalties(
   runs: readonly DayRun[],
   flags: readonly DayFlag[],
+  now?: number,
 ): { routes: Record<string, Penalty>; trips: Record<string, FlaggedTripPenalty> } {
   const groups = new Map<string, DayRun[]>();
   for (const r of runs) {
@@ -106,18 +114,25 @@ export function riderWaitPenalties(
   for (const f of flags) {
     if (f.stage === "ran" || f.start === null) continue;
     const start = f.start;
-    const group =
-      (f.direction !== null ? groups.get(`${f.route}|${f.direction}`) : undefined) ??
-      groups.get(`${f.route}|*`);
-    const others = (group ?? []).filter((r) => !flaggedIds.has(r.tripId));
-    const mid = median(others.map((r) => r.stops));
+    /**
+     * The unflagged runs filed under a group key.
+     * @param key - Route and direction, as the groups are keyed.
+     * @returns Those runs.
+     */
+    const unflagged = (key: string): DayRun[] =>
+      (groups.get(key) ?? []).filter((r) => !flaggedIds.has(r.tripId));
+    const sameWay = unflagged(`${f.route}|${f.direction ?? "*"}`);
+    const mid = median(
+      (sameWay.length > 0 ? sameWay : unflagged(`${f.route}|*`)).map((r) => r.stops),
+    );
     if (mid === null) continue;
     // Rounded to a whole stop.
     const stopCount = Math.round(mid);
-    const next = others
+    const next = sameWay
       .map((r) => r.start)
       .filter((s) => s > start)
       .sort((a, b) => a - b)[0];
+    if (next === undefined && now !== undefined && now < start + WAIT_CAP_SEC * 1000) continue;
     const waitSec =
       next === undefined ? WAIT_CAP_SEC : Math.min(WAIT_CAP_SEC, (next - start) / 1000);
     const served = f.stage === "mid-trip" ? (runById.get(f.tripId)?.stops ?? 0) : 0;

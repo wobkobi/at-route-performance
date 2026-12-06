@@ -90,4 +90,13 @@ describe("foldVersionRows", () => {
     expect(folded[0]?.early_pct).toBe(15);
     expect(folded[0]?.late_pct).toBe(20);
   });
+
+  it("sums the missed stops inside events across versions", () => {
+    const folded = foldVersionRows([
+      row("70-201", 100, { missed_stops: 12 }),
+      row("70-202", 100, { missed_stops: 5 }),
+    ]);
+    expect(folded[0]?.events).toBe(200);
+    expect(folded[0]?.missed_stops).toBe(17);
+  });
 });

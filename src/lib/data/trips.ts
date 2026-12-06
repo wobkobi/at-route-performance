@@ -274,7 +274,10 @@ export async function getTripTimeline(
         select: { shortName: true, longName: true, mode: true, colour: true },
       });
 
-      const match: Record<string, unknown> = { tripId, ...realDeviationMatchFor(classified) };
+      const match: Record<string, unknown> = {
+        tripId,
+        ...realDeviationMatchFor(classified, { departures: true }),
+      };
       if (day) {
         // Padded past 4am so a night run keeps its tail, and held to the run's
         // stamped day so the next day's run of the same trip id stays out. Not

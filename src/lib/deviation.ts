@@ -36,6 +36,8 @@ export interface ArrivalWrite {
   source?: string | undefined;
   /** The run's own NZ service date (`YYYY-MM-DD`). */
   serviceDate?: string | undefined;
+  /** The reading is the trip's departure from its first stop (see {@link isOriginDeparture}). */
+  departure?: boolean | undefined;
   /**
    * When the poll that produced this reading ran, as epoch millis. A spooled
    * batch keeps the stamp of the poll that held it, so a replay carries the
@@ -137,6 +139,9 @@ export function arrivalWriteStages(doc: ArrivalWrite): Prisma.InputJsonObject[] 
         // the wrong day.
         serviceDate: { $cond: ["$_take", doc.serviceDate || "$serviceDate", "$serviceDate"] },
         blockReuse: { $cond: ["$_reuse", true, "$blockReuse"] },
+        // A property of the stop visit, not of whichever reading wins it, so it
+        // is set whatever the take and never cleared.
+        ...(doc.departure ? { departure: true } : {}),
         // Only a taken write moves the stamp: a refused one is not the row's reading.
         ...(polledAt === null
           ? {}
@@ -145,6 +150,39 @@ export function arrivalWriteStages(doc: ArrivalWrite): Prisma.InputJsonObject[] 
     },
     { $unset: ["_stale", "_reuse", "_take"] },
   ];
+}
+
+/**
+ * The ArrivalEvent flag on a reading taken at a trip's first stop as it left:
+ * a departure, not an arrival (see {@link realDeviationMatchFor}). Set at
+ * ingest from the trip's stop ends (see {@link isOriginDeparture}).
+ */
+export const DEPARTURE_FIELD = "departure";
+
+/** Slack either side of a trip's start within which a loop's terminus reading is its departure. */
+const LOOP_DEPARTURE_SLACK_MS = 60_000;
+
+/**
+ * Whether a reading is its trip's departure from its first stop. On a loop the
+ * first stop is also the last, so a reading there is the departure only when
+ * it was due at the trip's start; the visit at the end of the loop is an arrival.
+ * @param stopId - The reading's stop.
+ * @param scheduledMs - The reading's scheduled time, epoch ms.
+ * @param ends - The trip's first and last stops, or undefined when unknown.
+ * @param ends.firstStopId - The trip's first stop.
+ * @param ends.lastStopId - The trip's last stop.
+ * @param tripStartMs - The trip's scheduled start, epoch ms, or null when unknown.
+ * @returns True when the reading is the departure.
+ */
+export function isOriginDeparture(
+  stopId: string,
+  scheduledMs: number,
+  ends: { firstStopId: string; lastStopId: string } | undefined,
+  tripStartMs: number | null,
+): boolean {
+  if (!ends || stopId !== ends.firstStopId) return false;
+  if (ends.firstStopId !== ends.lastStopId) return true;
+  return tripStartMs !== null && Math.abs(scheduledMs - tripStartMs) <= LOOP_DEPARTURE_SLACK_MS;
 }
 
 /**
@@ -339,6 +377,8 @@ const RUN_LEVEL_FIELDS = [
   "scheduledAt",
   "serviceDate",
   "deviationSec",
+  // A guard after these stages still has to tell a departure from an arrival.
+  DEPARTURE_FIELD,
 ] as const;
 
 /**
@@ -355,14 +395,19 @@ const RUN_LEVEL_FIELDS = [
  *
  * Runs over the readings the caller's `$match` already let through (one
  * indexed day), two groups and an unwind: no extra collection read. Only the
- * fields in {@link RUN_LEVEL_FIELDS} survive, which is every field the shame
- * boards read after their match.
+ * fields in {@link RUN_LEVEL_FIELDS} survive, plus any the caller names: the
+ * `ghost` and `source` flags do not, so the real-reading guard belongs in the
+ * `$match` before these stages, where it has already run.
  * @param classified - Whether every day in the window has been through the ghost pass.
+ * @param extra - Further reading fields the stages after these read.
  * @returns The stages, to follow the reading `$match`.
  */
-export function unclassifiedRunLevelStages(classified: boolean): Prisma.InputJsonObject[] {
+export function unclassifiedRunLevelStages(
+  classified: boolean,
+  extra: readonly string[] = [],
+): Prisma.InputJsonObject[] {
   if (classified) return [];
-  const reading = Object.fromEntries(RUN_LEVEL_FIELDS.map((f) => [f, `$${f}`]));
+  const reading = Object.fromEntries([...RUN_LEVEL_FIELDS, ...extra].map((f) => [f, `$${f}`]));
   return [
     { $addFields: { _absDev: { $abs: "$deviationSec" } } },
     {
@@ -438,13 +483,26 @@ export function isPrediction(timeSec: number, pollMs: number, issuedSec?: number
  * Spread into a pipeline `$match` alongside the date and route filters. Rows are
  * never deleted for this - a misclassification stays recoverable, and the raw
  * archive is the point of the project.
+ *
+ * A trip's departure from its first stop is not an arrival, and a bus held at
+ * its terminus to leave on the minute reads on time far more often than at any
+ * stop after (93% against 60% across 4 Dec 2026), so it stays out of every
+ * share and average. A read that judges the run itself rather than its stops -
+ * the trip timeline, the departure half of the trip measures, a run's served
+ * stops - asks for it back with `departures`.
  * @param classified - Whether every day in the window has been through the ghost pass.
+ * @param options - What else to keep.
+ * @param options.departures - Keep first-stop departures (see {@link DEPARTURE_FIELD}).
  * @returns The `$match` fragment.
  */
-export function realDeviationMatchFor(classified: boolean): Prisma.InputJsonObject {
+export function realDeviationMatchFor(
+  classified: boolean,
+  { departures = false }: { departures?: boolean } = {},
+): Prisma.InputJsonObject {
   return {
     ghost: { $ne: true },
     source: { $ne: NO_DELAY_SOURCE },
+    ...(departures ? {} : { [DEPARTURE_FIELD]: { $ne: true } }),
     ...(classified
       ? {}
       : { deviationSec: { $gte: -UNCLASSIFIED_LIMIT_SEC, $lte: UNCLASSIFIED_LIMIT_SEC } }),
@@ -463,6 +521,7 @@ export function realDeviationExprFor(classified: boolean): Prisma.InputJsonObjec
     $and: [
       { $ne: ["$ghost", true] },
       { $ne: ["$source", NO_DELAY_SOURCE] },
+      { $ne: [`$${DEPARTURE_FIELD}`, true] },
       ...(classified
         ? []
         : [

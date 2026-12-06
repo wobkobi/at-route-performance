@@ -4,6 +4,7 @@
 import { flagKey, flagStages } from "@/lib/data/flag-stages";
 import { aggregateRows, dateWindow, toIso, type BsonDate } from "@/lib/data/raw";
 import { prisma, runCommand, throwOnWriteErrors } from "@/lib/db";
+import { realDeviationMatchFor, unclassifiedRunLevelStages } from "@/lib/deviation";
 import {
   nzServiceDayRange,
   serviceDayClockInstant,
@@ -97,11 +98,20 @@ export function flagsDueBefore<T extends Pick<FlagRow, "tripId" | "startTime">>(
  * count a guess. This covers today and, until the run tail ends three hours past the
  * boundary, yesterday's tail too; once the scan window has passed, as it has by the nightly
  * run, the clip changes nothing.
+ *
+ * A day the ghost pass has not reached yet gets the same stand-ins the boards use: the
+ * magnitude guard and the per-run level rule (see {@link unclassifiedRunLevelStages}), so a
+ * bus filed under another run's trip id does not judge that run's ends.
  * @param date - Service date (`YYYY-MM-DD`).
  * @param now - The present, injectable for tests.
+ * @param classified - Whether the day's ghost pass has run.
  * @returns The pipeline stages.
  */
-export function tripEndsPipeline(date: string, now: Date = new Date()): object[] {
+export function tripEndsPipeline(
+  date: string,
+  now: Date = new Date(),
+  classified = true,
+): object[] {
   const { start } = serviceDayScanRange(date);
   return [
     {
@@ -109,10 +119,12 @@ export function tripEndsPipeline(date: string, now: Date = new Date()): object[]
         scheduledAt: dateWindow({ start, end: judgingCutoff(date, now) }),
         actualAt: { $lt: { $date: now.toISOString() } },
         serviceDate: date,
+        ...realDeviationMatchFor(classified, { departures: true }),
+        // After the spread, whose own `source` test is looser.
         source: "AT_GTFSRT",
-        ghost: { $ne: true },
       },
     },
+    ...unclassifiedRunLevelStages(classified),
     {
       $group: {
         _id: "$tripId",
@@ -270,14 +282,16 @@ export function staleTallyDelete(
  * cancellations of trips already due. The backfill's dry run prints this without writing.
  * @param date - Service date (`YYYY-MM-DD`).
  * @param now - The present, injectable for tests.
+ * @param classified - Whether the day's ghost pass has run.
  * @returns Counts per route id.
  */
 export async function tripPunctualityOfDay(
   date: string,
   now: Date = new Date(),
+  classified = true,
 ): Promise<Map<string, PunctualityCounts>> {
   const [trips, flagRows] = await Promise.all([
-    aggregateRows<TripEndsRow>("ArrivalEvent", tripEndsPipeline(date, now)),
+    aggregateRows<TripEndsRow>("ArrivalEvent", tripEndsPipeline(date, now, classified)),
     prisma.cancelledTrip.findMany({
       where: { serviceDate: date },
       select: {

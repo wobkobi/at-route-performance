@@ -69,8 +69,12 @@ export function onTimeWindowSentence(mode?: string): string {
   return `On time means ${onTimeWindowPhrase(mode)}${ferries}. Early and late are both off schedule. ${ON_TIME_WINDOW_NOTE}`;
 }
 
-/** The caption under a board ranked on how far off schedule a route ran. */
-export const ON_TIME_CAPTION = onTimeWindowSentence();
+/**
+ * The caption under a board ranked on how far off schedule a route ran. Its
+ * colours report direction only, so it says so before naming the window the
+ * reliable board beside it counts against.
+ */
+export const OFF_SCHEDULE_CAPTION = `Ranked by average time off the timetable, either way; the colour shows which way. ${onTimeWindowSentence()}`;
 
 /**
  * Caption for the reliable board, whose column is the on-time share itself.

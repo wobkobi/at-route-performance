@@ -40,7 +40,7 @@ import { ShameOfDay } from "@/components/shame/ShameOfDay";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { startVehicleCounts, VehicleCards, VehiclesHeading } from "@/components/VehiclesSection";
 import { labelOf, labelsOf } from "@/lib/collections";
-import { ON_TIME_CAPTION, ON_TIME_SHARE_CAPTION, SITE_DESCRIPTION } from "@/lib/copy";
+import { OFF_SCHEDULE_CAPTION, ON_TIME_SHARE_CAPTION, SITE_DESCRIPTION } from "@/lib/copy";
 import {
   getCancelledByRoute,
   getCancelledCount,
@@ -665,7 +665,7 @@ export default async function Home({
             accentClass="text-at-ink"
             rows={offSchedule.slice(0, BOARD_SIZE)}
             metric="delay"
-            caption={ON_TIME_CAPTION}
+            caption={OFF_SCHEDULE_CAPTION}
             cancelled={cancelledByRoute}
             routeParams={routeParams}
             total={offSchedule.length}

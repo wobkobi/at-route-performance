@@ -72,11 +72,12 @@ describe("vehicleSetsPipeline", () => {
   it("reads the day's classified, digits-only vehicles and their Auckland hours per route", () => {
     const { start, end } = nzServiceDayRange("2026-10-02");
     const [match, perVehicle, perRoute] = vehicleSetsPipeline("2026-10-02");
-    // Classified: the ghost and no-delay exclusions, and no unclassified deviation bound.
+    // Classified: the ghost and no-delay exclusions, no unclassified deviation bound, and
+    // departures kept, since a vehicle leaving its first stop was due that hour.
     expect(match).toEqual({
       $match: {
         scheduledAt: { $gte: { $date: start.toISOString() }, $lt: { $date: end.toISOString() } },
-        ...realDeviationMatchFor(true),
+        ...realDeviationMatchFor(true, { departures: true }),
         vehicleId: { $regex: "^[0-9]+$" },
       },
     });

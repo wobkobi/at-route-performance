@@ -29,6 +29,7 @@ import {
 } from "@/lib/db";
 import {
   arrivalWriteStages,
+  isOriginDeparture,
   isPrediction,
   NO_DELAY_SOURCE,
   type ArrivalWrite,
@@ -57,11 +58,14 @@ import {
   type SpooledWrite,
 } from "@/lib/feed/ingest-spool";
 import { pollMemo } from "@/lib/feed/poll-memo";
+import { tripStopEnds, type TripStopEnds } from "@/lib/feed/trip-stop-ends";
 import { fetchVehicleSnapshot, type VehicleSnapshot } from "@/lib/feed/vehicles";
 import { recordFleet } from "@/lib/store/fleet";
 import { recordOffRouteSightings } from "@/lib/store/off-route";
 import { recordStopClosures } from "@/lib/store/stop-closures";
 import { cancelledServiceDate, runServiceDate } from "@/lib/time/run-day";
+import { nzServiceDayRange, serviceDayClockInstant } from "@/lib/time/service-day";
+import { tripIdStartSeconds } from "@/lib/trip/id";
 import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 
@@ -619,6 +623,34 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
     }
 
+    // D) Mark each trip's departure from its first stop, which every share
+    // leaves out (see realDeviationMatchFor). Best-effort, like the steps after
+    // the writes: a failed or late lookup leaves this poll's rows unmarked, and
+    // the next poll's write of the same visit, now marked, differs from the
+    // memo's and goes out.
+    const ends = hold.down
+      ? new Map<string, TripStopEnds>()
+      : await beforeDeadline(() => tripStopEnds(stopRows.map((r) => r.tripId)), hold)
+          .then((m) => (m === LATE ? new Map<string, TripStopEnds>() : m))
+          .catch((err: unknown) => {
+            noteOutage(hold, err);
+            console.warn("[INGEST] Trip stop ends read failed", {
+              error: err instanceof Error ? err.message : String(err),
+            });
+            return new Map<string, TripStopEnds>();
+          });
+    for (const r of stopRows) {
+      const sec = tripIdStartSeconds(r.tripId);
+      const startMs =
+        sec === null || !r.serviceDate
+          ? null
+          : serviceDayClockInstant(nzServiceDayRange(r.serviceDate).start, sec).getTime();
+      const scheduledMs = new Date(r.scheduledAt).getTime();
+      if (isOriginDeparture(r.stopId, scheduledMs, ends.get(r.tripId), startMs)) {
+        r.departure = true;
+      }
+    }
+
     // Upsert per stop visit so a revised prediction replaces the earlier row
     // rather than inserting a duplicate alongside it. The key fields stay
     // extended JSON in the query; the value fields become the ArrivalWrite the
@@ -635,6 +667,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         cars: r.cars ?? undefined,
         source: r.source ?? undefined,
         serviceDate: r.serviceDate ?? undefined,
+        departure: r.departure ?? undefined,
         polledAtMs: pollAt.getTime(),
       },
     }));

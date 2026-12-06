@@ -239,12 +239,19 @@ export const OFF_SCHEDULE_BAR_CLASS: Record<OffScheduleTone, string> = {
  * @param absSec - Average absolute deviation in seconds, or null to fall back
  *   to the signed value's magnitude.
  * @param mode - Route mode, for the on-time window behind the colour.
+ * @param options - Formatting options.
+ * @param options.toneBy - What the colour reports. "band" (the default) bands
+ *   the average against the on-time window, as a map pin does. "direction"
+ *   reports only which way the row leaned, for a board ranked "Most
+ *   off-schedule": an average inside the window can still hide half its
+ *   arrivals running over 5m late, so an on-time colour there misleads.
  * @returns The text and its tone; the unknown dash when neither figure exists.
  */
 export function offScheduleValue(
   signedSec: number | null,
   absSec: number | null,
   mode: string,
+  options: { toneBy?: "band" | "direction" } = {},
 ): { text: string; tone: OffScheduleTone } {
   if (signedSec == null && absSec == null) return { text: UNKNOWN_VALUE, tone: "none" };
   const signed = signedSec ?? 0;
@@ -257,7 +264,14 @@ export function offScheduleValue(
   // first, as the text does, so two rows both reading "5m late" (299.6s and
   // 300.4s) get one colour - the one the map pin gives that run.
   const directed = signed < 0 ? -abs : abs;
-  const tone = delayBand(directed, mode);
+  const tone =
+    options.toneBy === "direction"
+      ? Math.round(directed) === 0
+        ? "ontime"
+        : directed < 0
+          ? "early"
+          : "late"
+      : delayBand(directed, mode);
   // A zero threshold names the distance even inside the window; only a run
   // that rounds to exactly 0s still reads "on time".
   return { text: formatDelay(directed, { thresholdSec: 0 }), tone };
