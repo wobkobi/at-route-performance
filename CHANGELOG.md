@@ -32,6 +32,22 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.64.1] - 2026-12-06
+
+### Fixed
+
+- The vehicle icon no longer takes the route's own colour: the plain bus blue, the Southern line red
+  and the Western line green looked like the on-time, late and early ring colours, and the yellow
+  and light blue lines were hard to see on the white marker.
+
+## [2.64.0] - 2026-12-06
+
+### Changed
+
+- Live vehicles on the route, trip, vehicle and live maps now draw their icon in dark navy, and only
+  the ring around it shows how early or late the vehicle is. The icon used to repeat the ring's
+  delay colour, so the marker said the same thing twice.
+
 ## [2.63.10] - 2026-12-06
 
 ### Changed

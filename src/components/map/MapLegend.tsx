@@ -85,7 +85,7 @@ export function MapMarkKey({
             className="fill-at-surface stroke-at-late"
             strokeWidth="3"
           />
-          <Icon x={10} y={10} size={20} className="text-at-late" />
+          <Icon x={10} y={10} size={20} className="text-at-ink" />
           <path
             d={VEHICLE_CHEVRON}
             transform="rotate(45 20 20)"

@@ -9,7 +9,7 @@ import { delayColour } from "@/lib/delay-colour";
 import type { LiveVehicle } from "@/lib/feed/vehicles";
 import { UNKNOWN_VALUE, formatDelay, formatDuration } from "@/lib/format";
 import { arrowPlacements, dropRepeatArrows, type ArrowPlacement } from "@/lib/map/line-arrows";
-import { bandColours, bandTextColours, cssVar, escapeHtml } from "@/lib/map/style";
+import { bandColours, cssVar, escapeHtml } from "@/lib/map/style";
 import { AUCKLAND_CENTRE, MAP_POLL_MS, createBaseMap, reducedMotion } from "@/lib/map/tiles";
 import { usePopupLinkRouting } from "@/lib/map/use-popup-links";
 import {
@@ -175,8 +175,6 @@ interface MapState {
   L: typeof import("leaflet");
   map: Leaflet.Map;
   colours: MapColours;
-  /** Each band's colour for a marker glyph, darker than the ring for early. */
-  glyphColours: Record<ReadingBand, string>;
   /** The route glyphs, copied from the hidden icons by label. */
   glyphs: Map<string, MarkerGlyph>;
   routeLayer: Leaflet.LayerGroup;
@@ -239,7 +237,7 @@ function syncVehicles(
   focusId: string | undefined,
   labels: VehicleLabels,
 ): void {
-  const { L, colours, glyphColours } = state;
+  const { L, colours } = state;
   const tooltip = vehicleTooltip(labels);
   const { label: glyphLabel } = glyphFor(mode, school);
   const glyph = state.glyphs.get(glyphLabel) ?? null;
@@ -259,7 +257,6 @@ function syncVehicles(
     const icon = (): Leaflet.DivIcon =>
       vehicleIcon(L, {
         ring: colours[status.band],
-        glyphColour: glyphColours[status.band],
         glyph,
         bearing,
         focus,
@@ -640,7 +637,6 @@ export default function StopMap({
         L,
         map,
         colours,
-        glyphColours: bandTextColours(),
         glyphs: readGlyphs(glyphRef.current),
         routeLayer: L.layerGroup().addTo(map),
         arrowLayer: L.layerGroup().addTo(map),

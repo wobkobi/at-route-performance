@@ -546,10 +546,10 @@ export default function LiveMap({
     if (!m || !vehicles) return;
     const { L, map, layer, renderer } = m;
     const colour = bandColours();
-    const glyphColour = bandTextColours();
+    const bandText = bandTextColours();
     // Dots in the dark early green, as the map's key shows them: the bright one
     // takes a white glyph at only 2.1:1, the dark one at 5.3:1.
-    const dotFill = { ...colour, early: glyphColour.early };
+    const dotFill = { ...colour, early: bandText.early };
     const glyphs = readGlyphs(glyphRef.current);
     const shown = vehicles.filter(
       (v) => modes.has(v.mode) && v.stored && (route === null || v.slug === route),
@@ -598,7 +598,6 @@ export default function LiveMap({
           tier === "icons"
             ? vehicleIcon(L, {
                 ring: colour[status.band],
-                glyphColour: glyphColour[status.band],
                 glyph,
                 bearing: v.bearing,
               })

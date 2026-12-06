@@ -1,11 +1,13 @@
 // src/lib/map/vehicle-marker.ts
 // The live-vehicle marker and popup both maps draw: a white disc ringed in the
-// delay colour, the route's glyph inside, a heading chevron over the ring, and
+// delay colour, the route's glyph inside in the site ink, a heading chevron
+// over the ring, and
 // one popup layout, so a bus reads the same on the live map and on a route map.
 
 import { escapeHtml } from "@/lib/map/style";
 import { operatorHref, type Operator } from "@/lib/operators";
 import { routeHref, vehicleHref } from "@/lib/page/hrefs";
+import { PALETTE } from "@/lib/palette";
 import { liveRunHref, vehicleName } from "@/lib/vehicle/detail";
 import type * as Leaflet from "leaflet";
 
@@ -44,8 +46,6 @@ export const VEHICLE_CHEVRON = "M20 0.75 L27.5 10 L20 7 L12.5 10 Z";
 export interface VehicleMarkerOptions {
   /** Ring and chevron colour: the band's bright mark colour. */
   ring: string;
-  /** Glyph colour: the band's text colour, darker where the ring's is too pale for a glyph. */
-  glyphColour: string;
   /** The route's glyph, or null to draw the ring alone. */
   glyph: MarkerGlyph | null;
   /** Compass heading in degrees (0 = north), or null when the feed gave none. */
@@ -57,7 +57,9 @@ export interface VehicleMarkerOptions {
 /**
  * The marker's SVG. The glyph is nested as its own `<svg>` so its viewBox scales
  * it into the 20x20 middle of the disc whatever its shape, centred along its
- * shorter side. The chevron is drawn last with a white edge, so the ring cannot
+ * shorter side, always in the site ink: route colours (the plain bus blue, the
+ * Southern line red, the Western line green) would pass for delay colours, so
+ * the ring is the only colour that speaks. The chevron is drawn last with a white edge, so the ring cannot
  * hide it and it reads over any tile; no chevron means the feed gave no heading.
  * A focused marker's halo fills the rest of the 40px box behind the disc.
  * @param o - Marker options.
@@ -68,7 +70,7 @@ export function vehicleMarkerHtml(o: VehicleMarkerOptions): string {
     ? `<circle cx="20" cy="20" r="19.5" fill="${o.ring}" fill-opacity="0.3"/>`
     : "";
   const glyph = o.glyph
-    ? `<svg x="10" y="10" width="20" height="20" viewBox="${o.glyph.viewBox}" fill="${o.glyphColour}">${o.glyph.body}</svg>`
+    ? `<svg x="10" y="10" width="20" height="20" viewBox="${o.glyph.viewBox}" fill="${PALETTE.ink}">${o.glyph.body}</svg>`
     : "";
   const arrow =
     o.bearing == null
