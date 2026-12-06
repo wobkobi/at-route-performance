@@ -53,7 +53,7 @@ export function toDayClosure(row: StopClosure, range: DateRange): DayClosure {
  * @param rawToCanon - Raw stop id > the station id the diagram draws it as.
  * @returns The ids and their stations' other platforms.
  */
-function stationStopIds(
+export function stationStopIds(
   stopIds: readonly string[],
   rawToCanon: ReadonlyMap<string, string>,
 ): Set<string> {

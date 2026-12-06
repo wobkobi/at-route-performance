@@ -35,6 +35,8 @@ export interface DayRun {
   start: number;
   /** Distinct stops with a real arrival. */
   stops: number;
+  /** Those stops' ids, when known: lets a flag leave out the stops closed while it was due. */
+  stopIds?: readonly string[] | undefined;
 }
 
 /** A flagged trip on the day. */
@@ -46,6 +48,12 @@ export interface DayFlag {
   /** Scheduled start, epoch ms, or null when it cannot be told. */
   start: number | null;
   stage: CancellationStage;
+  /**
+   * Stops a closure had shut when the trip was due (see closesStops in lib/strip/marks.ts). A
+   * rider was told not to wait there, and rule 26 already leaves the stops' readings out, so
+   * the trip is not charged for them either.
+   */
+  closedStops?: ReadonlySet<string> | undefined;
 }
 
 /** What a route's cancellations add to its figures. */
@@ -82,7 +90,9 @@ export interface FlaggedTripPenalty extends TripPenalty {
  * trip's stop count is the median of the same-direction runs, or of every run on
  * the route when that direction recorded none, since a cancelled trip leaves no
  * count of its own. A flag with no scheduled start, or on a route with no runs
- * to measure against, adds nothing.
+ * to measure against, adds nothing. A flag carrying closed stops counts each
+ * run's stops less those, so a trip AT cancelled for an announced closure is
+ * charged only at the stops still open (none, when the whole route was shut).
  *
  * On a day still under way, a run with no readings yet may be the next trip, so
  * a flag that finds none is left out until the cap has passed since its start:
@@ -122,8 +132,13 @@ export function riderWaitPenalties(
     const unflagged = (key: string): DayRun[] =>
       (groups.get(key) ?? []).filter((r) => !flaggedIds.has(r.tripId));
     const sameWay = unflagged(`${f.route}|${f.direction ?? "*"}`);
+    const closed = f.closedStops;
     const mid = median(
-      (sameWay.length > 0 ? sameWay : unflagged(`${f.route}|*`)).map((r) => r.stops),
+      (sameWay.length > 0 ? sameWay : unflagged(`${f.route}|*`)).map((r) =>
+        closed && closed.size > 0 && r.stopIds
+          ? r.stopIds.filter((s) => !closed.has(s)).length
+          : r.stops,
+      ),
     );
     if (mid === null) continue;
     // Rounded to a whole stop.
