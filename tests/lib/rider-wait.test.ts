@@ -91,6 +91,21 @@ describe("riderWaitPenalties", () => {
     const { trips } = riderWaitPenalties(runs, [flag("x", 25, "before", { direction: null })]);
     expect(trips.x?.waitSec).toBe(300);
   });
+
+  it("never takes a run the other way as the next trip", () => {
+    // Nothing else ran in direction 2: the wait is the cap, and the stop count
+    // comes from the route's other runs.
+    const { trips } = riderWaitPenalties(runs, [flag("x", 5, "before", { direction: 2 })]);
+    expect(trips.x).toMatchObject({ waitSec: WAIT_CAP_SEC, events: 20 });
+  });
+
+  it("defers a live flag with no next trip yet until the cap has passed", () => {
+    const late = [flag("late", 25)];
+    expect(riderWaitPenalties(runs, late, T0 + 40 * MIN).trips.late).toBeUndefined();
+    expect(riderWaitPenalties(runs, late, T0 + 90 * MIN).trips.late?.waitSec).toBe(WAIT_CAP_SEC);
+    // A next trip already read is charged at once.
+    expect(riderWaitPenalties(runs, [flag("x", 5)], T0 + 6 * MIN).trips.x?.waitSec).toBe(300);
+  });
 });
 
 describe("penaltiesInHours", () => {

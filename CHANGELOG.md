@@ -32,6 +32,16 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.63.6] - 2026-12-06
+
+### Fixed
+
+- A cancelled run's wait was timed to the next run's first recorded arrival, which can be minutes
+  after it was due, or to a run going the other way, so riders were charged too little (a route 92
+  cancellation came out at 2 seconds). The next run is now taken from the trip's own scheduled
+  start, in the same direction only. On today's figures a cancellation with no later run due yet is
+  held back until the next run is due, rather than charged the full hour straight away.
+
 ## [2.63.5] - 2026-12-06
 
 ### Fixed
