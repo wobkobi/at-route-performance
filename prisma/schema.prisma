@@ -140,6 +140,10 @@ model ArrivalEvent {
   // run - AT's trip_id block reuse, not a real delay (see lib/deviation.ts).
   // Absent until that day is classified; rows are flagged, never deleted.
   ghost        Boolean?
+  // Set at ingest on the reading taken as a trip left its first stop: a
+  // departure, kept for the trip measures but out of every arrival share and
+  // average (see realDeviationMatchFor). Absent on every other reading.
+  departure    Boolean?
 
   route Route @relation(fields: [routeId], references: [id])
   stop  Stop  @relation(fields: [stopId], references: [id])

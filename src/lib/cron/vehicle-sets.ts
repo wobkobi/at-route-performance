@@ -36,7 +36,7 @@ interface VehicleSetRow {
 export function dayVehiclesMatch(window: BsonWindow, classified: boolean): Record<string, unknown> {
   return {
     scheduledAt: window,
-    ...realDeviationMatchFor(classified),
+    ...realDeviationMatchFor(classified, { departures: true }),
     vehicleId: { $regex: "^[0-9]+$" },
   };
 }

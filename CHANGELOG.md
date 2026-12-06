@@ -32,6 +32,20 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.63.7] - 2026-12-06
+
+### Fixed
+
+- Two kinds of reading no longer count towards on-time shares and averages. The first is a run filed
+  under the wrong trip by AT, which today and other unsummarised days still counted: a bus that ran
+  the 13:20 on time but was filed as the 14:20 pushed route 396 to 7 minutes late on 5 Dec. Those
+  readings are now dropped the same way the nightly check drops them. The second is a trip's
+  departure from its first stop. A bus waiting at its terminus to leave on the minute was on time
+  93% of the time against 60% at every stop after, which lifted the network's on-time share by about
+  1.4 points. Ingest now marks those readings; the trip measures and timelines still use them. The
+  hourly figures behind the hours filter also count only real readings, so cancellations are no
+  longer spread over readings that were thrown out.
+
 ## [2.63.6] - 2026-12-06
 
 ### Fixed

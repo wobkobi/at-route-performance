@@ -70,12 +70,11 @@ export const CATCH_UP_MAX_DAYS = 3;
 
 /**
  * The aggregation that rolls a service day up per route. The initial `$match`
- * carries no deviation filter, so every event contributes to the `events`
- * count and a route with ghost readings is not pushed below the rankings
- * threshold. Everything computed from the readings - the averages and all three
- * rates - counts only the real ones through the same `$cond` guard, and divides
- * by the real-reading count rather than by `events`, so a run the nightly pass
- * hid cannot move a route's on-time figure. With the day classified (its ghost
+ * carries no deviation filter; the real readings are picked out by one `$cond`
+ * guard instead. Every stored figure - `events`, the averages and all three
+ * rates - counts only those, so a run the nightly pass hid moves neither a
+ * route's on-time figure nor its place against the rankings threshold, and a
+ * summary day reads the same as the live scan of the day. With the day classified (its ghost
  * pass has just run) the guard drops the magnitude bound, so a genuine
  * three-hour delay counts.
  * Routes missing from the static Route collection (seen in realtime before the

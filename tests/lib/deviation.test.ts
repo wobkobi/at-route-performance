@@ -5,6 +5,7 @@ import {
   arrivalWriteStages,
   GHOST_GAP_SEC,
   isGhostDeviation,
+  isOriginDeparture,
   isPrediction,
   NO_DELAY_SOURCE,
   realDeviationExprFor,
@@ -138,12 +139,14 @@ describe("real-reading filters", () => {
     expect(realDeviationMatchFor(false)).toEqual({
       ghost: { $ne: true },
       source: { $ne: NO_DELAY_SOURCE },
+      departure: { $ne: true },
       deviationSec: { $gte: -UNCLASSIFIED_LIMIT_SEC, $lte: UNCLASSIFIED_LIMIT_SEC },
     });
     expect(realDeviationExprFor(false)).toEqual({
       $and: [
         { $ne: ["$ghost", true] },
         { $ne: ["$source", NO_DELAY_SOURCE] },
+        { $ne: ["$departure", true] },
         { $gte: ["$deviationSec", -UNCLASSIFIED_LIMIT_SEC] },
         { $lte: ["$deviationSec", UNCLASSIFIED_LIMIT_SEC] },
       ],
@@ -154,10 +157,40 @@ describe("real-reading filters", () => {
     expect(realDeviationMatchFor(true)).toEqual({
       ghost: { $ne: true },
       source: { $ne: NO_DELAY_SOURCE },
+      departure: { $ne: true },
     });
     expect(realDeviationExprFor(true)).toEqual({
-      $and: [{ $ne: ["$ghost", true] }, { $ne: ["$source", NO_DELAY_SOURCE] }],
+      $and: [
+        { $ne: ["$ghost", true] },
+        { $ne: ["$source", NO_DELAY_SOURCE] },
+        { $ne: ["$departure", true] },
+      ],
     });
+  });
+
+  it("keeps first-stop departures only when asked", () => {
+    expect(realDeviationMatchFor(true, { departures: true })).toEqual({
+      ghost: { $ne: true },
+      source: { $ne: NO_DELAY_SOURCE },
+    });
+  });
+});
+
+describe("isOriginDeparture", () => {
+  const ends = { firstStopId: "a", lastStopId: "z" };
+  const loop = { firstStopId: "a", lastStopId: "a" };
+  const T = Date.UTC(2026, 11, 5, 20, 0, 0);
+
+  it("marks a reading at the first stop and no other", () => {
+    expect(isOriginDeparture("a", T + 5 * 60_000, ends, T)).toBe(true);
+    expect(isOriginDeparture("b", T, ends, T)).toBe(false);
+    expect(isOriginDeparture("a", T, undefined, T)).toBe(false);
+  });
+
+  it("on a loop, marks only the visit due at the trip's start", () => {
+    expect(isOriginDeparture("a", T + 30_000, loop, T)).toBe(true);
+    expect(isOriginDeparture("a", T + 45 * 60_000, loop, T)).toBe(false);
+    expect(isOriginDeparture("a", T, loop, null)).toBe(false);
   });
 });
 

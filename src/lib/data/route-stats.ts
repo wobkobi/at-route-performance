@@ -8,7 +8,7 @@ import { getRiderWaitOfDates, getRouteRiderWait } from "@/lib/data/rider-wait";
 import { closedArrivalsStages } from "@/lib/data/route-closures";
 import { routeIdsForSlug } from "@/lib/data/routes";
 import { prisma } from "@/lib/db";
-import { realDeviationMatchFor } from "@/lib/deviation";
+import { realDeviationMatchFor, unclassifiedRunLevelStages } from "@/lib/deviation";
 import { unstable_cache } from "@/lib/mem-cache";
 import { earlySingleModeSum, lateSum, onTimeSingleModeSum } from "@/lib/on-time";
 import { applyPenalty, penaltyForRoute } from "@/lib/rider-wait";
@@ -109,30 +109,39 @@ async function queryRouteStats(
   // Single route, so the mode is fixed: use its asymmetric on-time window.
   const mode = route?.mode ?? "BUS";
 
-  // The hour test is an $expr, so it cannot use an index - but it only ever
-  // sees the rows the routeId + scheduledAt bounds already let through, so it
-  // costs a comparison per surviving row and no extra scan. The hours are
-  // listed out rather than compared as a range because a range may wrap past
-  // midnight, which would otherwise need two branches.
   const match = {
     routeId: { $in: routeIds },
     scheduledAt: scheduledAtWindow({ start, end }),
     ...realDeviationMatchFor(classified),
-    ...(p.hours
-      ? {
-          $expr: {
-            $in: [{ $hour: { date: "$scheduledAt", timezone: NZ_TZ } }, hoursInRange(p.hours)],
-          },
-        }
-      : {}),
   };
   // Rule 26, as the diagram applies it: arrivals timed at a stop while it was
   // closed leave the strip and the stop table too, so the three agree.
   const closed = await closedArrivalsStages(routeIds, { start, end });
-
-  const summaryResult = await aggregateRows<RouteSummary>("ArrivalEvent", [
+  // The readings both aggregations count. On an unclassified window the
+  // per-run level rule runs over whole runs before the hour cut, so the boards
+  // and this page drop the same readings. The hour test is an $expr and cannot
+  // use an index, but it only sees the rows the routeId + scheduledAt bounds let
+  // through. Hours are listed rather than compared as a range, since a range
+  // may wrap past midnight.
+  const readings = [
     { $match: match },
     ...closed,
+    ...unclassifiedRunLevelStages(classified),
+    ...(p.hours
+      ? [
+          {
+            $match: {
+              $expr: {
+                $in: [{ $hour: { date: "$scheduledAt", timezone: NZ_TZ } }, hoursInRange(p.hours)],
+              },
+            },
+          },
+        ]
+      : []),
+  ];
+
+  const summaryResult = await aggregateRows<RouteSummary>("ArrivalEvent", [
+    ...readings,
     {
       $group: {
         _id: null,
@@ -165,8 +174,7 @@ async function queryRouteStats(
   ]);
 
   const byStopResult = await aggregateRows<RouteByStop>("ArrivalEvent", [
-    { $match: match },
-    ...closed,
+    ...readings,
     {
       $group: {
         _id: "$stopId",
@@ -264,7 +272,7 @@ function measuredRouteStats(p: RouteStatsParams, range: DateRange): Promise<Rout
   return cachedForRange(
     (classified) => queryRouteStats(p, range, classified),
     [
-      "route-stats-v2",
+      "route-stats-v3",
       p.routeId,
       range.start.toISOString(),
       range.end.toISOString(),
@@ -409,6 +417,9 @@ export async function getRouteDailyStats(
           select: { mode: true },
         });
         const mode = route?.mode ?? "BUS";
+        // Closed stops and the per-run level rule, as the day's own page and
+        // the boards apply them, so a live cell reads what the day view does.
+        const closed = await closedArrivalsStages(routeIds, live);
         const res = await aggregateRows<Omit<RouteDay, "date"> & { _id: string }>("ArrivalEvent", [
           {
             $match: {
@@ -422,6 +433,8 @@ export async function getRouteDailyStats(
               ...realDeviationMatchFor(false),
             },
           },
+          ...closed,
+          ...unclassifiedRunLevelStages(false),
           {
             $group: {
               _id: "$serviceDate",
@@ -452,7 +465,7 @@ export async function getRouteDailyStats(
       }
       return mergeRouteDays(days);
     },
-    ["route-daily-stats", routeId, from?.toISOString() ?? "", to?.toISOString() ?? ""],
+    ["route-daily-stats-v2", routeId, from?.toISOString() ?? "", to?.toISOString() ?? ""],
     range,
     LIVE_DAY_REVALIDATE,
   );

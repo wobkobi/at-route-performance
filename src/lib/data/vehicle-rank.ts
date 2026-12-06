@@ -5,7 +5,7 @@ import { aggregateRows } from "@/lib/data/raw";
 import { getRouteModeMap } from "@/lib/data/routes";
 import { type ShameFilter, worstStopRouteIds } from "@/lib/data/shame-filter";
 import { prisma } from "@/lib/db";
-import { realDeviationMatchFor } from "@/lib/deviation";
+import { realDeviationMatchFor, unclassifiedRunLevelStages } from "@/lib/deviation";
 import type { MapStop } from "@/lib/route/view";
 import {
   type DateRange,
@@ -42,13 +42,14 @@ function cachedVehicleWorkOfDay(
       // Feed ids are all digits, the same rule as the home page's vehicle counts.
       const match: Record<string, unknown> = {
         scheduledAt: scheduledAtWindow(nzServiceDayRange(date)),
-        ...realDeviationMatchFor(classified),
+        ...realDeviationMatchFor(classified, { departures: true }),
         vehicleId: { $regex: "^[0-9]+$" },
       };
       if (routeIds) match.routeId = { $in: routeIds };
       const [res, modeOf] = await Promise.all([
         aggregateRows<RawVehicleDay>("ArrivalEvent", [
           { $match: match },
+          ...unclassifiedRunLevelStages(classified, ["vehicleId", "actualAt"]),
           {
             $group: {
               _id: { v: "$vehicleId", t: "$tripId" },
@@ -90,7 +91,7 @@ function cachedVehicleWorkOfDay(
       }
       return rows;
     },
-    ["vehicle-work-of-day", date, mode ?? "all", schools],
+    ["vehicle-work-of-day-v2", date, mode ?? "all", schools],
     date,
     revalidate,
   );
@@ -154,7 +155,7 @@ export function getVehicleRunsOfDay(
           {
             $match: {
               scheduledAt: scheduledAtWindow(nzServiceDayRange(date)),
-              ...realDeviationMatchFor(classified),
+              ...realDeviationMatchFor(classified, { departures: true }),
               vehicleId,
             },
           },
@@ -237,7 +238,7 @@ export function getVehicleDayMap(
           {
             $match: {
               scheduledAt: scheduledAtWindow(nzServiceDayRange(date)),
-              ...realDeviationMatchFor(classified),
+              ...realDeviationMatchFor(classified, { departures: true }),
               vehicleId,
             },
           },

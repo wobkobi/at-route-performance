@@ -14,7 +14,7 @@ import { aggregateRows, dateWindow } from "@/lib/data/raw";
 import { getRiderWaitOfDates } from "@/lib/data/rider-wait";
 import { getRouteGeography } from "@/lib/data/route-areas";
 import { networkClosedArrivalsMatch } from "@/lib/data/route-closures";
-import { NO_DELAY_SOURCE, realDeviationExprFor } from "@/lib/deviation";
+import { NO_DELAY_SOURCE, realDeviationExprFor, unclassifiedRunLevelStages } from "@/lib/deviation";
 import type { Mode } from "@/lib/mode";
 import {
   earlyTwoCounts,
@@ -68,7 +68,7 @@ const ROUTE_LOOKUP = [
 /**
  * The stage that turns per-route counts into a ranking row, shared by the
  * hourly-summary read and the live scan so the two cannot disagree. Both arrive
- * here with the route, `events`, `plausible`, the two deviation sums and the
+ * here with the route, `plausible`, the two deviation sums and the
  * three counts, the on-time and early ones already picked by mode.
  */
 const ROW_PROJECT = {
@@ -79,7 +79,10 @@ const ROW_PROJECT = {
     longName: "$route.longName",
     mode: "$route.mode",
     colour: "$route.colour",
-    events: 1,
+    // Real readings only, as the daily rollup stores `events`: a penalty folded
+    // in by event weight, or a day folded with others, must weigh the readings
+    // the averages were taken over, not the ghost rows beside them.
+    events: "$plausible",
     avg_delay_sec: round1Expr({ $divide: ["$sum_delay", { $max: [1, "$plausible"] }] }),
     avg_abs_delay_sec: round1Expr({ $divide: ["$sum_abs", { $max: [1, "$plausible"] }] }),
     on_time_pct: pctOfExpr("$on_time"),
@@ -123,7 +126,6 @@ function hourlySummaryRows(range: DateRange, hours: number[]): Promise<RouteRow[
     {
       $group: {
         _id: "$routeId",
-        events: { $sum: "$events" },
         plausible: { $sum: "$plausible" },
         sum_delay: { $sum: "$sumDelaySec" },
         sum_abs: { $sum: "$sumAbsDelaySec" },
@@ -140,7 +142,9 @@ function hourlySummaryRows(range: DateRange, hours: number[]): Promise<RouteRow[
 /**
  * One day's rows over some hours, scanned live from ArrivalEvent. The hour test
  * is an `$expr` and cannot use an index, but it only sees the rows the
- * `scheduledAt` bounds already let through (see route-stats.ts). Readings at a
+ * `scheduledAt` bounds already let through (see route-stats.ts). It follows the
+ * per-run level rule (see {@link unclassifiedRunLevelStages}), so a run's level
+ * comes from the whole run, not the part of it inside the hours. Readings at a
  * closed stop stay out, as the hourly rollup leaves them out.
  * @param range - The service-day window.
  * @param hours - The Auckland clock hours to keep.
@@ -159,14 +163,14 @@ async function liveHourRows(
       $match: {
         scheduledAt: scheduledAtWindow(range),
         source: { $ne: NO_DELAY_SOURCE },
-        $expr: { $in: [{ $hour: { date: "$scheduledAt", timezone: NZ_TZ } }, hours] },
         ...closed,
       },
     },
+    ...unclassifiedRunLevelStages(classified),
+    { $match: { $expr: { $in: [{ $hour: { date: "$scheduledAt", timezone: NZ_TZ } }, hours] } } },
     {
       $group: {
         _id: "$routeId",
-        events: { $sum: 1 },
         plausible: { $sum: { $cond: [plausible, 1, 0] } },
         sum_delay: { $sum: { $cond: [plausible, "$deviationSec", 0] } },
         sum_abs: { $sum: { $cond: [plausible, { $abs: "$deviationSec" }, 0] } },
@@ -197,7 +201,7 @@ function hourRowsOfDay(date: string, hours: HourRange, revalidate: number): Prom
       classified && (await hasHourlyRows(range))
         ? hourlySummaryRows(range, hourSet)
         : liveHourRows(range, hourSet, classified),
-    ["hour-rankings-day", date, hourRangeParam(hours) ?? "all"],
+    ["hour-rankings-day-v3", date, hourRangeParam(hours) ?? "all"],
     date,
     revalidate,
   );

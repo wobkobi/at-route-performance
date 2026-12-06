@@ -83,8 +83,9 @@ async function storedPunctuality(range: DateRange, todayStart: Date): Promise<St
  */
 function liveDayPunctuality(date: string, revalidate: number): Promise<RoutePunctuality> {
   return cachedForDay(
-    async () => Object.fromEntries(await tripPunctualityOfDay(date)),
-    ["trip-punctuality-day", date, String(revalidate)],
+    async (classified) =>
+      Object.fromEntries(await tripPunctualityOfDay(date, new Date(), classified)),
+    ["trip-punctuality-day-v2", date, String(revalidate)],
     date,
     revalidate,
   );

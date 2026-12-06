@@ -85,7 +85,8 @@ function riderWaitOfDay(date: string, revalidate: number): Promise<DayRiderWait>
           $match: {
             routeId: { $in: routeIds },
             scheduledAt: dateWindow(range),
-            ...realDeviationMatchFor(classified),
+            // Departures too: a run that left its first stop served it.
+            ...realDeviationMatchFor(classified, { departures: true }),
           },
         },
         {

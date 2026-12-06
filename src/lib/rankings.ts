@@ -167,9 +167,10 @@ export function deriveOffSchedule(rows: RouteRow[], options: OffScheduleOptions)
   } else if (options.direction === "early") {
     eligible = eligible.filter((r) => (r.avg_delay_sec as number) < 0);
   }
-  // avg_abs_delay_sec is the average of |delay| per trip, which captures routes
-  // that are unreliable in both directions (e.g. sometimes very early, sometimes
-  // very late) even when their signed average is near zero.
+  // avg_abs_delay_sec is the average of |delay| over every arrival reading (a
+  // 30-stop trip weighs 30 times), which catches routes unreliable both ways,
+  // sometimes very early and sometimes very late, even when their signed
+  // average is near zero.
   return [...eligible]
     .sort((a, b) => {
       const scoreA = a.avg_abs_delay_sec ?? Math.abs(a.avg_delay_sec as number);

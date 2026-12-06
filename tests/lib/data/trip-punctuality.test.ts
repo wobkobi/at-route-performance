@@ -117,10 +117,10 @@ describe("getTripPunctuality", () => {
     await getTripPunctuality(WINDOW, 3600);
     await getTripPunctuality(TODAY, 120);
     expect(dayKeys).toEqual([
-      ["trip-punctuality-day", "2026-10-05", "120"],
-      ["trip-punctuality-day", "2026-10-03", "300"],
-      ["trip-punctuality-day", "2026-10-04", "300"],
-      ["trip-punctuality-day", "2026-10-05", "120"],
+      ["trip-punctuality-day-v2", "2026-10-05", "120"],
+      ["trip-punctuality-day-v2", "2026-10-03", "300"],
+      ["trip-punctuality-day-v2", "2026-10-04", "300"],
+      ["trip-punctuality-day-v2", "2026-10-05", "120"],
     ]);
   });
 
