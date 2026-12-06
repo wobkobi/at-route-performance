@@ -17,7 +17,7 @@ import {
   type TripLevel,
 } from "@/lib/cron/ghost-pass";
 import { dateWindow } from "@/lib/data/raw";
-import { GHOST_GAP_SEC, runLevelExpr } from "@/lib/deviation";
+import { GHOST_GAP_SEC, ownedLevelBestsExpr, runLevelExpr, runOwnerStages } from "@/lib/deviation";
 import {
   nzServiceDayRange,
   serviceDayClockInstant,
@@ -46,12 +46,13 @@ describe("ghostPassPipeline", () => {
   });
 
   it("keeps the signed best reading per stop and carries the whole-run rule's inputs", () => {
-    const [abs, perStop, perTrip, project] = ghostLevelStages();
+    const stages = ghostLevelStages();
+    const [abs, perStop, perTrip] = stages;
     expect(abs).toEqual({ $addFields: { absDev: { $abs: "$deviationSec" } } });
     expect(perStop).toEqual({
       $group: {
         _id: { tripId: "$tripId", stopId: "$stopId" },
-        best: { $top: { sortBy: { absDev: 1 }, output: "$deviationSec" } },
+        best: { $top: { sortBy: { absDev: 1 }, output: { d: "$deviationSec", v: "$vehicleId" } } },
         sched: { $min: "$scheduledAt" },
         route: { $min: "$routeId" },
         veh: { $min: "$vehicleId" },
@@ -62,16 +63,18 @@ describe("ghostPassPipeline", () => {
     expect(perTrip).toEqual({
       $group: {
         _id: "$_id.tripId",
-        deviations: { $push: "$best" },
+        bests: { $push: "$best" },
         firstScheduled: { $min: "$sched" },
-        minAbs: { $min: { $abs: "$best" } },
+        minAbs: { $min: { $abs: "$best.d" } },
         stops: { $sum: 1 },
         routeId: { $min: "$route" },
         vehicleId: { $min: "$veh" },
       },
     });
-    // The level comes from the shared split-aware rule, as runLevelFromBests picks in memory.
-    expect(project).toEqual({
+    // The level comes from the shared split-aware rule over the owner's bests, as
+    // runLevelFromBests over ownedLevelBests picks in memory.
+    for (const s of runOwnerStages("$bests")) expect(stages).toContainEqual(s);
+    expect(stages.at(-1)).toEqual({
       $project: {
         _id: 1,
         firstScheduled: 1,
@@ -79,7 +82,7 @@ describe("ghostPassPipeline", () => {
         stops: 1,
         routeId: 1,
         vehicleId: 1,
-        level: runLevelExpr("$deviations"),
+        level: runLevelExpr(ownedLevelBestsExpr("$bests")),
       },
     });
   });

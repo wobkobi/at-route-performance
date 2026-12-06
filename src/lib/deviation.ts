@@ -300,7 +300,7 @@ function breakEnds(cond: Prisma.InputJsonObject, end: string): Prisma.InputJsonO
  * @param bests - Expression for the array of signed per-stop deviations, such as `"$bests"`.
  * @returns The expression, evaluating to the level.
  */
-export function runLevelExpr(bests: string): Prisma.InputJsonObject {
+export function runLevelExpr(bests: string | Prisma.InputJsonObject): Prisma.InputJsonObject {
   const anchor = {
     $reduce: {
       input: "$$s",
@@ -369,6 +369,269 @@ export function isGhostDeviation(deviationSec: number, runLevel: number): boolea
   return Math.abs(deviationSec - runLevel) > GHOST_GAP_SEC;
 }
 
+/** One place's best reading of a run, with the vehicle that read it. */
+export interface RunBest {
+  /** Signed deviation, seconds. */
+  deviationSec: number;
+  vehicleId?: string | null | undefined;
+}
+
+/**
+ * Whether a vehicle id names a vehicle: an empty one is absent, as ingest stores it.
+ * @param v - The id.
+ * @returns True when it is a non-empty string.
+ */
+function namesVehicle(v: string | null | undefined): v is string {
+  return typeof v === "string" && v.length > 0;
+}
+
+/**
+ * A run's anchor: its best nearest the schedule. Ties go to the earlier side, then the lower
+ * vehicle id (none sorting first), as {@link runOwnerStages} breaks them.
+ * @param bests - The run's per-place bests.
+ * @returns The anchor, or null for an empty run.
+ */
+export function runAnchor(bests: readonly RunBest[]): RunBest | null {
+  let anchor: RunBest | null = null;
+  for (const b of bests) {
+    const d = Math.abs(b.deviationSec);
+    const a = anchor ? Math.abs(anchor.deviationSec) : 0;
+    if (
+      anchor === null ||
+      d < a ||
+      (d === a &&
+        (b.deviationSec < anchor.deviationSec ||
+          (b.deviationSec === anchor.deviationSec &&
+            (b.vehicleId ?? "") < (anchor.vehicleId ?? ""))))
+    ) {
+      anchor = b;
+    }
+  }
+  return anchor;
+}
+
+/**
+ * The vehicle a run belongs to: the one holding most of its places within
+ * {@link GHOST_GAP_SEC} of its anchor (see {@link runAnchor}), ties going to the anchor's
+ * vehicle and then the lowest id, as {@link runOwnerStages} sorts.
+ *
+ * AT files other buses' positions under a trip id as well as the one running it. When their
+ * delays chain from the real run's to an hour off (route 364 on 6 Dec 2026: the real bus +2 min,
+ * a second +14 min, a third +52 min), no neighbouring pair of bests sits {@link GHOST_GAP_SEC}
+ * apart, so {@link runLevelFromBests} sees one run and its median lands between them. Taking
+ * the level from the owner's bests (see {@link ownedLevelBests}) keeps the run's own level.
+ *
+ * Counting places rather than taking the first-scheduled bus survives a hand-over at the first
+ * stops, a stray bus read early at the terminus, and boards that drop the real bus's first-stop
+ * departure before this rule runs. Weighing only bests near the anchor keeps a bus an hour off
+ * from owning the run on numbers alone (route 162's 11:42am that day: bus 44018 an hour early).
+ * A different vehicle id alone is no sign of another bus: AT flips a run's id mid-journey and
+ * back, so readings are never dropped for it.
+ * @param bests - The run's per-place bests.
+ * @returns The owner's vehicle id, or null when no best near the anchor names one.
+ */
+export function runOwner(bests: readonly RunBest[]): string | null {
+  const anchor = runAnchor(bests);
+  if (!anchor) return null;
+  const counts = new Map<string, number>();
+  for (const b of bests) {
+    if (!namesVehicle(b.vehicleId) || isGhostDeviation(b.deviationSec, anchor.deviationSec)) {
+      continue;
+    }
+    counts.set(b.vehicleId, (counts.get(b.vehicleId) ?? 0) + 1);
+  }
+  let owner: string | null = null;
+  let most = 0;
+  for (const [v, n] of counts) {
+    const better =
+      n > most ||
+      (n === most &&
+        owner !== anchor.vehicleId &&
+        (v === anchor.vehicleId || (owner !== null && v < owner)));
+    if (better) {
+      owner = v;
+      most = n;
+    }
+  }
+  return owner;
+}
+
+/**
+ * The per-place bests a run's level comes from: the owner's and those naming no vehicle, or
+ * every one when that leaves none.
+ * @param bests - The run's per-place bests.
+ * @param owner - The run's owner from {@link runOwner}, or null when none.
+ * @returns The signed deviations to pass to {@link runLevelFromBests}.
+ */
+export function ownedLevelBests(bests: readonly RunBest[], owner: string | null): number[] {
+  const own = owner
+    ? bests.filter((b) => !namesVehicle(b.vehicleId) || b.vehicleId === owner)
+    : bests;
+  return (own.length > 0 ? own : bests).map((b) => b.deviationSec);
+}
+
+/**
+ * Aggregation test that a vehicle-id expression names a vehicle, as `namesVehicle` does.
+ * @param v - The expression.
+ * @returns The boolean expression.
+ */
+function namesVehicleExpr(v: string): Prisma.InputJsonObject {
+  return { $gt: [{ $strLenCP: { $ifNull: [v, ""] } }, 0] };
+}
+
+/**
+ * `$set` stages naming a run's owner from its per-place bests, each `{ d, v }`, as
+ * {@link runOwner} does in memory: `_anchor` is the anchor best and `_owner` the vehicle,
+ * missing when none is named.
+ * @param bests - Expression for the array, such as `"$bests"`.
+ * @returns The stages.
+ */
+export function runOwnerStages(bests: string): Prisma.InputJsonObject[] {
+  /**
+   * Magnitude of a deviation expression.
+   * @param e - The expression.
+   * @returns The `$abs` expression.
+   */
+  const abs = (e: string): Prisma.InputJsonObject => ({ $abs: e });
+  return [
+    {
+      $set: {
+        _anchor: {
+          $reduce: {
+            input: bests,
+            initialValue: null,
+            in: {
+              $cond: [
+                {
+                  $or: [
+                    { $eq: ["$$value", null] },
+                    { $lt: [abs("$$this.d"), abs("$$value.d")] },
+                    {
+                      $and: [
+                        { $eq: [abs("$$this.d"), abs("$$value.d")] },
+                        {
+                          $or: [
+                            { $lt: ["$$this.d", "$$value.d"] },
+                            {
+                              $and: [
+                                { $eq: ["$$this.d", "$$value.d"] },
+                                {
+                                  $lt: [
+                                    { $ifNull: ["$$this.v", ""] },
+                                    { $ifNull: ["$$value.v", ""] },
+                                  ],
+                                },
+                              ],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+                "$$this",
+                "$$value",
+              ],
+            },
+          },
+        },
+      },
+    },
+    {
+      $set: {
+        _owner: {
+          $let: {
+            vars: {
+              near: {
+                $filter: {
+                  input: bests,
+                  as: "b",
+                  cond: {
+                    $and: [
+                      namesVehicleExpr("$$b.v"),
+                      {
+                        $lte: [{ $abs: { $subtract: ["$$b.d", "$_anchor.d"] } }, GHOST_GAP_SEC],
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+            in: {
+              $let: {
+                vars: {
+                  top: {
+                    $first: {
+                      $sortArray: {
+                        input: {
+                          $map: {
+                            input: { $setUnion: ["$$near.v"] },
+                            as: "v",
+                            in: {
+                              v: "$$v",
+                              n: {
+                                $size: {
+                                  $filter: {
+                                    input: "$$near",
+                                    as: "b",
+                                    cond: { $eq: ["$$b.v", "$$v"] },
+                                  },
+                                },
+                              },
+                              a: { $cond: [{ $eq: ["$$v", "$_anchor.v"] }, 1, 0] },
+                            },
+                          },
+                        },
+                        sortBy: { n: -1, a: -1, v: 1 },
+                      },
+                    },
+                  },
+                },
+                in: "$$top.v",
+              },
+            },
+          },
+        },
+      },
+    },
+  ];
+}
+
+/**
+ * Aggregation form of {@link ownedLevelBests}, after {@link runOwnerStages}: the signed
+ * deviations of the owner's bests from an array of `{ d, v }`.
+ * @param bests - Expression for the array, such as `"$bests"`.
+ * @returns The expression, evaluating to an array of deviations.
+ */
+export function ownedLevelBestsExpr(bests: string): Prisma.InputJsonObject {
+  return {
+    $let: {
+      vars: {
+        own: {
+          $filter: {
+            input: bests,
+            as: "b",
+            cond: {
+              $or: [
+                { $not: [namesVehicleExpr("$_owner")] },
+                { $not: [namesVehicleExpr("$$b.v")] },
+                { $eq: ["$$b.v", "$_owner"] },
+              ],
+            },
+          },
+        },
+      },
+      in: {
+        $map: {
+          input: { $cond: [{ $gt: [{ $size: "$$own" }, 0] }, "$$own", bests] },
+          as: "b",
+          in: "$$b.d",
+        },
+      },
+    },
+  };
+}
+
 /** The reading fields {@link unclassifiedRunLevelStages} carries through to the stages after it. */
 const RUN_LEVEL_FIELDS = [
   "tripId",
@@ -387,14 +650,14 @@ const RUN_LEVEL_FIELDS = [
  * readings the trip page drops (see {@link runDeviationLevel} and
  * {@link isGhostDeviation}). Each run, keyed by trip and service date so a
  * reused trip id on another day is its own run, takes the reading nearest the
- * schedule at each stop; the level comes from those through {@link runLevelExpr}
- * (the side nearest the schedule when the run splits); and every reading more
- * than {@link GHOST_GAP_SEC} off that level goes. A classified
- * window needs none of this: the pass has already flagged those readings, so
- * the stages are empty there.
+ * schedule at each stop; the level comes from the run owner's bests (see
+ * {@link runOwner}) through {@link runLevelExpr} (the side nearest the schedule
+ * when the run splits); and every reading more than {@link GHOST_GAP_SEC} off
+ * that level goes. A classified window needs none of this: the pass has already
+ * flagged those readings, so the stages are empty there.
  *
  * Runs over the readings the caller's `$match` already let through (one
- * indexed day), two groups and an unwind: no extra collection read. Only the
+ * indexed day), two groups and two unwinds: no extra collection read. Only the
  * fields in {@link RUN_LEVEL_FIELDS} survive, plus any the caller names: the
  * `ghost` and `source` flags do not, so the real-reading guard belongs in the
  * `$match` before these stages, where it has already run.
@@ -413,7 +676,9 @@ export function unclassifiedRunLevelStages(
     {
       $group: {
         _id: { trip: "$tripId", day: "$serviceDate", stop: "$stopId" },
-        best: { $top: { sortBy: { _absDev: 1 }, output: "$deviationSec" } },
+        best: {
+          $top: { sortBy: { _absDev: 1 }, output: { d: "$deviationSec", v: "$vehicleId" } },
+        },
         readings: { $push: reading },
       },
     },
@@ -424,7 +689,8 @@ export function unclassifiedRunLevelStages(
         readings: { $push: "$readings" },
       },
     },
-    { $set: { level: runLevelExpr("$bests") } },
+    ...runOwnerStages("$bests"),
+    { $set: { level: runLevelExpr(ownedLevelBestsExpr("$bests")) } },
     { $unwind: "$readings" },
     { $unwind: "$readings" },
     {

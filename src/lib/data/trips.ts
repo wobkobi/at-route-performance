@@ -7,9 +7,11 @@ import { routeIdsForSlug } from "@/lib/data/routes";
 import { prisma } from "@/lib/db";
 import {
   isGhostDeviation,
+  ownedLevelBests,
   realDeviationExprFor,
   realDeviationMatchFor,
   runLevelFromBests,
+  runOwner,
 } from "@/lib/deviation";
 import { AtHttpError, fetchAll, getJson } from "@/lib/feed/at-static";
 import { unstable_cache } from "@/lib/mem-cache";
@@ -312,7 +314,8 @@ export async function getTripTimeline(
       // to the event nearest its own schedule (the real run), then drop anything
       // sitting a vehicle cycle off the run's own level rather than showing it
       // wildly late. Same rule the nightly pass applies (see lib/deviation.ts),
-      // reapplied here because a timeline can be read before that pass has run.
+      // reapplied here because a timeline can be read before that pass has run,
+      // the level taken from the run owner's bests as there (see runOwner).
       const bestByStop = new Map<string, TripStopRaw>();
       for (const r of res) {
         const id = stationId(r.stop_id, r.name, stationPartsOf(r));
@@ -322,7 +325,8 @@ export async function getTripTimeline(
       const chosen = [...bestByStop.values()].sort(
         (a, b) => +new Date(toIso(a.scheduled_at)) - +new Date(toIso(b.scheduled_at)),
       );
-      const runLevel = runLevelFromBests(chosen.map((r) => r.deviation_sec)) ?? 0;
+      const bests = chosen.map((r) => ({ deviationSec: r.deviation_sec, vehicleId: r.vehicle_id }));
+      const runLevel = runLevelFromBests(ownedLevelBests(bests, runOwner(bests))) ?? 0;
 
       const stops: TripStop[] = [];
       for (const r of chosen) {
@@ -350,7 +354,7 @@ export async function getTripTimeline(
         stops,
       };
     },
-    ["trip-timeline-v4", tripId, routeId, day?.start.toISOString() ?? "all"],
+    ["trip-timeline-v5", tripId, routeId, day?.start.toISOString() ?? "all"],
     // The "all" variant follows the trip's latest day and stays short-lived.
     day ?? null,
     LIVE_DAY_REVALIDATE,

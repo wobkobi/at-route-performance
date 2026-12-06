@@ -18,7 +18,7 @@
 // night whose shape could qualify.
 import { aggregateRows, dateWindow, toIso, type BsonWindow } from "@/lib/data/raw";
 import { prisma, runCommand, throwOnWriteErrors } from "@/lib/db";
-import { GHOST_GAP_SEC, runLevelExpr } from "@/lib/deviation";
+import { GHOST_GAP_SEC, ownedLevelBestsExpr, runLevelExpr, runOwnerStages } from "@/lib/deviation";
 import { SEC_PER_DAY, serviceDayClockSeconds, type DateRange } from "@/lib/time/service-day";
 import { tripIdPrefix, tripIdStartSeconds, tripIdVariantHash } from "@/lib/trip/id";
 import type { Prisma } from "@prisma/client";
@@ -266,7 +266,9 @@ interface LevelRow {
  * uniformly early run as a late one). The level comes from those per-stop
  * readings through `runLevelExpr`, the same rule `runLevelFromBests` in
  * deviation.ts applies in memory: the median of the side nearest the schedule
- * when the run splits a ghost gap apart, else the plain median.
+ * when the run splits a ghost gap apart, else the plain median. Only the run
+ * owner's bests feed it (see runOwner in deviation.ts), so other buses AT filed
+ * under the trip cannot drag the level towards their own.
  *
  * `stops` counts distinct stops rather than rows, because the per-stop group has
  * already collapsed a visit's re-reports into one best, and `minAbs` is the
@@ -286,7 +288,8 @@ export function ghostLevelStages(): Prisma.InputJsonObject[] {
     {
       $group: {
         _id: { tripId: "$tripId", stopId: "$stopId" },
-        best: { $top: { sortBy: { absDev: 1 }, output: "$deviationSec" } },
+        // One $top for both, so the vehicle is the best reading's own.
+        best: { $top: { sortBy: { absDev: 1 }, output: { d: "$deviationSec", v: "$vehicleId" } } },
         sched: { $min: "$scheduledAt" },
         route: { $min: "$routeId" },
         veh: { $min: "$vehicleId" },
@@ -295,14 +298,15 @@ export function ghostLevelStages(): Prisma.InputJsonObject[] {
     {
       $group: {
         _id: "$_id.tripId",
-        deviations: { $push: "$best" },
+        bests: { $push: "$best" },
         firstScheduled: { $min: "$sched" },
-        minAbs: { $min: { $abs: "$best" } },
+        minAbs: { $min: { $abs: "$best.d" } },
         stops: { $sum: 1 },
         routeId: { $min: "$route" },
         vehicleId: { $min: "$veh" },
       },
     },
+    ...runOwnerStages("$bests"),
     {
       $project: {
         _id: 1,
@@ -311,7 +315,7 @@ export function ghostLevelStages(): Prisma.InputJsonObject[] {
         stops: 1,
         routeId: 1,
         vehicleId: 1,
-        level: runLevelExpr("$deviations"),
+        level: runLevelExpr(ownedLevelBestsExpr("$bests")),
       },
     },
   ];
