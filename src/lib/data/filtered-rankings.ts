@@ -14,7 +14,12 @@ import { aggregateRows, dateWindow } from "@/lib/data/raw";
 import { getRiderWaitOfDates } from "@/lib/data/rider-wait";
 import { getRouteGeography } from "@/lib/data/route-areas";
 import { networkClosedArrivalsMatch } from "@/lib/data/route-closures";
-import { NO_DELAY_SOURCE, realDeviationExprFor, unclassifiedRunLevelStages } from "@/lib/deviation";
+import {
+  NO_DELAY_SOURCE,
+  realDeviationExprFor,
+  scoreLastStopStage,
+  unclassifiedRunLevelStages,
+} from "@/lib/deviation";
 import type { Mode } from "@/lib/mode";
 import {
   earlyTwoCounts,
@@ -167,6 +172,7 @@ async function liveHourRows(
       },
     },
     ...unclassifiedRunLevelStages(classified),
+    scoreLastStopStage(),
     { $match: { $expr: { $in: [{ $hour: { date: "$scheduledAt", timezone: NZ_TZ } }, hours] } } },
     {
       $group: {

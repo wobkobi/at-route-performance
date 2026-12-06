@@ -4,7 +4,11 @@ import { cachedForDay, cachedForRange, scheduledAtWindow } from "@/lib/data/cach
 import { aggregateRows } from "@/lib/data/raw";
 import { type ShameFilter, schoolRouteMatch } from "@/lib/data/shame-filter";
 import { SHAME_RANKED_LIMIT, cachedTripBoardOfDay } from "@/lib/data/shame-trips";
-import { realDeviationMatchFor, unclassifiedRunLevelStages } from "@/lib/deviation";
+import {
+  realDeviationMatchFor,
+  scoreLastStopStage,
+  unclassifiedRunLevelStages,
+} from "@/lib/deviation";
 import { type Mode, modeOrBus } from "@/lib/mode";
 import { type SchoolFilter } from "@/lib/school-bus";
 import {
@@ -105,6 +109,7 @@ function routeShamePipelineBase(
       },
     },
     ...unclassifiedRunLevelStages(classified),
+    scoreLastStopStage(),
     // Collapse to one row per (routeId, tripId) so the time bucket uses trip
     // start time, not individual stop times. This keeps overnight routes from
     // bleeding into post-midnight hour slots they don't actually start in.

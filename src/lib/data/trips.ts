@@ -12,6 +12,7 @@ import {
   realDeviationMatchFor,
   runLevelFromBests,
   runOwner,
+  scoreLastStopStage,
 } from "@/lib/deviation";
 import { AtHttpError, fetchAll, getJson } from "@/lib/feed/at-static";
 import { unstable_cache } from "@/lib/mem-cache";
@@ -99,6 +100,7 @@ export async function getRouteTripStats(p: RouteTripStatsParams): Promise<PerTri
             // the noise-free window.
           },
         },
+        scoreLastStopStage(),
         // Sort by time first so $first/$last within the group give the
         // chronological first/last stop, not an arbitrary document order.
         { $sort: { tripId: 1, scheduledAt: 1 } },
@@ -302,6 +304,8 @@ export async function getTripTimeline(
             lon: "$stop.lon",
             scheduled_at: "$scheduledAt",
             deviation_sec: "$deviationSec",
+            // Raw deviation stays for display; summaries score it with `scoredDeviation`.
+            last_stop: { $ifNull: ["$lastStop", false] },
             vehicle_id: "$vehicleId",
             ...stationProjection,
           },
@@ -338,6 +342,7 @@ export async function getTripTimeline(
           lon: r.lon,
           scheduled_at: toIso(r.scheduled_at),
           deviation_sec: r.deviation_sec,
+          last_stop: r.last_stop,
         });
       }
       return {
@@ -354,7 +359,7 @@ export async function getTripTimeline(
         stops,
       };
     },
-    ["trip-timeline-v5", tripId, routeId, day?.start.toISOString() ?? "all"],
+    ["trip-timeline-v6", tripId, routeId, day?.start.toISOString() ?? "all"],
     // The "all" variant follows the trip's latest day and stays short-lived.
     day ?? null,
     LIVE_DAY_REVALIDATE,

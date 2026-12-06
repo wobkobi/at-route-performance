@@ -15,6 +15,7 @@ import {
   NO_DELAY_SOURCE,
   realDeviationExprFor,
   realDeviationMatchFor,
+  scoreLastStopStage,
   unclassifiedRunLevelStages,
 } from "@/lib/deviation";
 import type { Mode } from "@/lib/mode";
@@ -89,6 +90,7 @@ async function queryTopRoutes(
         ...realDeviationMatchFor(classified),
       },
     },
+    scoreLastStopStage(),
     {
       $group: {
         _id: "$routeId",
@@ -254,6 +256,7 @@ export function liveRankingsPipeline(
       },
     },
     ...unclassifiedRunLevelStages(false),
+    scoreLastStopStage(),
     {
       $group: {
         _id: "$routeId",

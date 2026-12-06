@@ -38,6 +38,8 @@ export interface ArrivalWrite {
   serviceDate?: string | undefined;
   /** The reading is the trip's departure from its first stop (see {@link isOriginDeparture}). */
   departure?: boolean | undefined;
+  /** The reading is the trip's arrival at its last stop (see {@link isLastStopArrival}). */
+  lastStop?: boolean | undefined;
   /**
    * When the poll that produced this reading ran, as epoch millis. A spooled
    * batch keeps the stamp of the poll that held it, so a replay carries the
@@ -142,6 +144,7 @@ export function arrivalWriteStages(doc: ArrivalWrite): Prisma.InputJsonObject[] 
         // A property of the stop visit, not of whichever reading wins it, so it
         // is set whatever the take and never cleared.
         ...(doc.departure ? { departure: true } : {}),
+        ...(doc.lastStop ? { [LAST_STOP_FIELD]: true } : {}),
         // Only a taken write moves the stamp: a refused one is not the row's reading.
         ...(polledAt === null
           ? {}
@@ -183,6 +186,85 @@ export function isOriginDeparture(
   if (!ends || stopId !== ends.firstStopId) return false;
   if (ends.firstStopId !== ends.lastStopId) return true;
   return tripStartMs !== null && Math.abs(scheduledMs - tripStartMs) <= LOOP_DEPARTURE_SLACK_MS;
+}
+
+/**
+ * The ArrivalEvent flag on a trip's arrival at its last stop. Nobody boards
+ * there, so arriving early costs no rider anything: every share and average
+ * scores an early one as on time (see {@link scoreLastStopStage}), while the
+ * stored deviation keeps what really happened. Set at ingest from the trip's
+ * stop ends (see {@link isLastStopArrival}).
+ */
+export const LAST_STOP_FIELD = "lastStop";
+
+/**
+ * Whether a reading is its trip's arrival at its last stop. On a loop the last
+ * stop is also the first, so a reading there is the arrival only when it was
+ * not due at the trip's start; with the start unknown it cannot be told from
+ * the departure, and is left unmarked.
+ * @param stopId - The reading's stop.
+ * @param scheduledMs - The reading's scheduled time, epoch ms.
+ * @param ends - The trip's first and last stops, or undefined when unknown.
+ * @param ends.firstStopId - The trip's first stop.
+ * @param ends.lastStopId - The trip's last stop.
+ * @param tripStartMs - The trip's scheduled start, epoch ms, or null when unknown.
+ * @returns True when the reading is the last-stop arrival.
+ */
+export function isLastStopArrival(
+  stopId: string,
+  scheduledMs: number,
+  ends: { firstStopId: string; lastStopId: string } | undefined,
+  tripStartMs: number | null,
+): boolean {
+  if (!ends || stopId !== ends.lastStopId) return false;
+  if (ends.firstStopId !== ends.lastStopId) return true;
+  return tripStartMs !== null && Math.abs(scheduledMs - tripStartMs) > LOOP_DEPARTURE_SLACK_MS;
+}
+
+/**
+ * The deviation a reading is scored on: an early arrival at a trip's last stop
+ * counts as 0, every other reading as stored. A reading more than
+ * {@link UNCLASSIFIED_LIMIT_SEC} early stays as stored, so the 3-hour guard
+ * that runs on the scored value still drops it.
+ * @param deviationSec - The stored deviation, seconds.
+ * @param lastStop - Whether the reading is a last-stop arrival.
+ * @returns The scored deviation.
+ */
+export function scoredDeviation(
+  deviationSec: number,
+  lastStop: boolean | null | undefined,
+): number {
+  return lastStop === true && deviationSec < 0 && deviationSec >= -UNCLASSIFIED_LIMIT_SEC
+    ? 0
+    : deviationSec;
+}
+
+/**
+ * Stage that rewrites `deviationSec` in the pipeline to its scored value (see
+ * {@link scoredDeviation}), for a pipeline that goes on to count on-time shares
+ * or average delays. It belongs after the reading `$match` and any
+ * {@link unclassifiedRunLevelStages}, which judge ghosts on the stored value.
+ * Only the pipeline's copy changes; the stored row does not.
+ * @returns The `$set` stage.
+ */
+export function scoreLastStopStage(): Prisma.InputJsonObject {
+  return {
+    $set: {
+      deviationSec: {
+        $cond: [
+          {
+            $and: [
+              { $eq: [`$${LAST_STOP_FIELD}`, true] },
+              { $lt: ["$deviationSec", 0] },
+              { $gte: ["$deviationSec", -UNCLASSIFIED_LIMIT_SEC] },
+            ],
+          },
+          0,
+          "$deviationSec",
+        ],
+      },
+    },
+  };
 }
 
 /**
@@ -640,8 +722,10 @@ const RUN_LEVEL_FIELDS = [
   "scheduledAt",
   "serviceDate",
   "deviationSec",
-  // A guard after these stages still has to tell a departure from an arrival.
+  // A guard after these stages still has to tell a departure from an arrival,
+  // and scoring a last-stop arrival from any other.
   DEPARTURE_FIELD,
+  LAST_STOP_FIELD,
 ] as const;
 
 /**

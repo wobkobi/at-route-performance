@@ -30,6 +30,7 @@ import {
   TODAY_REVALIDATE,
 } from "@/lib/data";
 import { readFallback } from "@/lib/db";
+import { scoredDeviation } from "@/lib/deviation";
 import {
   formatCount,
   formatDuration,
@@ -324,8 +325,9 @@ export async function tripCardData(card: TripCard): Promise<SubjectCardData | nu
     hero = { text: CANCELLATION_LABEL[stage], toneClass: "text-at-late" };
     lines = [CANCELLATION_BADGE_MEANING[stage]];
   } else if (stops.length > 0) {
-    const signed = stops.reduce((s, x) => s + x.deviation_sec, 0) / stops.length;
-    const abs = stops.reduce((s, x) => s + Math.abs(x.deviation_sec), 0) / stops.length;
+    const scored = stops.map((x) => scoredDeviation(x.deviation_sec, x.last_stop));
+    const signed = scored.reduce((s, d) => s + d, 0) / stops.length;
+    const abs = scored.reduce((s, d) => s + Math.abs(d), 0) / stops.length;
     const value = offScheduleValue(signed, abs, mode);
     hero = { text: value.text, toneClass: OFF_SCHEDULE_TONE_CLASS[value.tone] };
     lines = [`on average across ${plural(stops.length, "stop")}`];

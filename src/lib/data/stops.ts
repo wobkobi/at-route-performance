@@ -5,7 +5,7 @@ import { aggregateRows } from "@/lib/data/raw";
 import { DAY_REVALIDATE } from "@/lib/data/revalidate";
 import { routeIdsForSlug } from "@/lib/data/routes";
 import { prisma } from "@/lib/db";
-import { realDeviationMatchFor } from "@/lib/deviation";
+import { realDeviationMatchFor, scoreLastStopStage } from "@/lib/deviation";
 import { unstable_cache } from "@/lib/mem-cache";
 import { lateSum, onTimePerEventSum } from "@/lib/on-time";
 import { routeSlug } from "@/lib/route/slug";
@@ -286,6 +286,7 @@ export async function getStopStats(
             ...realDeviationMatchFor(classified),
           },
         },
+        scoreLastStopStage(),
         { $lookup: { from: "Route", localField: "routeId", foreignField: "_id", as: "route" } },
         { $unwind: "$route" },
         {

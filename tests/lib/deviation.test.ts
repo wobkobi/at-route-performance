@@ -5,6 +5,7 @@ import {
   arrivalWriteStages,
   GHOST_GAP_SEC,
   isGhostDeviation,
+  isLastStopArrival,
   isOriginDeparture,
   isPrediction,
   NO_DELAY_SOURCE,
@@ -19,6 +20,8 @@ import {
   runLevelFromBests,
   runOwner,
   runOwnerStages,
+  scoredDeviation,
+  scoreLastStopStage,
   type TripObservation,
   UNCLASSIFIED_LIMIT_SEC,
   unclassifiedRunLevelStages,
@@ -200,6 +203,50 @@ describe("isOriginDeparture", () => {
   });
 });
 
+describe("last-stop arrivals", () => {
+  const ends = { firstStopId: "a", lastStopId: "z" };
+  const loop = { firstStopId: "a", lastStopId: "a" };
+  const T = Date.UTC(2026, 11, 6, 20, 0, 0);
+
+  it("marks a reading at the last stop and no other", () => {
+    expect(isLastStopArrival("z", T + 40 * 60_000, ends, T)).toBe(true);
+    expect(isLastStopArrival("a", T, ends, T)).toBe(false);
+    expect(isLastStopArrival("z", T, undefined, T)).toBe(false);
+  });
+
+  it("on a loop, marks only the visit at the end, not the departure", () => {
+    expect(isLastStopArrival("a", T + 45 * 60_000, loop, T)).toBe(true);
+    expect(isLastStopArrival("a", T + 30_000, loop, T)).toBe(false);
+    expect(isLastStopArrival("a", T + 45 * 60_000, loop, null)).toBe(false);
+  });
+
+  it("scores an early arrival there as on time and a late one as stored", () => {
+    // Route 384 into Drury Station on 7 Dec 2026, about 8 min early.
+    expect(scoredDeviation(-498, true)).toBe(0);
+    expect(scoredDeviation(420, true)).toBe(420);
+    expect(scoredDeviation(-498, false)).toBe(-498);
+    expect(scoredDeviation(-498, undefined)).toBe(-498);
+    // Over 3 hours early is a misfiled reading; it stays raw for the guard to drop.
+    expect(scoredDeviation(-4 * 60 * 60, true)).toBe(-4 * 60 * 60);
+  });
+
+  it("scores the same in a pipeline as in memory", () => {
+    const cond = (scoreLastStopStage().$set as { deviationSec: { $cond: unknown[] } }).deviationSec
+      .$cond;
+    expect(cond).toEqual([
+      {
+        $and: [
+          { $eq: ["$lastStop", true] },
+          { $lt: ["$deviationSec", 0] },
+          { $gte: ["$deviationSec", -3 * 60 * 60] },
+        ],
+      },
+      0,
+      "$deviationSec",
+    ]);
+  });
+});
+
 describe("arrivalWriteStages", () => {
   /**
    * One incoming reading, with the fields under test.
@@ -269,6 +316,13 @@ describe("arrivalWriteStages", () => {
     // A $$REMOVE branch would erase a vehicle id the locations-feed join had
     // already supplied, which the blanket `$set` never did.
     expect(JSON.stringify(values)).not.toContain("REMOVE");
+  });
+
+  it("sets the visit's end flags whatever the take, and leaves them alone otherwise", () => {
+    const [, , , marked] = arrivalWriteStages(write({ departure: true, lastStop: true }));
+    expect(marked).toMatchObject({ $set: { departure: true, lastStop: true } });
+    const [, , , plain] = arrivalWriteStages(write());
+    expect(plain?.$set).not.toHaveProperty("lastStop");
   });
 
   it("falls back to the stored value for every field a poll omits", () => {

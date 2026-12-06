@@ -144,6 +144,10 @@ model ArrivalEvent {
   // departure, kept for the trip measures but out of every arrival share and
   // average (see realDeviationMatchFor). Absent on every other reading.
   departure    Boolean?
+  // Set at ingest on a trip's arrival at its last stop, where arriving early
+  // costs no rider anything, so shares and averages score an early one as on
+  // time (see scoreLastStopStage). Absent on every other reading.
+  lastStop     Boolean?
 
   route Route @relation(fields: [routeId], references: [id])
   stop  Stop  @relation(fields: [stopId], references: [id])

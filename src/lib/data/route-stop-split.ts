@@ -9,7 +9,7 @@ import { aggregateRows } from "@/lib/data/raw";
 import { LIVE_DAY_REVALIDATE } from "@/lib/data/revalidate";
 import { closedArrivalsStages, platformCanonMap } from "@/lib/data/route-closures";
 import { routeIdsForSlug } from "@/lib/data/routes";
-import { realDeviationMatchFor } from "@/lib/deviation";
+import { realDeviationMatchFor, scoreLastStopStage } from "@/lib/deviation";
 import { onTimeSingleModeSum } from "@/lib/on-time";
 import type { StopSplitRow } from "@/lib/strip/stop-split";
 import type { DateRange } from "@/lib/time/service-day";
@@ -43,6 +43,7 @@ async function queryRouteStopSplit(
         ...realDeviationMatchFor(classified),
       },
     },
+    scoreLastStopStage(),
     {
       $lookup: {
         from: "tripMeta",
