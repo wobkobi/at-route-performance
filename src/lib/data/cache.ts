@@ -27,7 +27,7 @@ import {
  * `unstable_cache` persists its entries across requests and deployments, so
  * without this a repaired day keeps serving its old numbers for a week.
  */
-const PASS_VERSION = "g2";
+const PASS_VERSION = "g3";
 
 /** Service dates seen with a daily summary in this process; one never loses it. */
 const summarisedDates = new Set<string>();

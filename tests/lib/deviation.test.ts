@@ -8,11 +8,17 @@ import {
   isOriginDeparture,
   isPrediction,
   NO_DELAY_SOURCE,
+  ownedLevelBests,
+  ownedLevelBestsExpr,
   realDeviationExprFor,
   realDeviationMatchFor,
+  runAnchor,
+  type RunBest,
   runDeviationLevel,
   runLevelExpr,
   runLevelFromBests,
+  runOwner,
+  runOwnerStages,
   type TripObservation,
   UNCLASSIFIED_LIMIT_SEC,
   unclassifiedRunLevelStages,
@@ -339,8 +345,12 @@ describe("unclassifiedRunLevelStages", () => {
     const stages = unclassifiedRunLevelStages(false);
     const text = JSON.stringify(stages);
     expect(text).toContain('{"trip":"$_id.trip","day":"$_id.day"}');
-    // The shared level expression, the same rule runLevelFromBests applies in memory.
-    expect(stages).toContainEqual({ $set: { level: runLevelExpr("$bests") } });
+    // The shared level expression over the owner's bests, as runLevelFromBests
+    // over ownedLevelBests applies in memory.
+    for (const s of runOwnerStages("$bests")) expect(stages).toContainEqual(s);
+    expect(stages).toContainEqual({
+      $set: { level: runLevelExpr(ownedLevelBestsExpr("$bests")) },
+    });
     expect(stages.at(-2)).toEqual({
       $match: {
         $expr: {
@@ -349,6 +359,91 @@ describe("unclassifiedRunLevelStages", () => {
       },
     });
     expect(stages.at(-1)).toEqual({ $replaceRoot: { newRoot: "$readings" } });
+  });
+});
+
+describe("run owner", () => {
+  /**
+   * One place's best.
+   * @param vehicleId - The bus, or null.
+   * @param deviationSec - Signed deviation.
+   * @returns The best.
+   */
+  const at = (vehicleId: string | null, deviationSec: number): RunBest => ({
+    vehicleId,
+    deviationSec,
+  });
+  // Route 364's 12:05pm on 6 Dec 2026, one best per stop in schedule order: the
+  // real bus +1 to +4 min, a second +14 min after it, a third +52 min an hour
+  // later. No neighbouring pair is a ghost gap apart.
+  const RUN_364 = [
+    at("22522", 239),
+    at("22522", 245),
+    at("22020", 3149),
+    at("22522", 234),
+    at("22522", 224),
+    at("22020", 3203),
+    at("22522", 153),
+    at("22020", 3141),
+    at("22522", 89),
+    at("22522", 48),
+    at("22522", 60),
+    at("22020", 3057),
+    at("22570", 894),
+    at("22570", 860),
+    at("22570", 833),
+    at("22020", 2992),
+    at("22020", 3443),
+  ];
+
+  it("takes the level from the owner's bests, so a chain of other buses cannot drag it", () => {
+    // Every best at once chains into one side, with its median 14 min late.
+    expect(runLevelFromBests(RUN_364.map((r) => r.deviationSec))).toBe(833);
+    expect(runAnchor(RUN_364)).toEqual(at("22522", 48));
+    // 22020 holds as many places, but none within the gap of the anchor.
+    expect(runOwner(RUN_364)).toBe("22522");
+    const level = runLevelFromBests(ownedLevelBests(RUN_364, "22522")) as number;
+    expect(level).toBe(224);
+    const kept = RUN_364.filter((r) => !isGhostDeviation(r.deviationSec, level));
+    expect(new Set(kept.map((r) => r.vehicleId))).toEqual(new Set(["22522", "22570"]));
+    // The same without the first-stop departure, as most boards read it.
+    expect(runOwner(RUN_364.slice(1))).toBe("22522");
+  });
+
+  it("never goes to a bus an hour off, even holding the first stop", () => {
+    // Route 162's 11:42am on 6 Dec 2026 without bus 47285's first-stop departure.
+    const run = [at("44018", -3571), at("47285", 54), at("47285", 19), at("44018", -3548)];
+    expect(runOwner(run)).toBe("47285");
+  });
+
+  it("goes to the bus holding most places, so a hand-over at the first stops keeps its level", () => {
+    // One bus reads the first two stops, another runs the other five late.
+    const run = [
+      at("a", 23),
+      at("a", 297),
+      ...[1560, 1700, 1900, 2100, 2558].map((d) => at("b", d)),
+    ];
+    expect(runOwner(run)).toBe("b");
+    expect(runLevelFromBests(ownedLevelBests(run, runOwner(run)))).toBe(1900);
+  });
+
+  it("breaks a tie on places for the anchor's bus, then the lowest id", () => {
+    expect(runOwner([at("z", 10), at("y", 20), at("z", 30), at("y", 40)])).toBe("z");
+    expect(runOwner([at(null, 5), at("z", 20), at("y", 30)])).toBe("y");
+  });
+
+  it("levels a run with no vehicles on every best, as before", () => {
+    const bests = [at(null, -3645), at(null, 20), at(null, 60)];
+    expect(runOwner(bests)).toBeNull();
+    expect(ownedLevelBests(bests, null)).toEqual([-3645, 20, 60]);
+    expect(runOwner([])).toBeNull();
+  });
+
+  it("anchors on the best nearest the schedule, the earlier side on a tie", () => {
+    expect(runAnchor([at("a", 300), at("b", -90), at("c", 120)])?.vehicleId).toBe("b");
+    expect(runAnchor([at("a", 90), at("b", -90)])?.vehicleId).toBe("b");
+    expect(runAnchor([at("b", 90), at("a", 90)])?.vehicleId).toBe("a");
+    expect(runAnchor([])).toBeNull();
   });
 });
 
