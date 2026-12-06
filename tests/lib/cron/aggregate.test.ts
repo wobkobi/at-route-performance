@@ -15,7 +15,12 @@ import {
   summaryUpsertOps,
   type DailyStats,
 } from "@/lib/cron/aggregate";
-import { NO_DELAY_SOURCE, realDeviationExprFor, UNCLASSIFIED_LIMIT_SEC } from "@/lib/deviation";
+import {
+  NO_DELAY_SOURCE,
+  realDeviationExprFor,
+  scoreLastStopStage,
+  UNCLASSIFIED_LIMIT_SEC,
+} from "@/lib/deviation";
 import { NZ_TZ, nzServiceDayRange } from "@/lib/time/service-day";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,7 +46,7 @@ const range = nzServiceDayRange("2026-09-11");
 
 describe("dailySummaryPipeline", () => {
   it("matches the day half-open and drops no-delay rows", () => {
-    const [match, group] = dailySummaryPipeline(range, true);
+    const [match, scored, group] = dailySummaryPipeline(range, true);
     expect(match).toEqual({
       $match: {
         scheduledAt: {
@@ -51,6 +56,8 @@ describe("dailySummaryPipeline", () => {
         source: { $ne: NO_DELAY_SOURCE },
       },
     });
+    // Last-stop arrivals score before the group, so every share and average sees them.
+    expect(scored).toEqual(scoreLastStopStage());
     expect((group as { $group: { events?: unknown } }).$group.events).toBeUndefined();
   });
 
@@ -78,7 +85,7 @@ describe("dailySummaryPipeline", () => {
 
   it("counts and rates only the real readings", () => {
     const pipeline = dailySummaryPipeline(range, true);
-    const group = (pipeline[1] as { $group: Record<string, unknown> }).$group;
+    const group = (pipeline[2] as { $group: Record<string, unknown> }).$group;
     // The stored arrivals are the rates' own denominator, so the event-weighted
     // merge across days and with cancellation penalties weighs what was rated.
     const project = pipeline.at(-1) as { $project: Record<string, unknown> };
@@ -93,7 +100,7 @@ describe("dailySummaryPipeline", () => {
   });
 
   it("divides every rate by the real-reading count, not by the total", () => {
-    const rates = (dailySummaryPipeline(range, true)[5] as { $addFields: Record<string, unknown> })
+    const rates = (dailySummaryPipeline(range, true)[6] as { $addFields: Record<string, unknown> })
       .$addFields;
     for (const key of ["on_time_pct", "early_pct", "late_pct"]) {
       const text = JSON.stringify(rates[key]);
@@ -140,8 +147,9 @@ describe("summaryUpsertOps", () => {
 
 describe("hourlySummaryPipeline", () => {
   it("matches the day as the daily pipeline does and groups by route and Auckland hour", () => {
-    const [match, group] = hourlySummaryPipeline(range, true);
+    const [match, scored, group] = hourlySummaryPipeline(range, true);
     expect(match).toEqual(dailySummaryPipeline(range, true)[0]);
+    expect(scored).toEqual(scoreLastStopStage());
     expect((group as { $group: { _id: unknown } }).$group._id).toEqual({
       routeId: "$routeId",
       hour: { $hour: { date: "$scheduledAt", timezone: NZ_TZ } },

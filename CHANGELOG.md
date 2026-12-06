@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.64.2] - 2026-12-07
+
+### Fixed
+
+- The route box on the live map now drops a list that matches the site, with each route's end points
+  beside its number, and typing a number lists the routes that start with it first, so 7 no longer
+  brings up school routes like S007A.
+
 ## [2.64.1] - 2026-12-06
 
 ### Fixed

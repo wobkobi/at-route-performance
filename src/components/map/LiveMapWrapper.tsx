@@ -5,7 +5,9 @@
 // above it for which dots and lines the map draws.
 
 import { ChipGroup, ChipToggle } from "@/components/Chip";
+import { RouteBox } from "@/components/map/RouteBox";
 import { cn } from "@/lib/cn";
+import type { RouteOption } from "@/lib/map/route-match";
 import { TILE_ORIGINS } from "@/lib/map/tiles";
 import { MODES, type Mode } from "@/lib/mode";
 import type { ReadingBand } from "@/lib/on-time";
@@ -105,11 +107,10 @@ export default function LiveMapWrapper({
 }: {
   mode: Mode | null;
   initialRoute?: string | null;
-  routeOptions?: readonly { slug: string; label: string }[];
+  routeOptions?: readonly RouteOption[];
   className?: string;
 }): JSX.Element {
   const routeId = useId();
-  const listId = useId();
   const [routeText, setRouteText] = useState(initialRoute ?? "");
   // A link that changes the page's `route` param (the table's Map buttons)
   // re-renders this wrapper in place rather than remounting it, so the box is
@@ -148,25 +149,7 @@ export default function LiveMapWrapper({
         <label htmlFor={routeId} className="text-sm font-semibold text-at-ink">
           Route
         </label>
-        <input
-          id={routeId}
-          type="search"
-          value={routeText}
-          onChange={(e) => setRouteText(e.target.value)}
-          placeholder="All routes"
-          list={listId}
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={10}
-          className="min-h-11 w-32 border border-at-border bg-at-surface px-2 text-sm text-at-ink placeholder:text-at-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-at-shore"
-        />
-        {/* The browser's own suggestion list: it filters as the reader types and
-            works from the keyboard and on phones, with no widget to maintain. */}
-        <datalist id={listId}>
-          {routeOptions.map((o) => (
-            <option key={o.slug} value={o.slug} label={o.label} />
-          ))}
-        </datalist>
+        <RouteBox id={routeId} value={routeText} onChange={setRouteText} options={routeOptions} />
       </div>
       {/* One row that scrolls sideways on a phone: wrapped, the six toggles took
           two or three rows above the map. */}
