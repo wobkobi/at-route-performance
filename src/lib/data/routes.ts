@@ -153,7 +153,7 @@ export async function getDirectoryRoutes(): Promise<DirectoryRoute[]> {
 }
 
 /**
- * The two fields that name a line: its short name and its mode, off the newest
+ * The fields that name a line: its short name, mode and colour, off the newest
  * version of the route (see {@link routeIdsForSlug}).
  *
  * This is what a page title or a share card needs, and it is all they need, so
@@ -161,11 +161,14 @@ export async function getDirectoryRoutes(): Promise<DirectoryRoute[]> {
  * arrivals, and a summary would cost a seven-day aggregation and a window to
  * aggregate over, which is a clock read the prerendered head cannot make.
  * @param slug - A version-stripped route slug (or a full route id).
- * @returns The route's short name and mode, or null when the slug matches nothing.
+ * @returns The route's names, mode and colour, or null when the slug matches nothing.
  */
-export async function getRouteLabel(
-  slug: string,
-): Promise<{ shortName: string | null; longName: string; mode: string } | null> {
+export async function getRouteLabel(slug: string): Promise<{
+  shortName: string | null;
+  longName: string;
+  mode: string;
+  colour: string | null;
+} | null> {
   // Never empty (it falls back to the slug), but read with one so the newest id
   // is a plain string for the cache key.
   const newest = (await routeIdsForSlug(slug))[0] ?? slug;
@@ -173,9 +176,9 @@ export async function getRouteLabel(
     async () =>
       prisma.route.findUnique({
         where: { id: newest },
-        select: { shortName: true, longName: true, mode: true },
+        select: { shortName: true, longName: true, mode: true, colour: true },
       }),
-    ["route-label", newest],
+    ["route-label-colour", newest],
     { revalidate: HOUR_REVALIDATE },
   )();
 }

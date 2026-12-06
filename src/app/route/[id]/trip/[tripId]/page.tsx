@@ -35,6 +35,7 @@ import { metresBetween } from "@/lib/geo/distance";
 import { modeOrBus, modeWord } from "@/lib/mode";
 import { cardPath, pageMetadata, parseTripCard } from "@/lib/og";
 import { routeHref, stopHref, tripHref, vehicleHref } from "@/lib/page/hrefs";
+import { routeColour } from "@/lib/route/colour";
 import { routeDisplayName, routeSlug } from "@/lib/route/slug";
 import { buildRouteView, type MapStop } from "@/lib/route/view";
 import { isSchoolBus } from "@/lib/school-bus";
@@ -176,6 +177,7 @@ export default async function TripPage({
     : null;
   const routeMode = modeOrBus(route?.mode);
   const school = isSchoolBus(route?.shortName, route?.longName);
+  const vehicleColour = routeColour(route?.mode, route?.colour, route?.shortName);
   const vehicleNoun = modeWord(routeMode);
   // The ghost panels' link to the other run keeps this run's day.
   const linkD = d ?? day?.start.toISOString() ?? null;
@@ -406,6 +408,7 @@ export default async function TripPage({
               }))}
               mode={route ? modeOrBus(route.mode) : undefined}
               school={school}
+              colour={vehicleColour}
               stopLinks
               stopDay={linkDay}
               className="h-[min(25rem,60svh)] lg:h-[min(44rem,calc(100dvh-12rem))]"
@@ -415,6 +418,7 @@ export default async function TripPage({
               offRoute={(detour?.sightings.length ?? 0) > 0}
               mode={routeMode}
               school={school}
+              colour={vehicleColour}
             />
           </Panel>
         )}

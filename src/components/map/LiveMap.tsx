@@ -26,7 +26,7 @@ import {
   vehicleIcon,
   vehiclePopupHtml,
 } from "@/lib/map/vehicle-marker";
-import type { Mode } from "@/lib/mode";
+import { MODE_ICON_HEX, type Mode } from "@/lib/mode";
 import type { ReadingBand } from "@/lib/on-time";
 import { operatorOf, type Operator } from "@/lib/operators";
 import { routeHref } from "@/lib/page/hrefs";
@@ -546,11 +546,14 @@ export default function LiveMap({
     if (!m || !vehicles) return;
     const { L, map, layer, renderer } = m;
     const colour = bandColours();
-    const glyphColour = bandTextColours();
+    const bandText = bandTextColours();
     // Dots in the dark early green, as the map's key shows them: the bright one
     // takes a white glyph at only 2.1:1, the dark one at 5.3:1.
-    const dotFill = { ...colour, early: glyphColour.early };
+    const dotFill = { ...colour, early: bandText.early };
     const glyphs = readGlyphs(glyphRef.current);
+    // Each glyph in its route's own colour, as its line is drawn; a vehicle
+    // polled before the lines load takes its mode's colour until they do.
+    const lineColour = new Map((lines ?? []).map((l) => [l.slug, l.colour]));
     const shown = vehicles.filter(
       (v) => modes.has(v.mode) && v.stored && (route === null || v.slug === route),
     );
@@ -598,7 +601,7 @@ export default function LiveMap({
           tier === "icons"
             ? vehicleIcon(L, {
                 ring: colour[status.band],
-                glyphColour: glyphColour[status.band],
+                glyphColour: lineColour.get(v.slug) ?? MODE_ICON_HEX[v.mode],
                 glyph,
                 bearing: v.bearing,
               })
@@ -630,7 +633,7 @@ export default function LiveMap({
     return () => {
       map.off("moveend", draw);
     };
-  }, [vehicles, modes, bands, route]);
+  }, [vehicles, modes, bands, route, lines]);
 
   /**
    * Ask for the reader's position and fly to it, marking where they are with a

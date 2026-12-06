@@ -75,6 +75,7 @@ import { dayRangeNav, periodRangeNav, type PeriodWindow } from "@/lib/page/range
 import { resolveRange } from "@/lib/page/rankings";
 import { sortRows, tableSort, type SortColumn, type SortParamNames } from "@/lib/page/table-sort";
 import { measuredArrivals, withTripPenalty } from "@/lib/rider-wait";
+import { routeColour } from "@/lib/route/colour";
 import { routeEnds } from "@/lib/route/ends";
 import { lineName } from "@/lib/route/line-name";
 import { routeDisplayName, routeSlug, routeSubtitle } from "@/lib/route/slug";
@@ -373,6 +374,7 @@ export default async function RoutePage({
   const operatorsP = getOperatorDirectory();
   const routeMode = route?.mode ?? "BUS";
   const school = isSchoolBus(route?.shortName, route?.longName);
+  const vehicleColour = routeColour(route?.mode, route?.colour, route?.shortName);
   const punctuality: PunctualityBreakdown = {
     on_time_pct: summary?.on_time_pct ?? null,
     early_pct: summary?.early_pct ?? null,
@@ -984,6 +986,7 @@ export default async function RoutePage({
             live={isLiveView}
             mode={routeMode}
             school={school}
+            colour={vehicleColour}
             filterDirectionIds={activeDirIds ?? undefined}
             stopWindow={stopWindow}
             stopPeriod={stopPeriod}
@@ -1125,6 +1128,7 @@ export default async function RoutePage({
                 live={isLiveView}
                 mode={routeMode}
                 school={school}
+                colour={vehicleColour}
                 filterDirectionIds={activeDirIds ?? undefined}
                 stopDay={stopDay}
               />

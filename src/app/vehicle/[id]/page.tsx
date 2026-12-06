@@ -59,6 +59,7 @@ import {
   type RangeNav,
 } from "@/lib/page/range";
 import { sortRows, tableSort, type SortColumn, type SortParamNames } from "@/lib/page/table-sort";
+import { routeColour } from "@/lib/route/colour";
 import { routeSlug } from "@/lib/route/slug";
 import type { MapStop } from "@/lib/route/view";
 import { isSchoolBus } from "@/lib/school-bus";
@@ -267,13 +268,16 @@ export default async function VehiclePage({
     window === "day" && total
       ? getVehicleDayMap(id, serviceDate, TODAY_REVALIDATE)
       : Promise.resolve(null),
-    // Only for the live marker's glyph: without it a school bus draws as any other bus.
+    // Only for the live marker's glyph: its shape (a school bus) and its route's colour.
     liveOnMap
       ? getRouteLabel(routeSlug(liveOnMap.routeId)).catch(readFallback("vehicle-live-route", null))
       : Promise.resolve(null),
   ]);
   const map = dayRunMap(dayMap, liveMap);
   const liveSchool = isSchoolBus(liveRoute?.shortName, liveRoute?.longName);
+  const liveColour = liveRoute
+    ? routeColour(liveRoute.mode, liveRoute.colour, liveRoute.shortName)
+    : undefined;
   const routeParams = routeLinkParams(window, linkDay, period);
   const view = rangeViewParams(window, linkDay, period);
   // How the vehicles list was left. Every link that stays on this vehicle
@@ -349,6 +353,7 @@ export default async function VehiclePage({
             }
             mode={mode ?? undefined}
             school={liveSchool}
+            colour={liveColour}
             stopLinks
             stopDay={linkDay}
             className="h-[min(25rem,60svh)]"
@@ -359,7 +364,12 @@ export default async function VehiclePage({
             {liveMap && " Stops still ahead on its current trip have no reading yet."}
             {liveOnMap && " The map opens on where it is now; Re-centre shows the whole day."}
           </p>
-          <MapMarkKey live={liveOnMap !== null} mode={mode ?? undefined} school={liveSchool} />
+          <MapMarkKey
+            live={liveOnMap !== null}
+            mode={mode ?? undefined}
+            school={liveSchool}
+            colour={liveColour}
+          />
         </Panel>
       )}
 

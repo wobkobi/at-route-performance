@@ -1,6 +1,7 @@
 // src/lib/map/vehicle-marker.ts
 // The live-vehicle marker and popup both maps draw: a white disc ringed in the
-// delay colour, the route's glyph inside, a heading chevron over the ring, and
+// delay colour, the route's glyph inside in the route's own colour, a heading
+// chevron over the ring, and
 // one popup layout, so a bus reads the same on the live map and on a route map.
 
 import { escapeHtml } from "@/lib/map/style";
@@ -44,7 +45,10 @@ export const VEHICLE_CHEVRON = "M20 0.75 L27.5 10 L20 7 L12.5 10 Z";
 export interface VehicleMarkerOptions {
   /** Ring and chevron colour: the band's bright mark colour. */
   ring: string;
-  /** Glyph colour: the band's text colour, darker where the ring's is too pale for a glyph. */
+  /**
+   * Glyph colour: the route's own colour (see routeColour), so the glyph says
+   * which vehicle it is and the ring alone says how late it is.
+   */
   glyphColour: string;
   /** The route's glyph, or null to draw the ring alone. */
   glyph: MarkerGlyph | null;

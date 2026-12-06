@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.64.0] - 2026-12-06
+
+### Changed
+
+- Live vehicles on the route, trip, vehicle and live maps now show their icon in the route's own
+  colour, as the route's icon at the top of the page does. The ring around it still shows how early
+  or late the vehicle is, so the two no longer repeat each other.
+
 ## [2.63.10] - 2026-12-06
 
 ### Changed

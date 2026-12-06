@@ -46,9 +46,9 @@ export function bandColours(): Record<ReadingBand, string> {
 }
 
 /**
- * A reading band's colour for a glyph or text drawn on white. The same as
- * {@link bandColours} but for early, whose bright green is too pale for a glyph
- * and takes the darker green the site's early text uses.
+ * A reading band's colour for text, or for a fill that carries a white glyph.
+ * The same as {@link bandColours} but for early, whose bright green is too pale
+ * for either and takes the darker green the site's early text uses.
  * @returns Colour per band.
  */
 export function bandTextColours(): Record<ReadingBand, string> {
