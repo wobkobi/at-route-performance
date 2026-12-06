@@ -5,7 +5,11 @@ import { aggregateRows } from "@/lib/data/raw";
 import { getRouteModeMap } from "@/lib/data/routes";
 import { type ShameFilter, worstStopRouteIds } from "@/lib/data/shame-filter";
 import { prisma } from "@/lib/db";
-import { realDeviationMatchFor, unclassifiedRunLevelStages } from "@/lib/deviation";
+import {
+  realDeviationMatchFor,
+  scoreLastStopStage,
+  unclassifiedRunLevelStages,
+} from "@/lib/deviation";
 import type { MapStop } from "@/lib/route/view";
 import {
   type DateRange,
@@ -50,6 +54,7 @@ function cachedVehicleWorkOfDay(
         aggregateRows<RawVehicleDay>("ArrivalEvent", [
           { $match: match },
           ...unclassifiedRunLevelStages(classified, ["vehicleId", "actualAt"]),
+          scoreLastStopStage(),
           {
             $group: {
               _id: { v: "$vehicleId", t: "$tripId" },
@@ -159,6 +164,7 @@ export function getVehicleRunsOfDay(
               vehicleId,
             },
           },
+          scoreLastStopStage(),
           {
             $group: {
               _id: "$tripId",
@@ -242,6 +248,7 @@ export function getVehicleDayMap(
               vehicleId,
             },
           },
+          scoreLastStopStage(),
           {
             $group: {
               _id: "$stopId",

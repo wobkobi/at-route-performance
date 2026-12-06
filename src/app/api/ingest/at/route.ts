@@ -29,6 +29,7 @@ import {
 } from "@/lib/db";
 import {
   arrivalWriteStages,
+  isLastStopArrival,
   isOriginDeparture,
   isPrediction,
   NO_DELAY_SOURCE,
@@ -624,7 +625,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     // D) Mark each trip's departure from its first stop, which every share
-    // leaves out (see realDeviationMatchFor). Best-effort, like the steps after
+    // leaves out (see realDeviationMatchFor), and its arrival at its last stop,
+    // where an early arrival scores as on time (see scoreLastStopStage).
+    // Best-effort, like the steps after
     // the writes: a failed or late lookup leaves this poll's rows unmarked, and
     // the next poll's write of the same visit, now marked, differs from the
     // memo's and goes out.
@@ -649,6 +652,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       if (isOriginDeparture(r.stopId, scheduledMs, ends.get(r.tripId), startMs)) {
         r.departure = true;
       }
+      if (isLastStopArrival(r.stopId, scheduledMs, ends.get(r.tripId), startMs)) {
+        r.lastStop = true;
+      }
     }
 
     // Upsert per stop visit so a revised prediction replaces the earlier row
@@ -668,6 +674,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         source: r.source ?? undefined,
         serviceDate: r.serviceDate ?? undefined,
         departure: r.departure ?? undefined,
+        lastStop: r.lastStop ?? undefined,
         polledAtMs: pollAt.getTime(),
       },
     }));

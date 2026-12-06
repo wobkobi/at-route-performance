@@ -8,7 +8,11 @@ import { getRiderWaitOfDates, getRouteRiderWait } from "@/lib/data/rider-wait";
 import { closedArrivalsStages } from "@/lib/data/route-closures";
 import { routeIdsForSlug } from "@/lib/data/routes";
 import { prisma } from "@/lib/db";
-import { realDeviationMatchFor, unclassifiedRunLevelStages } from "@/lib/deviation";
+import {
+  realDeviationMatchFor,
+  scoreLastStopStage,
+  unclassifiedRunLevelStages,
+} from "@/lib/deviation";
 import { unstable_cache } from "@/lib/mem-cache";
 import { earlySingleModeSum, lateSum, onTimeSingleModeSum } from "@/lib/on-time";
 import { applyPenalty, penaltyForRoute } from "@/lib/rider-wait";
@@ -127,6 +131,7 @@ async function queryRouteStats(
     { $match: match },
     ...closed,
     ...unclassifiedRunLevelStages(classified),
+    scoreLastStopStage(),
     ...(p.hours
       ? [
           {
@@ -435,6 +440,7 @@ export async function getRouteDailyStats(
           },
           ...closed,
           ...unclassifiedRunLevelStages(false),
+          scoreLastStopStage(),
           {
             $group: {
               _id: "$serviceDate",

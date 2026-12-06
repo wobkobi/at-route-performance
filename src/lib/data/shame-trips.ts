@@ -3,7 +3,11 @@
 import { cachedForDay, cachedForRange, scheduledAtWindow } from "@/lib/data/cache";
 import { aggregateRows, toIso } from "@/lib/data/raw";
 import { schoolRouteMatch, type ShameFilter } from "@/lib/data/shame-filter";
-import { realDeviationMatchFor, unclassifiedRunLevelStages } from "@/lib/deviation";
+import {
+  realDeviationMatchFor,
+  scoreLastStopStage,
+  unclassifiedRunLevelStages,
+} from "@/lib/deviation";
 import { type Mode, modeOrBus } from "@/lib/mode";
 import { type SchoolFilter } from "@/lib/school-bus";
 import {
@@ -89,6 +93,7 @@ export async function getTripBoardOfDay(
         // The live day's readings a vehicle cycle off their run go here, as the
         // trip page drops them, so a card and the run it links to agree.
         ...unclassifiedRunLevelStages(classified),
+        scoreLastStopStage(),
         // One row per run, with its off-schedule magnitude and owning route.
         {
           $group: {
@@ -319,6 +324,7 @@ function shamePipelineBase(
       },
     },
     ...unclassifiedRunLevelStages(classified),
+    scoreLastStopStage(),
     {
       $group: {
         _id: "$tripId",

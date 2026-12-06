@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.64.3] - 2026-12-07
+
+### Fixed
+
+- A bus that reaches the end of its route early now counts as on time there, since nobody is waiting
+  to board. Trip pages still show how early it arrived.
+
 ## [2.64.2] - 2026-12-07
 
 ### Fixed

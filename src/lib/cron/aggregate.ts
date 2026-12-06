@@ -9,7 +9,7 @@ import { writeVehicleSets } from "@/lib/cron/vehicle-sets";
 import { aggregateRows, dateWindow } from "@/lib/data/raw";
 import { networkClosedArrivalsMatch } from "@/lib/data/route-closures";
 import { prisma, runCommand, throwOnWriteErrors } from "@/lib/db";
-import { NO_DELAY_SOURCE, realDeviationExprFor } from "@/lib/deviation";
+import { NO_DELAY_SOURCE, realDeviationExprFor, scoreLastStopStage } from "@/lib/deviation";
 import {
   earlyTwoCounts,
   lateSum,
@@ -104,6 +104,7 @@ export function dailySummaryPipeline(
         ...closed,
       },
     },
+    scoreLastStopStage(),
     {
       $group: {
         _id: "$routeId",
@@ -228,6 +229,7 @@ export function hourlySummaryPipeline(
         ...closed,
       },
     },
+    scoreLastStopStage(),
     {
       $group: {
         _id: {

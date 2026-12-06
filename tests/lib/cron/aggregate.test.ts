@@ -77,8 +77,19 @@ describe("dailySummaryPipeline", () => {
   });
 
   it("drops the magnitude guard once the day is classified", () => {
-    const classified = JSON.stringify(dailySummaryPipeline(range, true));
-    const unclassified = JSON.stringify(dailySummaryPipeline(range, false));
+    // Leave out the last-stop scoring stage, which carries the same bound.
+    const scoring = JSON.stringify(scoreLastStopStage());
+    /**
+     * The day's pipeline as text, without the scoring stage.
+     * @param classified - Whether the nightly pass has classified the day.
+     * @returns The remaining stages, stringified.
+     */
+    const guards = (classified: boolean): string =>
+      JSON.stringify(
+        dailySummaryPipeline(range, classified).filter((s) => JSON.stringify(s) !== scoring),
+      );
+    const classified = guards(true);
+    const unclassified = guards(false);
     expect(classified).not.toContain(String(UNCLASSIFIED_LIMIT_SEC));
     expect(unclassified).toContain(String(UNCLASSIFIED_LIMIT_SEC));
   });

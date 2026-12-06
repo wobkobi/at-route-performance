@@ -146,6 +146,8 @@ export interface TripStop {
   scheduled_at: string;
   /** Signed deviation in seconds (negative early, positive late). */
   deviation_sec: number;
+  /** The reading is the trip's arrival at its last stop; score it with `scoredDeviation`. */
+  last_stop?: boolean | undefined;
 }
 
 // A single trip's stop-by-stop timeline.
