@@ -5,6 +5,7 @@
 import { cachedForDay, dayEntryRevalidate, windowEnd } from "@/lib/data/cache";
 import { getNetworkCancelledTrips } from "@/lib/data/cancelled";
 import { aggregateRows, dateWindow, toIso } from "@/lib/data/raw";
+import { platformCanonMap, queryRouteClosures, stationStopIds } from "@/lib/data/route-closures";
 import { routeIdsForSlug } from "@/lib/data/routes";
 import { realDeviationMatchFor } from "@/lib/deviation";
 import {
@@ -18,6 +19,7 @@ import {
   type TripPenalty,
 } from "@/lib/rider-wait";
 import { routeSlug } from "@/lib/route/slug";
+import { closesStops } from "@/lib/strip/marks";
 import {
   nzServiceDayRange,
   nzServiceDayString,
@@ -42,7 +44,73 @@ interface RunRaw {
   routeId: string;
   start: { $date: string } | string;
   stops: number;
+  stopIds: string[];
   direction: number | null;
+}
+
+/** A closure that shut stops, with its stops widened to their stations' platforms. */
+interface ShutStops {
+  directionId: number | null;
+  from: number;
+  to: number | null;
+  stops: Set<string>;
+}
+
+/**
+ * The closures that shut stops on each route over a day (see {@link closesStops}), the same
+ * ones rule 26 leaves readings out for.
+ * @param slugs - Route slugs.
+ * @param range - The day.
+ * @returns Route slug to its closures; routes with none are left out.
+ */
+async function shutStopsBySlug(
+  slugs: readonly string[],
+  range: DateRange,
+): Promise<Map<string, ShutStops[]>> {
+  const read = await Promise.all(
+    slugs.map(async (slug) => {
+      const rows = await queryRouteClosures(await routeIdsForSlug(slug), range);
+      return [slug, rows.filter(closesStops)] as const;
+    }),
+  );
+  const rawToCanon = await platformCanonMap(read.flatMap(([, cs]) => cs.flatMap((c) => c.stopIds)));
+  const out = new Map<string, ShutStops[]>();
+  for (const [slug, cs] of read) {
+    if (cs.length === 0) continue;
+    out.set(
+      slug,
+      cs.map((c) => ({
+        directionId: c.directionId,
+        from: c.from,
+        to: c.to,
+        stops: stationStopIds(c.stopIds, rawToCanon),
+      })),
+    );
+  }
+  return out;
+}
+
+/**
+ * The stops shut when a trip was due: every closure open at its scheduled start that covers
+ * its direction. A one-way closure is not applied to a trip whose direction is unknown.
+ * @param closures - The route's closures.
+ * @param start - The trip's scheduled start, epoch ms, or null when unknown.
+ * @param direction - The trip's direction, or null when unknown.
+ * @returns The shut stops, or undefined when none.
+ */
+function shutAt(
+  closures: readonly ShutStops[] | undefined,
+  start: number | null,
+  direction: number | null,
+): Set<string> | undefined {
+  if (!closures || start === null) return undefined;
+  const out = new Set<string>();
+  for (const c of closures) {
+    if (c.from > start || (c.to !== null && c.to <= start)) continue;
+    if (c.directionId != null && c.directionId !== direction) continue;
+    for (const s of c.stops) out.add(s);
+  }
+  return out.size > 0 ? out : undefined;
 }
 
 /**
@@ -103,6 +171,7 @@ function riderWaitOfDay(date: string, revalidate: number): Promise<DayRiderWait>
             routeId: 1,
             start: 1,
             stops: { $size: "$stopSet" },
+            stopIds: "$stopSet",
             direction: { $ifNull: [{ $first: "$meta.directionId" }, null] },
           },
         },
@@ -122,20 +191,26 @@ function riderWaitOfDay(date: string, revalidate: number): Promise<DayRiderWait>
               ? Date.parse(toIso(r.start))
               : serviceDayClockInstant(range.start, sec).getTime(),
           stops: r.stops,
+          stopIds: r.stopIds,
         };
       });
-      const flags: DayFlag[] = flagged.map((c) => ({
-        tripId: c.trip_id,
-        route: c.slug,
-        direction: c.direction_id,
-        start: c.scheduled_start ? Date.parse(c.scheduled_start) : null,
-        stage: c.stage,
-      }));
+      const shut = await shutStopsBySlug(slugs, range);
+      const flags: DayFlag[] = flagged.map((c) => {
+        const start = c.scheduled_start ? Date.parse(c.scheduled_start) : null;
+        return {
+          tripId: c.trip_id,
+          route: c.slug,
+          direction: c.direction_id,
+          start,
+          stage: c.stage,
+          closedStops: shutAt(shut.get(c.slug), start, c.direction_id),
+        };
+      });
       // An open day defers a flag whose next trip may not have been read yet.
       const now = Date.now();
       return riderWaitPenalties(runs, flags, now < range.end.getTime() ? now : undefined);
     },
-    ["rider-wait-v3", date, String(revalidate)],
+    ["rider-wait-v4", date, String(revalidate)],
     date,
     revalidate,
   );

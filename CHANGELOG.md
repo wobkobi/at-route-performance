@@ -32,6 +32,16 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.63.8] - 2026-12-06
+
+### Fixed
+
+- A cancelled trip is no longer charged a rider wait at stops an AT alert had closed when it was
+  due. Those stops' readings were already left out, but every cancelled run during the closure still
+  counted each of them as an hour-long wait: on 6 Dec the 806 lost all its runs from 6:37am to
+  2:52pm to the Victoria Road works AT announced, and showed 3.8% on time with 126 missed stops. It
+  now counts only the one stop the alert left open.
+
 ## [2.63.7] - 2026-12-06
 
 ### Fixed

@@ -106,6 +106,18 @@ describe("riderWaitPenalties", () => {
     // A next trip already read is charged at once.
     expect(riderWaitPenalties(runs, [flag("x", 5)], T0 + 6 * MIN).trips.x?.waitSec).toBe(300);
   });
+
+  it("charges only the stops a closure left open when the trip was due", () => {
+    const ids = ["s1", "s2", "s3", "s4"];
+    const known = [run("a", 0, 4, { stopIds: ids }), run("b", 10, 4, { stopIds: ids })];
+    const part = flag("x", 5, "before", { closedStops: new Set(["s1", "s2", "s3"]) });
+    expect(riderWaitPenalties(known, [part]).trips.x?.events).toBe(1);
+    // Every stop shut: nothing to charge.
+    const all = flag("x", 5, "before", { closedStops: new Set(ids) });
+    expect(riderWaitPenalties(known, [all]).trips.x).toBeUndefined();
+    // Runs without stop ids keep their whole count.
+    expect(riderWaitPenalties(runs, [all]).trips.x?.events).toBe(20);
+  });
 });
 
 describe("penaltiesInHours", () => {
