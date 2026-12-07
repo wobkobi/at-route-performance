@@ -47,7 +47,7 @@ for (const dateStr of dates) {
 
     const reply = await prisma.$runCommandRaw({
       update: "DailyRouteSummary",
-      updates: summaryUpsertOps(stats, range.start, ON_TIME_LATE_SEC),
+      updates: summaryUpsertOps(stats, range.start, ON_TIME_LATE_SEC, new Date()),
       ordered: false,
     });
     throwOnWriteErrors(reply, [], "DailyRouteSummary upsert");

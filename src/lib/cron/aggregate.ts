@@ -156,14 +156,17 @@ export function dailySummaryPipeline(
  * @param stats - The pipeline's rows.
  * @param dayStart - The service day's start, the stored `date`.
  * @param thresholdSec - The late bound the on-time rates were computed with, stored beside them.
+ * @param aggregatedAt - When this run wrote the rows; cached boards key on it.
  * @returns The update entries.
  */
 export function summaryUpsertOps(
   stats: readonly DailyStats[],
   dayStart: Date,
   thresholdSec: number,
+  aggregatedAt: Date,
 ): Prisma.InputJsonObject[] {
   const dateBson = { $date: dayStart.toISOString() };
+  const stampBson = { $date: aggregatedAt.toISOString() };
   return stats.map((stat) => ({
     q: { routeId: stat._id, date: dateBson },
     u: {
@@ -177,6 +180,7 @@ export function summaryUpsertOps(
         earlyPct: stat.early_pct,
         latePct: stat.late_pct,
         thresholdSec,
+        aggregatedAt: stampBson,
       },
     },
     upsert: true,
@@ -489,7 +493,7 @@ export async function aggregateDay(
     const reply = await runCommand(() =>
       prisma.$runCommandRaw({
         update: "DailyRouteSummary",
-        updates: summaryUpsertOps(stats, range.start, ON_TIME_LATE_SEC),
+        updates: summaryUpsertOps(stats, range.start, ON_TIME_LATE_SEC, new Date()),
         ordered: false,
       }),
     );

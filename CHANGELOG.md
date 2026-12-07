@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.64.4] - 2026-12-08
+
+### Fixed
+
+- Re-running the nightly aggregate for a past day now updates that day's pages within about five
+  minutes. Before, a finished day's pages kept showing the old figures for up to a week after its
+  summaries were rebuilt.
+
 ## [2.64.3] - 2026-12-07
 
 ### Fixed
