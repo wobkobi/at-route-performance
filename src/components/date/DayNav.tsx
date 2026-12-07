@@ -2,7 +2,6 @@
 // Date label with previous/next day stepper links for the shame views.
 import { StepperLink } from "@/components/Chip";
 import { DatePicker } from "@/components/date/DatePicker";
-import { StepPending } from "@/components/date/StepPending";
 import { Hint } from "@/components/ui/Hint";
 import type { PickerState } from "@/lib/time/calendar";
 import { serviceDayLabel, serviceDayWindowText, shiftDays } from "@/lib/time/service-day";
@@ -47,18 +46,10 @@ function dayHref(basePath: string, preserved: Record<string, string>, day: strin
 }
 
 /**
- * Service-day stepper: prev / current date / next, as `?day=` links. The prev
- * link is omitted on the earliest service day with data and the next link on the
- * latest, so you cannot page past where data exists in either direction.
- *
- * Both links prefetch in full. A dynamic page otherwise prefetches only down to
- * its loading skeleton, which leaves a step to start its data fetch on the click
- * and show the skeleton for as long as the day takes to compute. A neighbouring
- * day is the one navigation that can be predicted, and a past one is held in the
- * Data Cache for a week once summarised, so fetching it while the reader looks at
- * this day is cheap and makes the step itself immediate. A click that lands
- * before that fetch has finished pulses its chevron ({@link StepPending}) until
- * the day arrives.
+ * Service-day stepper: prev / current date / next, as `?day=` links, omitted at
+ * the ends of the archive. Both links prefetch in full, since a dynamic page
+ * otherwise prefetches only its skeleton and a step would start its fetch on
+ * the click. A click landing before it finishes pulses its chevron.
  * @param props - Component props.
  * @param props.basePath - Page path the day links point at.
  * @param props.serviceDate - The shown service date (`YYYY-MM-DD`).

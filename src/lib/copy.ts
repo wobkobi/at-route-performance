@@ -21,13 +21,8 @@ export const SITE_DESCRIPTION =
   "How close Auckland's buses, trains and ferries run to their timetable, measured every day.";
 
 /**
- * Who chose the on-time window, for every surface that states its bounds.
- *
- * Auckland Transport publishes the schedule; the window a run is judged against
- * is this site's own. Stated bare, under an AT logo and a "Data (c) Auckland
- * Transport" footer, it reads as AT's own standard, which would put a number
- * in AT's mouth that AT never said. README.md has always drawn the line; no
- * surface a reader sees ever did.
+ * Who chose the on-time window, for every surface that states its bounds. The schedule is AT's,
+ * but the window a run is judged against is this site's own, so it must not read as AT's standard.
  */
 export const ON_TIME_WINDOW_NOTE = "That window is this site's choice, not AT's.";
 
@@ -126,14 +121,8 @@ export const MEASURED_AGAINST =
   "against AT's published schedule, on this site's own on-time window.";
 
 /**
- * What a "day" means on every page that shows one.
- *
- * The 4am boundary decides which day a 1am run is counted in, which is the
- * difference between a late-night service reading as tonight's failure or
- * yesterday's. It was explained only in the day stepper's `title`, so a phone -
- * where there is no hover at all - had no way to ask. Stated in the footer,
- * which is on every page; the stepper keeps its own dated version for a reader
- * who does hover.
+ * What a "day" means on every page that shows one. The 4am boundary decides which day a 1am run
+ * counts in; stated in the footer so a phone, with no hover, can still ask.
  */
 export const SERVICE_DAY_NOTE =
   "A service day runs 4am to 4am, so a trip after midnight counts towards the day before.";

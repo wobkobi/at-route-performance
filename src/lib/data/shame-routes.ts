@@ -61,34 +61,27 @@ export function cachedRouteBoardOfDay(
 export const MIN_ROUTE_EVENTS_HOUR = 30;
 
 /**
- * Fewest runs a route needs in a bucket to qualify for the Route Shame board,
- * alongside {@link MIN_ROUTE_EVENTS_HOUR}. A long route clears the arrivals bar
- * on one or two runs, and then one bad run is the route's whole hour; three
- * keeps a crowned hour about the route rather than a single trip, which the
- * trip board already ranks. On 3 Dec 2026 this set aside 76 of about 950
- * route-hours, most of them half-hourly routes in a quiet hour.
+ * Fewest runs a route needs in a bucket to qualify for the Route Shame board, alongside
+ * {@link MIN_ROUTE_EVENTS_HOUR}. A long route clears the arrivals bar on one or two runs, so three
+ * keeps a crowned hour about the route rather than a single trip, which the trip board already ranks.
  */
 export const MIN_ROUTE_TRIPS_HOUR = 3;
 
 /**
- * Build the shared route-shame pipeline prefix. Groups by `(routeId, tripId)`
- * first so the time-bucket key is derived from each trip's START time (not the
- * hour of each individual stop). This prevents overnight trips from creating
- * spurious late-night slots on the shame board.
+ * Build the shared route-shame pipeline prefix. Groups by `(routeId, tripId)` first so the bucket key
+ * comes from each trip's START time, not each stop's hour, which would create spurious late-night
+ * slots on overnight trips.
  *
- * Pipeline: match range > group by trip > add `groupKey` from trip start >
- * group by (routeId, key) > enforce min-events and min-runs > join Route >
- * mode/school filters.
- * The caller appends "pick worst per key" group and projection stages.
+ * Pipeline: match range > group by trip > add `groupKey` from trip start > group by (routeId, key)
+ * > enforce min-events and min-runs > join Route > mode/school filters. The caller appends the "pick
+ * worst per key" group and projection.
  * @param range - The window to query.
  * @param mode - Route mode filter (null = all).
  * @param schools - Which school services count (default leave them out).
  * @param classified - Whether every day in the window has been through the ghost pass.
  * @param groupKey - Name of the field computed by `addFieldsStage`.
- * @param addFieldsStage - `$addFields` stage that computes `groupKey` from the
- *   grouped run (`$trip_start` for a clock bucket, `$service_date` for a day).
- * @param tripHours - Keep only runs starting in these Auckland clock hours;
- *   null keeps every run.
+ * @param addFieldsStage - `$addFields` stage computing `groupKey` from the grouped run.
+ * @param tripHours - Keep only runs starting in these Auckland clock hours; null keeps every run.
  * @returns The partial pipeline array.
  */
 function routeShamePipelineBase(

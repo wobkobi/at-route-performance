@@ -7,13 +7,11 @@ import type * as Leaflet from "leaflet";
 const SCROLL_SETTLE_MS = 400;
 
 /**
- * Turn wheel zoom on while the reader's mouse is over the map, and off again
- * when it leaves. It switches on only on a real mouse move with no wheel in the
- * last {@link SCROLL_SETTLE_MS}: a page being wheel-scrolled carries the map
- * under a still pointer (and browsers raise a synthetic move as it passes), so
- * without the settle a scroll past the map would stop and zoom it instead. The
- * map must be created with `scrollWheelZoom: false`; the listeners go when it
- * is removed, since its container div outlives it.
+ * Turn wheel zoom on while the reader's mouse is over the map, and off when it
+ * leaves. It switches on only on a real mouse move with no wheel in the last
+ * {@link SCROLL_SETTLE_MS}, since a page being wheel-scrolled carries the map
+ * under a still pointer and would otherwise zoom it. The map must be created
+ * with `scrollWheelZoom: false`.
  * @param map - The Leaflet map.
  */
 export function wheelZoomOnHover(map: Leaflet.Map): void {

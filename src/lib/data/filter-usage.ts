@@ -15,13 +15,8 @@ export interface FilterUsage {
 }
 
 /**
- * Read a window's filter usage from its route rankings, the cached read the
- * home page and Routes already make, so asking costs no query of its own once
- * either has run.
- *
- * Never rejects: a failed read offers every choice, as the page did before it
- * could tell, rather than failing a header that is streamed separately from
- * the board it sits over.
+ * Read a window's filter usage from its cached route rankings, so asking costs no query of its own.
+ * Never rejects: a failed read offers every choice rather than failing a separately streamed header.
  * @param range - The window.
  * @returns The modes that ran.
  */

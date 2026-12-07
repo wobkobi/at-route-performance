@@ -6,15 +6,11 @@ import { useId, useState, type JSX, type KeyboardEvent } from "react";
 
 /**
  * The live map's route box: a text box whose matching routes drop below it as
- * the reader types, each number with its end points. The browser's own
- * suggestion list could not be styled and matched numbers anywhere, so "7"
- * offered S007A ahead of route 7; this one ranks through
- * {@link matchRouteOptions}.
- *
- * Follows the ARIA combobox pattern: focus stays in the box, the arrow keys
- * move the highlighted option, Enter picks it and Escape closes the list. An
- * option is picked on mousedown with the default prevented, so the box keeps
- * focus and its blur does not close the list before the pick lands.
+ * the reader types, ranked through {@link matchRouteOptions}. It replaces the
+ * browser's suggestion list, which cannot be styled and matches numbers
+ * anywhere. Follows the ARIA combobox pattern; an option is picked on mousedown
+ * with the default prevented, so the box keeps focus and blur does not close
+ * the list first.
  * @param props - Component props.
  * @param props.id - The input's id, for its label.
  * @param props.value - The box's text.

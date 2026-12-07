@@ -90,19 +90,11 @@ function periodLabel(start?: number, end?: number, alwaysDate = false): string |
 }
 
 /**
- * Collapsible service-disruption banner using `<details>`/`<summary>` - no
- * client JS required.
- *
- * Closed on load unless `defaultOpen` is set: alerts should be reachable
- * without displacing what the reader came for, and a set of them expanded on
- * arrival is a wall of text. The whole banner takes the disruption styling only when at
- * least one alert is service-stopping ({@link alertSeverity}); otherwise it
- * stays muted, and each row is tinted by its own severity.
- *
- * Each alert is an {@link AlertItem}, and the open list ends with a link to the
- * Alerts page.
- *
- * Returns null when no alerts are present so callers need no guard wrapper.
+ * Collapsible service-disruption banner using `<details>`/`<summary>`, so no
+ * client JS. Closed on load unless `defaultOpen` is set. It takes the
+ * disruption styling only when an alert is service-stopping ({@link
+ * alertSeverity}); each row is tinted by its own severity. Returns null when no
+ * alerts are present.
  * @param props - Component props.
  * @param props.alerts - Alerts to display.
  * @param props.heading - Accessible region label (defaults to "Service alerts").

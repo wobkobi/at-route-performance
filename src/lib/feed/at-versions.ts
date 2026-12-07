@@ -23,14 +23,9 @@ export interface GtfsVersionAttr {
 }
 
 /**
- * Pick the feed version covering a service date.
- *
- * The date window is ranked first because it is the only signal AT actually
- * publishes, and it is authoritative about which feed is live right now;
- * `is_current` is absent from every entry today but still breaks a tie when no
- * window matches. A feed published ahead of its start date is the last resort
- * (newest start wins), so the version gate keeps working if AT ever lists the
- * upcoming feed on its own.
+ * Pick the feed version covering a service date. The date window ranks first as the only signal AT
+ * publishes; `is_current` breaks a tie when no window matches, and a feed published ahead of its
+ * start date is the last resort (newest start wins).
  * @param versions - Version entries from `/versions`.
  * @param serviceDate - NZ service date as `YYYY-MM-DD`.
  * @returns The chosen `feed_version`, or null when no entry carries one.
@@ -127,18 +122,9 @@ export function insideFeedWindow(window: FeedWindow | null, date: string): boole
 }
 
 /**
- * The feed window AT is publishing right now, cached six hours - 28 calls a
- * week, against a value that changes when AT republishes.
- *
- * This is a separate cached path from {@link fetchCurrentGtfsVersion}, which is
- * uncached because the nightly GTFS sync wants the live answer. Here a page
- * render asks on every stop it draws, and the answer only moves when AT
- * republishes.
- *
- * Worth knowing for a site that keeps ten years of arrivals: AT publishes only
- * about four months of timetable and the start date rolls forward with each
- * republish, so days inside the archive fall out of the window over time. That
- * is why the copy is generated from the window rather than written down.
+ * The feed window AT is publishing right now, cached six hours. Separate from
+ * {@link fetchCurrentGtfsVersion}, which is uncached for the nightly sync. The window rolls forward
+ * with each republish, so the copy is generated from it rather than written down.
  * @returns The window, or null when `/versions` could not be read or carries no
  *   dates - both of which mean "do not claim a day is retired".
  */

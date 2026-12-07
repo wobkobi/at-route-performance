@@ -6,13 +6,10 @@ import { useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 
 /**
- * Write client state into the query string: every `owned` param is cleared,
- * then `values` are set, so a param left out of `values` is removed. The rest
- * of the query stays as the page left it. `replaceState` changes the current
- * history entry without a navigation or a refetch, and that entry is the one
- * Back returns to. The URL's own params are read at write time; the effect also
- * re-runs after a navigation the component survives (a filter link on the same
- * page), whose href was built on the server and cannot know the state.
+ * Write client state into the query string: every `owned` param is cleared, then `values` are set, so a
+ * param left out is removed and the rest of the query stays. `replaceState` changes the current history
+ * entry without a navigation or refetch. The effect re-runs after a same-page navigation, whose server-built
+ * href cannot know the state.
  * @param owned - The params this state controls.
  * @param values - The ones to set now, by name.
  */

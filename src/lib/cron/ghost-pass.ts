@@ -68,12 +68,9 @@ export const MIN_GHOST_RUN_STOPS = 3;
 export const GHOST_RUN_ALERT = 20;
 
 /**
- * Circular distance modulo a day between a run's own start and the seconds of
- * service day its earliest stored reading falls at. The circular form is not
- * optional: measured plainly, the dozen runs a night starting just before the
- * boundary have readings filed either side of it and read as ~86,000 s off their
- * own start, where wrapped they read as the two minutes they really are. A run
- * stored against its own schedule has an anchor of zero.
+ * Circular distance modulo a day between a run's own start and the seconds of service day its
+ * earliest stored reading falls at. It must wrap, or runs starting just before the boundary read as
+ * a day off. A run stored against its own schedule has an anchor of zero.
  * @param startSec - The run's scheduled start, seconds past the GTFS reference.
  * @param firstScheduledSec - Seconds of service day of the earliest stored reading.
  * @returns The wrapped distance in seconds, 0 to 43,200.
@@ -109,13 +106,9 @@ export interface GhostRunVerdict {
 }
 
 /**
- * The necessary shape for the whole-run rule: at least
- * {@link MIN_GHOST_RUN_STOPS} stops and not one reading within
- * {@link GHOST_GAP_SEC} of the schedule it is stored against. This is the
- * condition the per-reading pass cannot express, because that one only measures
- * spread inside a run. It is never sufficient on its own - nothing is hidden on
- * shape alone - and it is checked first so the silent-sibling lookup costs an
- * index range only for the handful of runs a night that could possibly qualify.
+ * The necessary shape for the whole-run rule: at least {@link MIN_GHOST_RUN_STOPS} stops and no
+ * reading within {@link GHOST_GAP_SEC} of its stored schedule. Never sufficient alone; checked first
+ * so the silent-sibling lookup only runs for the few runs that could qualify.
  * @param c - The run reduced to the rule's inputs.
  * @returns Whether the run may be considered at all.
  */
@@ -125,12 +118,8 @@ export function wholeGhostShape(c: GhostRunCandidate): boolean {
 
 /**
  * Whether every reading of a run belongs to another run's block. The shape from
- * {@link wholeGhostShape} is necessary but never sufficient, so at least one
- * corroborating test must fire. A genuinely late run keeps its own anchor: its
- * delay is measured against its own schedule, so the earliest stored schedule
- * equals the run's own start and the anchor test cannot fire for it. That is the
- * discriminator, and it is empirically sharp - the whole rule fires once in
- * 69,423 trip-days across the five days measured.
+ * {@link wholeGhostShape} is necessary but not sufficient, so a corroborating test must also fire.
+ * A genuinely late run keeps its own anchor, so the anchor test cannot fire for it.
  * @param c - The run reduced to the rule's inputs.
  * @param sibling - The trip id the silent-sibling test named, or null.
  * @returns Whether to hide the run, with the evidence and the named run.
@@ -159,19 +148,11 @@ export interface TripSlot {
 }
 
 /**
- * The trip whose slot a displaced run's readings actually describe, when one can
- * be named: a sibling of the same block that reported nothing, whose own start
- * sits within {@link SIBLING_GAP_SEC} of the physical time the readings describe,
- * and whose timetable pattern is proved to have run by a reporting trip of the
- * same variant hash within {@link NEIGHBOUR_GAP_SEC}.
- *
- * The physical time is the earliest stored schedule plus the run's level, not
- * the run's own start plus its level, which would count the displacement twice.
- * The hash clause is load-bearing rather than tidy: four trip ids share start
- * 81900 under prefix `1108-15203`, and only one belongs to the pattern that ran.
- *
- * The test is strict enough that it fires on nothing in the data held so far, so
- * treat it as a naming aid rather than a second gate.
+ * The trip whose slot a displaced run's readings describe, when one can be named: a same-block
+ * sibling that reported nothing, starting within {@link SIBLING_GAP_SEC} of the physical time the
+ * readings describe, whose pattern a reporting trip of the same variant hash proves ran within
+ * {@link NEIGHBOUR_GAP_SEC}. The hash clause matters: trip ids can share a start time and prefix.
+ * A naming aid, not a second gate.
  * @param candidate - The displaced run.
  * @param siblings - Every slot of the run's own block, with whether it reported.
  * @returns The named trip id, or null when nothing qualifies.
@@ -258,28 +239,11 @@ interface LevelRow {
 }
 
 /**
- * Pipeline stages reducing arrival rows to one row per trip: its level, and the
- * inputs the whole-run rule needs. Each stop contributes only its reading
- * nearest that stop's own schedule, so a stop carrying both a real arrival and a
- * ghost re-report contributes the real one (`$top` keeps the signed value while
- * ranking on magnitude; a plain `$min` would return the magnitude and read a
- * uniformly early run as a late one). The level comes from those per-stop
- * readings through `runLevelExpr`, the same rule `runLevelFromBests` in
- * deviation.ts applies in memory: the median of the side nearest the schedule
- * when the run splits a ghost gap apart, else the plain median. Only the run
- * owner's bests feed it (see runOwner in deviation.ts), so other buses AT filed
- * under the trip cannot drag the level towards their own.
- *
- * `stops` counts distinct stops rather than rows, because the per-stop group has
- * already collapsed a visit's re-reports into one best, and `minAbs` is the
- * nearest any reading of the run got to the schedule it is filed against - the
- * necessary condition of the whole-run rule. `$min` skips null and missing, so a
- * run whose readings carry no vehicle id resolves `vehicleId` to null rather
- * than dropping the row. Platforms are grouped by stop rather than by station: a
- * ghost sits a whole vehicle cycle off the run, so it clears the gap from either
- * platform, and grouping by stop keeps the pass off the Stop collection
- * entirely. Exported without the `$match` so a test can feed the stages
- * synthetic rows through `$documents`.
+ * Pipeline stages reducing arrival rows to one row per trip: its level plus the whole-run rule's
+ * inputs. Each stop contributes only its reading nearest its own schedule; `$top` keeps the signed
+ * value while ranking on magnitude, where `$min` would lose the sign. Platforms group by stop, not
+ * station, so the pass stays off the Stop collection. Exported without the `$match` so a test can
+ * feed synthetic rows through `$documents`.
  * @returns The stages, to follow a `$match` on the day.
  */
 export function ghostLevelStages(): Prisma.InputJsonObject[] {
@@ -331,15 +295,10 @@ export function ghostPassPipeline(window: BsonWindow): Prisma.InputJsonObject[] 
 }
 
 /**
- * The bulk-update entries that rewrite a trip's flags: every row of the trip in
- * the window is decided in one multi-update. A run the whole-run rule hid takes
- * `ghost: true` outright - its readings agree with each other, so the level rule
- * would clear every one of them. Every other trip is decided from its level:
- * `ghost: true` when a reading sits more than {@link GHOST_GAP_SEC} off it
- * (exclusive, as `isGhostDeviation` is) and the field removed otherwise.
- * Rewriting both ways in one write is what makes a re-run safe with no clearing
- * step, and keeps every trip's rows consistent with each other at any instant.
- * Batched at {@link UPDATE_BATCH} trips per command.
+ * The bulk-update entries that rewrite a trip's flags, deciding every row of the trip in one
+ * multi-update. A run the whole-run rule hid takes `ghost: true` outright; any other trip gets it
+ * when a reading sits more than {@link GHOST_GAP_SEC} off its level, and the field removed otherwise,
+ * so a re-run needs no clearing step. Batched at {@link UPDATE_BATCH} trips per command.
  * @param levels - The day's trip levels.
  * @param window - The day's `scheduledAt` window.
  * @param hidden - Trip ids the whole-run rule hid.
@@ -394,12 +353,9 @@ export function ghostRunWriteOps(records: readonly GhostRunRecord[]): Prisma.Inp
 }
 
 /**
- * Every trip slot of one run's block, with whether it reported on the day being
- * classified. Reads the prefix range off the metadata collection's `_id` index,
- * one index range per candidate, and only for candidates that already passed
- * {@link wholeGhostShape}. The batch size matches the limit so the first batch
- * holds the whole range: a `find` otherwise stops its first batch at 101
- * documents, which a quarter of the prefixes exceed.
+ * Every trip slot of one run's block, with whether it reported on the day. One prefix range off the
+ * metadata `_id` index per candidate, only for those that passed {@link wholeGhostShape}. The batch
+ * size matches the limit so the first batch holds the whole range; a `find` otherwise stops at 101.
  * @param tripId - The candidate run's trip id.
  * @param reported - Trip ids that recorded at least one reading in the window.
  * @param collection - The trip metadata collection.

@@ -9,19 +9,12 @@ import { INGEST_INTERVAL_SEC } from "@/lib/data/revalidate";
 import { memCache } from "@/lib/mem-cache";
 
 /**
- * The trips among `tripIds` with no arrival on record, on any day. The answer
- * names only trips that were asked about and came back empty, so a trip that
- * started after the cached lookup is never in it and is drawn. A list of trips
- * with history would do the opposite: a lookup built before a trip began
- * hides it, and one built while nothing ran hides every vehicle at the start
- * of service.
+ * The trips among `tripIds` with no arrival on record, on any day. Naming trips that came back empty
+ * rather than trips with history means a trip that started after the cached lookup is still drawn.
  *
- * Held in process for the feed's two minutes, so every viewer's poll shares
- * one lookup. The caller passes the trips it holds rather than this reading
- * the feed again, so the answer matches the vehicles it is joined to and costs
- * no upstream call. Grouping on `tripId` alone after a match on it lets the
- * server walk the `(tripId, stopId, scheduledAt)` index with a distinct scan:
- * about one key per trip, not a row per stop per day, and no documents.
+ * Held in process for the feed's two minutes, so every viewer's poll shares one lookup. Grouping on
+ * `tripId` after a match on it lets the server walk the index with a distinct scan: about one key per
+ * trip, no documents.
  * @param tripIds - The live trips to check.
  * @returns The trips among them with no history.
  */

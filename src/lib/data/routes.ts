@@ -11,12 +11,10 @@ import { routeDisplayName, routeSlug, routeVersion, type RouteDisplay } from "@/
 import { MS_PER_DAY } from "@/lib/time/service-day";
 
 /**
- * Every route id grouped by slug, newest version first, from one read of the small Route
- * table per process every ten minutes. Held in memory rather than the Data Cache: the reads
- * that resolve dozens of slugs (the rider-wait penalties, once per day of a window) run
- * inside another `unstable_cache` callback, where a nested `unstable_cache` skips its read,
- * so a per-slug entry there would cost a query for every slug on every day. The short life
- * bounds how long a version published by a GTFS sync stays out of its slug's ids.
+ * Every route id grouped by slug, newest version first, from one read of the Route table per process
+ * every ten minutes. Held in memory rather than the Data Cache, because callers run inside another
+ * `unstable_cache` callback where a nested one skips its read. The short life bounds how long a newly
+ * synced version stays out of its slug's ids.
  * @returns Slug to its route ids, newest version first.
  */
 function routeIdsBySlug(): Promise<Map<string, string[]>> {
@@ -32,13 +30,9 @@ function routeIdsBySlug(): Promise<Map<string, string[]>> {
 }
 
 /**
- * Every AT route id sharing one slug - the same route across feed-version
- * republishes (see {@link routeSlug}) - newest version first, or empty when the
- * slug matches nothing. Answered from {@link routeIdsBySlug} alone, with no read or
- * cache entry of its own: a slug the table does not hold is a full route id (whose
- * slug never equals itself, so it matched nothing even when queried) or junk from a
- * URL, and keying a Data Cache entry on that let a crawler mint one per path. A slug
- * first published by a GTFS sync shows up when the table refreshes, within ten minutes.
+ * Every AT route id sharing one slug, newest version first, or empty when the slug matches nothing
+ * (see {@link routeSlug}). Answered from {@link routeIdsBySlug} alone, with no cache entry of its
+ * own, since keying one on junk URL slugs would let a crawler mint one per path.
  * @param slug - A version-stripped route slug (or a full route id).
  * @returns Matching route ids, newest version first.
  */
@@ -62,12 +56,10 @@ export async function routeIdsForSlug(slug: string): Promise<string[]> {
 }
 
 /**
- * Find the canonical version-stripped slug for a route, case-insensitively.
- * Returns the exact slug when it exists, the slug of a full route id
- * ("70-203" > "70"), or the slug a wrong-case URL means (/route/nx1 > /route/NX1),
- * else null. Resolved from {@link routeIdsBySlug}, which holds every row a retired
- * line included, so an old train slug still resolves and then redirects; an
- * unknown path costs no query and leaves no cache entry behind.
+ * Find the canonical version-stripped slug for a route, case-insensitively. Returns the exact slug,
+ * the slug of a full route id ("70-203" > "70"), or the slug a wrong-case URL means (/route/nx1 >
+ * /route/NX1), else null. Resolved from {@link routeIdsBySlug}, which includes retired lines, so an
+ * old slug still resolves and redirects.
  * @param slug - A version-stripped route slug (or a full route id) to look up.
  * @returns The canonical slug, or null when unknown.
  */
@@ -105,17 +97,12 @@ export interface DirectoryRoute extends RouteDisplay {
 }
 
 /**
- * The Route filter for rows the most recent GTFS sync published. Every row one
- * sync writes carries the same `lastSeenAt` instant (see routeUpsertOps), so
- * "current" is an exact match on the newest stamp: a row the last sync left out
- * keeps an older one. A tolerance window instead kept a retired route listed
- * for as long as the window after the sync that dropped it. With no stamp at all
- * (a database no sync has ever stamped) every row counts.
+ * The Route filter for rows the most recent GTFS sync published. One sync stamps every row with the
+ * same `lastSeenAt`, so "current" is an exact match on the newest stamp; a tolerance window would keep
+ * a retired route listed. With no stamp, every row counts.
  *
- * The filter fits only questions about what runs today. Slug resolution, the
- * route table, names and operators deliberately read every row: a route's
- * retired feed versions and the retired CRL lines still need names, modes and
- * working URLs.
+ * Only for questions about what runs today; slug resolution, names and operators read every row,
+ * since retired lines still need working URLs.
  * @param newest - The newest `lastSeenAt` on any Route row, or null when none has one.
  * @returns A Prisma `where` matching the current rows.
  */
@@ -153,13 +140,9 @@ export async function getDirectoryRoutes(): Promise<DirectoryRoute[]> {
 }
 
 /**
- * The two fields that name a line: its short name and its mode, off the newest
- * version of the route (see {@link routeIdsForSlug}).
- *
- * This is what a page title or a share card needs, and it is all they need, so
- * it is read on its own rather than off a full summary - a title has no use for
- * arrivals, and a summary would cost a seven-day aggregation and a window to
- * aggregate over, which is a clock read the prerendered head cannot make.
+ * The two fields that name a line: its short name and its mode, off the newest version of the route
+ * (see {@link routeIdsForSlug}). Read on its own rather than off a full summary, which would cost a
+ * seven-day aggregation and a clock read the prerendered head cannot make.
  * @param slug - A version-stripped route slug (or a full route id).
  * @returns The route's short name and mode, or null when the slug matches nothing.
  */
@@ -268,13 +251,9 @@ export async function getRouteNames(routeIds: string[]): Promise<Record<string, 
 }
 
 /**
- * Every route's display name by id, under a single cache key.
- *
- * Caching the requested subset instead keyed on the set of ids asked for, so a
- * board showing a different set of routes per mode, sort, page and day almost
- * never met a warm entry and minted a new one each time - an unbounded number of
- * entries for a table that is only a few hundred rows whole. One key holds for a
- * day, as {@link getRouteModeMap} does over the same collection.
+ * Every route's display name by id, under a single cache key. Caching the requested subset would key
+ * on the set of ids asked for and mint an unbounded number of entries for a table of a few hundred
+ * rows. One key holds for a day, as {@link getRouteModeMap} does.
  * @returns Map from route id to its short name, falling back to the id.
  */
 async function allRouteNames(): Promise<Record<string, string>> {
@@ -301,23 +280,12 @@ class NoBusiestRoutesError extends Error {
 const EMPTY_BUSIEST_TTL_SEC = 60;
 
 /**
- * The slugs of the routes with the most arrivals over the last week, busiest
- * first. Read from `DailyRouteSummary`, which is already aggregated per route
- * per day, so this never scans `ArrivalEvent`.
+ * The slugs of the routes with the most arrivals over the last week, busiest first, read from
+ * `DailyRouteSummary` so it never scans `ArrivalEvent`. Picks which route pages are prerendered at
+ * build; slugs rather than ids, so deduplicating feed versions can return fewer than `limit`.
  *
- * Used to pick which route pages are prerendered at build. Arrivals are the
- * right ranking for that: a route needs `MIN_BOARD_EVENTS` before any board
- * will list it, so the busiest routes are the ones the boards link to and
- * therefore the ones a reader's browser prefetches.
- *
- * Slugs rather than ids, because that is what a route URL carries - and two
- * feed versions of one route share a slug, so the list is deduplicated after
- * stripping and can come back shorter than `limit`.
- *
- * An empty answer is never cached for the day (see {@link NoBusiestRoutesError}):
- * a build that ran against an empty week would otherwise prerender nothing until
- * the entry expired. It is held in process for a minute instead, so a burst of
- * callers does not each run the aggregation.
+ * An empty answer is never cached for the day (see {@link NoBusiestRoutesError}), or a build against
+ * an empty week would prerender nothing until expiry. It is held in process for a minute.
  * @param limit - How many slugs to return.
  * @returns Version-stripped slugs, busiest first.
  */

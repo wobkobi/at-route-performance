@@ -9,16 +9,9 @@ import { connection } from "next/server";
 import type { JSX } from "react";
 
 /**
- * Async server component: fetches data freshness and renders the footer line.
- * Wrapped in `<Suspense>` in the root layout so the footer skeleton shows
- * immediately while this resolves, unblocking the page render.
- *
- * It swallows its own errors because of where it sits. This renders inside the
- * root layout, and a layout that throws takes the whole document to
- * `global-error`, unstyled, on every page at once - so an unreachable database
- * would cost the reader the entire site to save one line of footer text. A page
- * that needs the database still fails through its own error boundary, which is
- * the one that can say something useful.
+ * Async server component: fetches data freshness and renders the footer line,
+ * wrapped in `<Suspense>` in the root layout. Swallows its own errors, since a
+ * throw in the root layout sends every page to `global-error`, unstyled.
  * @returns Freshness display, a fallback before the first ingest, or one for a
  *   figure that could not be read.
  */

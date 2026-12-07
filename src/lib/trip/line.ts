@@ -11,11 +11,9 @@ import type { TripStop } from "@/types/api";
 /**
  * What the line knows about a stop.
  * - `recorded`: an arrival was recorded there.
- * - `unrecorded`: timetabled, with no arrival recorded. Polls miss stops, so
- *   this alone says nothing about whether the run called there.
- * - `skipped`: timetabled, unrecorded, in a gap between two recorded stops
- *   where the vehicle was read off its road path - the run went around it.
- * - `not-served`: timetabled past the point a cancelled or cut-short run stopped.
+ * - `unrecorded`: timetabled, none recorded; polls miss stops, so this alone does not mean it was skipped.
+ * - `skipped`: unrecorded between two recorded stops where the vehicle was read off its road path.
+ * - `not-served`: timetabled past where a cancelled or cut-short run stopped.
  */
 export type LineStopState = "recorded" | "unrecorded" | "skipped" | "not-served";
 

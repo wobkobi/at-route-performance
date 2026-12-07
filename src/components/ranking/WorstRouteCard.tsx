@@ -47,20 +47,12 @@ export interface WorstRouteCardProps {
 }
 
 /**
- * Home card naming the route the worst-routes board crowns, linking to that
- * route. Sits beside the worst-trip and worst-stop cards, and reads through the
- * same three states they do, so the card grid never shows a hole.
- *
- * Every figure on it is **one hour's**, not the period's. The row is the max
- * over per-hour `(route, hour)` rows, so the winner is a route at its worst
- * hour; the last line names that hour, because the same route's whole-day
- * average appears on the home boards and the two would otherwise look like they
- * disagreed. The link carries that hour too, so the route page opens narrowed to
- * it rather than on a whole-day figure that would answer the card's own sentence
- * with a different number. On a page narrowed to part of the day the row pools
- * those hours instead, and the line and the link name the range. The eyebrow
- * names the slice too ("Worst route hour"), so the card is not read as the
- * worst route of the whole day.
+ * Home card naming the route the worst-routes board crowns, linking to it.
+ * Reads through the same three states as the worst-trip and worst-stop cards,
+ * so the grid never shows a hole. Every figure is one hour's, not the period's
+ * (the winner is a route at its worst hour), so the eyebrow and last line name
+ * that hour and the link carries it. On a page narrowed to part of the day the
+ * row pools those hours.
  * @param props - Component props.
  * @param props.route - The crowned route row (or null).
  * @param props.ranked - Whether the board ranked any route.

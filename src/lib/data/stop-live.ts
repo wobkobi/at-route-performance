@@ -21,12 +21,10 @@ import {
 const PREDICTION_LOOKBACK_MS = 5 * 60_000;
 
 /**
- * The realtime status of each of a stop's upcoming departures. All three reads
- * are bounded: cancellations by the trips' unique (trip, day) key, predictions
- * by the stop's platform ids and a window just over an hour wide on the
- * (stopId, scheduledAt) index, and the vehicles from the cached snapshot every
- * live view shares. A failed read drops only its own source, so the column
- * shows less rather than failing the board.
+ * The realtime status of each of a stop's upcoming departures. All three reads are bounded:
+ * cancellations by the trips' (trip, day) key, predictions by platform ids and a window just over an
+ * hour wide on the (stopId, scheduledAt) index, and vehicles from the shared cached snapshot. A
+ * failed read drops only its own source rather than failing the board.
  * @param platformIds - The raw GTFS stop ids behind the page (a station's platforms).
  * @param tripIds - The trips departing within the horizon.
  * @param serviceDate - The service date the trips run on (`YYYY-MM-DD`).

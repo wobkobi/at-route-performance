@@ -301,13 +301,11 @@ export async function getStopBoardOfDay(
 }
 
 /**
- * Every station in part of the day, worst first: the list a stop board's hour
- * opens on. Calls are bucketed by the hour they were scheduled at, platforms
- * merge into their station before the floor applies, and the direction filter
- * runs on the merged row, all as on the hourly board. The floor is
- * {@link MIN_STOP_EVENTS_HOUR} per hour covered, capped at the whole-day
- * {@link MIN_STOP_EVENTS}, so a single hour ranks exactly the stations the hourly
- * board chose among, and a long stretch of the day still asks a real sample.
+ * Every station in part of the day, worst first: the list a stop board's hour opens on. Calls are
+ * bucketed by scheduled hour, platforms merge into their station before the floor applies, and the
+ * direction filter runs on the merged row, all as on the hourly board. The floor is
+ * {@link MIN_STOP_EVENTS_HOUR} per hour covered, capped at {@link MIN_STOP_EVENTS}, so a single hour
+ * ranks the stations the hourly board chose among.
  * @param range - The service-day window.
  * @param filter - Mode/school/direction filters.
  * @param hours - The part of the day, as Auckland clock hours.
@@ -443,17 +441,14 @@ export async function getStopBoardOfWeek(
 }
 
 /**
- * The worst stop of each service day within a range (one row per day with data).
- * Platforms merge before the floor applies (see {@link worstStopOfDay}), so a row
- * names the station a reader would name rather than one of its platforms, and a
- * station qualifies on all its services rather than its busiest platform's. Used
- * per-day by {@link getStopBoardOfWeek}; left uncached so the caller owns the
- * per-day cache key.
+ * The worst stop of each service day within a range (one row per day with data). Platforms merge
+ * before the floor applies (see {@link worstStopOfDay}), so a row names the station a reader would
+ * name. Used per-day by {@link getStopBoardOfWeek}; left uncached so the caller owns the per-day
+ * cache key.
  * @param range - The window to aggregate (typically a single service day).
  * @param mode - Route mode filter (null = all).
  * @param schools - Which school services count (default leave them out).
- * @param direction - Name only stations running late or early on average; null
- *   names both. A day whose qualifying stations all ran the other way has no row.
+ * @param direction - Name only stations running late or early on average; null names both.
  * @param classified - Whether the day has been through the ghost pass.
  * @returns The per-service-day worst stops, earliest day first.
  */

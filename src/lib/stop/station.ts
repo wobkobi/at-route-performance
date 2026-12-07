@@ -52,15 +52,10 @@ export interface StationParts {
 }
 
 /**
- * Whether a stop is one platform, bay or pier of a larger place.
- *
- * AT's own `parent_station` settles it wherever the feed supplies one, which is
- * every mode: rail platforms, the bays of a bus station and the piers of a ferry
- * terminal all carry it. The two name rules below are the fallback for rows read
- * before those fields were stored - a numbered name ("Newmarket Train Station 2")
- * is a platform outright, and an unnumbered one is a platform only when AT also
- * gives it a platform code, which is how single-platform stations appear
- * (Onehunga is "Onehunga Train Station" with `platform_code: "1"`).
+ * Whether a stop is one platform, bay or pier of a larger place. AT's `parent_station` settles it
+ * when the feed supplies one; otherwise a numbered name ("Newmarket Train Station 2") is a platform
+ * outright, and an unnumbered one only when AT also gives a platform code (Onehunga's
+ * `platform_code: "1"`).
  * @param name - The stop's display name.
  * @param parts - AT's grouping fields for the stop, when known.
  * @returns True when the stop is one platform of a parent place.
@@ -72,19 +67,11 @@ export function isPlatformStop(name: string, parts?: StationParts): boolean {
 }
 
 /**
- * Drop the platform label from a stop's name, leaving the place it belongs to.
- *
- * AT writes the platform code into the name itself, but in four different
- * shapes, so the code is removed rather than any one shape matched: it is the
- * one token the feed hands over verbatim, in `platform_code`. It appears as a
- * prefix with a label ("Bay 23 Manukau Bus Station", "Stop A Hibiscus Coast"),
- * as a suffix with one ("Downtown Ferry Terminal Pier 1") and as a bare suffix
- * ("Newmarket Train Station 1"). A name that does not contain its own code -
- * "Onehunga Train Station" with `platform_code: "1"` - passes through, which is
- * right: that is already the station's name.
- *
- * Only one end is stripped, the leading one first, so a place whose name both
- * begins and ends with its code cannot be eaten from both sides.
+ * Drop the platform label from a stop's name, leaving the place it belongs to. AT writes the platform
+ * code into the name in several shapes (prefix with a label, suffix with one, or a bare suffix), so
+ * the code, the one token given verbatim in `platform_code`, is removed rather than any one shape
+ * matched. A name without its own code passes through unchanged. Only one end is stripped, the
+ * leading one first, so a name that both begins and ends with its code is not eaten from both sides.
  * @param name - The stop's display name.
  * @param parts - AT's grouping fields for the stop, when known.
  * @returns The parent place's name, or the name unchanged.
@@ -102,16 +89,10 @@ export function stationName(name: string, parts?: StationParts): string {
 }
 
 /**
- * How to label one platform within its own station: AT's platform code, carrying
- * the word AT put beside it. The inverse of {@link stationName}, which removes
- * exactly this - so "Bay 23 Manukau Bus Station" labels as "Bay 23", "Downtown
- * Ferry Terminal Pier 1" as "Pier 1", and "Newmarket Train Station 1", which AT
- * writes with no word at all, as the bare "1".
- *
- * The word is AT's own, in AT's casing, so a station names its platforms the way
- * its signs do and none is invented. All 383 platforms AT gives a parent also
- * carry a `platform_code`; the fallbacks are insurance against a feed that stops
- * doing so.
+ * How to label one platform within its own station: AT's platform code with the word AT put beside
+ * it ("Bay 23", "Pier 1", or the bare "1" where AT gives no word). The inverse of {@link stationName}.
+ * The word is AT's own, in AT's casing, never invented; the fallbacks guard against a feed that stops
+ * supplying `platform_code`.
  * @param name - The stop's display name.
  * @param parts - AT's grouping fields for the stop, when known.
  * @returns The platform's label.
@@ -129,13 +110,10 @@ export function platformLabelOf(name: string, parts?: StationParts): string {
 }
 
 /**
- * The name to show for a parent place, chosen across all of its platforms.
- *
- * Two of AT's parents disagree with themselves - one holds both
- * "Stop F Newmarket Station" and "Stop C Westfield Newmarket" - so taking any
- * one platform's name would make the page's title depend on row order. The most
- * common name wins, and an even split is broken alphabetically so the title is
- * the same on every render.
+ * The name to show for a parent place, chosen across all of its platforms. Two of AT's parents
+ * disagree with themselves, so taking any one platform's name would make the page's title depend on
+ * row order. The most common name wins, and an even split is broken alphabetically so every render
+ * agrees.
  * @param platforms - The parent's platforms, each with its name and code.
  * @returns The place's name, or an empty string when given no platforms.
  */
@@ -153,13 +131,10 @@ export function stationNameOf(platforms: readonly (StationParts & { name: string
 }
 
 /**
- * Canonical id for a stop: a parent place's platforms collapse to one id, so
- * the diagram, map and per-stop stats merge them. A stop AT gives no parent
- * keeps its real id, so same-named stops are never merged on their name.
- *
- * The id is built from AT's `parent_station` when the feed supplies it, so it
- * survives a station rename; the name-derived form is the fallback for rows
- * read before the parent fields were stored (see {@link legacyStationId}).
+ * Canonical id for a stop: a parent place's platforms collapse to one id, so the diagram, map and
+ * per-stop stats merge them. A stop AT gives no parent keeps its real id, so same-named stops are
+ * never merged on their name. The id is built from AT's `parent_station` when supplied, so it
+ * survives a rename; the name-derived form is the fallback (see {@link legacyStationId}).
  * @param stopId - The stop's real GTFS id.
  * @param name - The stop's display name.
  * @param parts - AT's grouping fields for the stop, when known.
@@ -221,12 +196,10 @@ function nameMatchesExpr(re: RegExp): Record<string, unknown> {
 }
 
 /**
- * {@link stationId} as an aggregation expression, for a pipeline whose document
- * `_id` is the stop id and which has joined its Stop record as `stop`. The same
- * three steps in the same order: AT's parent id, then the two name rules of
- * {@link isPlatformStop} with {@link legacyStationId}'s name-derived id, else
- * the stop's own id. The name branch lower-cases with `$toLower`, which folds
- * ASCII only; no stop reaches it while every platform carries a parent.
+ * {@link stationId} as an aggregation expression, for a pipeline whose document `_id` is the stop id
+ * and which has joined its Stop record as `stop`. The same three steps in the same order: AT's parent
+ * id, then the name rules of {@link isPlatformStop} with {@link legacyStationId}, else the stop's own
+ * id. The name branch lower-cases with `$toLower`, which folds ASCII only.
  */
 export const stationIdExpr = {
   $let: {
@@ -303,14 +276,10 @@ export function stationPartsOf(row: StationRow): StationParts {
 const HEADSIGN_CONNECTIVES = new Set(["to", "via", "from", "at", "and", "&", "-"]);
 
 /**
- * Strip platform numbers from a train trip headsign so direction labels read
- * cleanly once platform variants are merged ("Swanson 1 To Brit 2 Via Newmarket 2"
- * > "Swanson To Brit Via Newmarket"). Only meaningful for trains; pass other
- * modes' headsigns through unchanged at the call site.
- *
- * A platform number is a short number directly after a place name, so only that
- * is dropped - stripping every standalone digit run also ate figures that were
- * part of a destination.
+ * Strip platform numbers from a train trip headsign so direction labels read cleanly once platform
+ * variants are merged ("Swanson 1 To Brit 2 Via Newmarket 2" > "Swanson To Brit Via Newmarket").
+ * Only meaningful for trains. Only a short number directly after a place name is dropped, since
+ * stripping every digit run also ate figures that were part of a destination.
  * @param headsign - The raw GTFS trip headsign, or null.
  * @returns The headsign without station platform numbers, or null.
  */

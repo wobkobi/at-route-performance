@@ -44,18 +44,10 @@ function after(text: string, re: RegExp): string | null {
 }
 
 /**
- * Split a trip headsign into what a rider needs on a departures board. AT writes
- * "<origin> To <destination> Via <road>" with inconsistent casing and never more
- * than one " to " in a headsign, so the first one separates the origin - which a
- * rider standing at this stop does not need - from the rest.
- *
- * A train's headsign carries platform numbers its stop headsign does not
- * ("Henderson 1 To Manukau 1 Via Waitemata 1"), so {@link normaliseHeadsign}
- * runs first for that mode. Loop and Link services carry no origin at all
- * ("Freemans Bay Loop"), and for those AT's per-stop headsign is the only
- * statement of where the service goes from here - measured at Freemans Bay
- * School, where all 37 departures read "Freemans Bay Loop" against a stop
- * headsign of "BRITOMART".
+ * Split a trip headsign into what a rider needs on a departures board. AT writes "<origin> To
+ * <destination> Via <road>" with inconsistent casing, so the first " to " separates the origin. A train's
+ * headsign carries platform numbers, so {@link normaliseHeadsign} runs first for that mode. Loop and
+ * Link services carry no origin, so AT's per-stop headsign is the only statement of where they go.
  * @param tripHeadsign - The trip's own headsign, or null.
  * @param stopHeadsign - The headsign AT publishes for this stop, or null.
  * @param mode - The route's mode, which decides whether platform numbers go.

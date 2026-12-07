@@ -9,15 +9,11 @@ import { buildHref } from "@/lib/utils";
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * Send `/shame` to the trips board, keeping the window, day, period and filter.
- * Only those: copying the whole query dragged the previous page's sort, search
- * and direction onto a board that does not read them, and from there through
- * every later window switch, since the window controls carry what they find.
+ * Send `/shame` to the trips board, keeping only the window, day, period and
+ * filter; other params would carry onto a board that does not read them.
  *
- * A route handler rather than a page, so the answer is a real 307. A page flushes
- * its prerendered shell before its component runs, so a redirect thrown there
- * travels in the payload as a client navigation instead: a 200 that a crawler can
- * index and a reader without JavaScript never follows.
+ * A route handler rather than a page so the answer is a real 307: a redirect
+ * thrown from a page becomes a client navigation, which crawlers index.
  * @param request - The incoming request, read for its query.
  * @returns A redirect to the trips board carrying the boards' own params.
  */

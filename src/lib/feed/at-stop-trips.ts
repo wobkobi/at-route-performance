@@ -58,13 +58,9 @@ const MIN_START_HOUR = 1;
 const MAX_HOUR_RANGE = 30;
 
 /**
- * The stoptrips window covering one whole service day, in GTFS extended hours.
- *
- * The range is AT's maximum rather than a measured tail. 24 is wrong: a
- * `[04:00, 28:00)` window drops a 28:00:00 departure that genuinely runs, and a
- * wider window returns the same rows for the same single call, so trimming buys
- * nothing. The `Math.max` is a guard rather than an assertion - AT rejects
- * `start_hour=0` with a 400, so a future 4am-to-midnight change must clamp.
+ * The stoptrips window covering one whole service day, in GTFS extended hours. The range is AT's
+ * maximum, not a measured tail: a 24-hour window drops genuine 28:00:00 departures. The `Math.max`
+ * guards against AT rejecting `start_hour=0` with a 400.
  * @param date - Service date as `YYYY-MM-DD`.
  * @returns The date and hour filters for one stoptrips call.
  */
@@ -100,17 +96,9 @@ export function byServiceDeparture(a: ScheduledDeparture, b: ScheduledDeparture)
 }
 
 /**
- * Fetch a stop's boardable departures for a service date.
- *
- * The id must be AT's **full versioned id**; the base id answers 404 here, which
- * is the reverse of the endpoint this replaced. A parent station id answers for
- * every platform under it in one call, so a station costs one request rather
- * than one per platform.
- *
- * Rows a rider cannot board are dropped: roughly half of them are set-down only,
- * at an ordinary pole as much as at an interchange, and they would otherwise
- * fill the board with vehicles nobody can get on. Dropping them also removes the
- * only reason a trip appeared twice, so there is no dedupe here.
+ * Fetch a stop's boardable departures for a service date. The id must be AT's full versioned id (the
+ * base id answers 404); a parent station id answers for every platform under it. Set-down-only rows
+ * are dropped, which also removes the only reason a trip appeared twice.
  * @param stopId - AT stop id, with its version suffix.
  * @param date - Service date as `YYYY-MM-DD`.
  * @returns The boardable departures, or "no-service" when AT has none.
@@ -151,12 +139,9 @@ async function queryStopTrips(
 }
 
 /**
- * Cache TTL for a stop's departures on a service date: five minutes while the
- * date is today or later (AT can still revise the schedule), an hour once it
- * is past. "Today" is the NZ service date, not the UTC calendar date: from
- * midnight UTC to 4am NZ the two differ, and comparing to the UTC date treated
- * every NZ morning's lookups as past days, refreshing an hour later than
- * intended and, for the day just ended, twelve times as often as needed.
+ * Cache TTL for a stop's departures on a service date: five minutes while the date is today or later,
+ * an hour once past. "Today" is the NZ service date, not the UTC date, which differs from midnight UTC
+ * to 4am NZ.
  * @param date - Service date as `YYYY-MM-DD`.
  * @param now - The current instant (injectable for tests).
  * @returns The TTL in seconds.
@@ -166,16 +151,9 @@ export function stopTripsTtl(date: string, now: Date = new Date()): number {
 }
 
 /**
- * A stop's departures for a service date, and which of the four states applies.
- *
- * A date outside AT's published window is answered without calling AT at all:
- * the call would 404, and that 404 is indistinguishable from "nothing runs
- * here", so the reader would be told the stop was quiet on a day whose timetable
- * has simply been retired. The site keeps arrivals far longer than AT keeps
- * timetables, so this is an ordinary state for an older day, not an edge case.
- *
- * Only a real answer is cached. A failure throws through the cache, so a
- * timeout is retried on the next render instead of being held for the TTL.
+ * A stop's departures for a service date, and which of the four states applies. A date outside AT's
+ * published window is answered without calling AT, since the 404 would read as "nothing runs here".
+ * Only a real answer is cached; a failure throws through the cache so it retries on the next render.
  * @param stopId - AT stop id, with its version suffix.
  * @param date - Service date as `YYYY-MM-DD`.
  * @returns The departures, or the state that stopped them being read.

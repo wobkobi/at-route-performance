@@ -64,12 +64,9 @@ export function parseRankingsParams(sp: RankingsSearchParams): ParsedRankingsPar
 }
 
 /**
- * Resolve the active range + label, anchored to the latest day with data so a
- * quiet "today" still shows a populated period. The week view opens on the
- * rolling last 7 days; an explicit `period` is a calendar week (reached by
- * stepping back). Month defaults to the anchor's calendar month. The range is
- * raised to the archive floor while the label keeps naming the calendar period,
- * so a partial first week still reads as that week; `WeekNav.partial` is what
+ * Resolve the active range and label, anchored to the latest day with data so a quiet "today" still
+ * shows a populated period. Week opens on the rolling last 7 days; month on the anchor's calendar month.
+ * The range is raised to the archive floor while the label keeps the calendar period; `WeekNav.partial`
  * says the coverage is short.
  * @param window - "week" or "month".
  * @param period - Explicit period (`YYYY-MM-DD` Monday or `YYYY-MM`), optional.
@@ -93,12 +90,9 @@ export function resolveRange(
 }
 
 /**
- * The previous window as a comparison base: the whole window, or an empty one
- * when the archive floor cuts into it. A clipped base holds fewer service days
- * than the window it is compared with, so its routes rank on less data and the
- * rank arrows would measure the archive's start rather than any real movement.
- * Judged against the floor, not by counting days: March is not short of data
- * because February has fewer days.
+ * The previous window as a comparison base: the whole window, or an empty one when the archive floor
+ * cuts into it, since a clipped base has fewer days and rank arrows would measure the archive's start.
+ * Judged against the floor, not by counting days.
  * @param range - The previous period's full range.
  * @returns The range, or an empty window when any of it predates the archive.
  */

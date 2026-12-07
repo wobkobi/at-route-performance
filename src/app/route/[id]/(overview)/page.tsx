@@ -129,14 +129,10 @@ export const instant = false;
 const PRERENDERED_ROUTES = 50;
 
 /**
- * Routes prerendered when the database cannot be read at build.
- *
- * A build has to produce at least one param or Next fails the route with
- * `empty-generate-static-params`, and CI builds with no `DATABASE_URL` at all -
- * the property that lets a deploy proceed while the NAS is unreachable. These
- * are the busiest slugs at the time of writing, all of them long-lived lines
- * (the Link services, the Northern Express, the top frequent routes), so a
- * stale list still names routes that exist.
+ * Routes prerendered when the database cannot be read at build. A build needs
+ * at least one param or Next fails with `empty-generate-static-params`, and CI
+ * builds with no `DATABASE_URL`; these are long-lived lines, so a stale list
+ * still names real routes.
  */
 const FALLBACK_ROUTES = [
   "70",
@@ -154,15 +150,9 @@ const FALLBACK_ROUTES = [
 ];
 
 /**
- * The route pages to prerender, busiest first.
- *
- * Prefetches were 93% of production traffic and `/route/[id]` was the single
- * biggest path in it. A prefetch of a route that was not prerendered has to be
- * rendered on demand, because the answer belongs to one id and nothing generic
- * is on hand to serve; a prerendered one is a CDN hit that never reaches the
- * database. The shells are identical and hold no route data - the prerender
- * stops at this segment's loading skeleton - so what listing an id buys is a
- * cache entry under its path, not any of its figures.
+ * The route pages to prerender, busiest first. A prerendered shell is a CDN hit
+ * that never reaches the database, and the shells hold no route data, so
+ * listing an id buys a cache entry under its path, not any figures.
  * @returns Params for the busiest routes, or the fallback list if unreadable.
  */
 export async function generateStaticParams(): Promise<{ id: string }[]> {
@@ -1154,11 +1144,10 @@ export default async function RoutePage({
 
 /**
  * The route's alerts row: awaits the shared alerts feed, keeps the alerts
- * informing this route, and resolves the names of any other routes they
- * mention. On the current day the route's alerts due in the next week join
- * them, so a planned detour is seen before it starts; both lists sit behind one
- * collapsed "Alerts" row. Awaited rather than streamed, since it sits above the
- * page body and streaming it in shoved everything below it down.
+ * informing this route and resolves the names of other routes they mention. On
+ * the current day the next week's alerts join them. Awaited rather than
+ * streamed, since it sits above the page body and streaming it shoved
+ * everything below it down.
  * @param root0 - Props.
  * @param root0.alertsPromise - The in-flight network-wide service-alerts fetch.
  * @param root0.slug - This route's slug, to filter the alerts.

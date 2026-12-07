@@ -43,18 +43,12 @@ export interface WorstStopCardProps {
 }
 
 /**
- * Home card naming the stop the worst-stops board crowns, linking to its
- * detail page. Sits beside the worst-trip and worst-route cards, and reads
- * through the same three states they do, so the card grid never shows a hole.
- *
- * Every figure on it is **one hour's** (or one day's on the range views), not
- * the period's, for the reason WorstRouteCard names its hour: the same
- * stop's whole-period average is a click away and the two would otherwise look
- * like they disagreed. The average is worded by {@link OffScheduleLine} rather
- * than drawn red, because the sort key is a magnitude with no direction - a
- * board of stops whose services all ran *early* was being painted as late. On a
- * page narrowed to part of the day the row pools those hours, and the line
- * names the range.
+ * Home card naming the stop the worst-stops board crowns, linking to its detail
+ * page. Reads through the same three states as the worst-trip and worst-route
+ * cards, so the grid never shows a hole. Every figure is one hour's (or one
+ * day's on the range views), not the period's. The average is worded by {@link
+ * OffScheduleLine} rather than drawn red, because the sort key is a magnitude
+ * with no direction.
  * @param props - Component props.
  * @param props.stop - The crowned stop row (or null).
  * @param props.ranked - Whether the board ranked any stop.

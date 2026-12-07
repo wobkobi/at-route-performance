@@ -55,13 +55,12 @@ export interface VehicleMarkerOptions {
 }
 
 /**
- * The marker's SVG. The glyph is nested as its own `<svg>` so its viewBox scales
- * it into the 20x20 middle of the disc whatever its shape, centred along its
- * shorter side, always in the site ink: route colours (the plain bus blue, the
- * Southern line red, the Western line green) would pass for delay colours, so
- * the ring is the only colour that speaks. The chevron is drawn last with a white edge, so the ring cannot
- * hide it and it reads over any tile; no chevron means the feed gave no heading.
- * A focused marker's halo fills the rest of the 40px box behind the disc.
+ * The marker's SVG. The glyph is nested as its own `<svg>` so its viewBox
+ * scales it into the disc's 20x20 middle, always in the site ink: route colours
+ * would pass for delay colours, so the ring is the only colour that speaks. The
+ * chevron is drawn last with a white edge so it reads over any tile; no chevron
+ * means the feed gave no heading. A focused marker's halo fills the rest of the
+ * 40px box.
  * @param o - Marker options.
  * @returns The SVG markup.
  */

@@ -43,13 +43,9 @@ export function cacheKey(keyParts: readonly string[], state: string): string[] {
 }
 
 /**
- * When the aggregate last wrote a service date's `DailyRouteSummary` rows. A
- * summary means the day's boards are final, and the write time goes into their
- * cache key so a re-run replaces them (within about five minutes: one minute in
- * process plus five in the Data Cache).
- *
- * Matches the date by range, not equality, so stored dates survive a move of
- * the service-day boundary hour.
+ * When the aggregate last wrote a service date's summary rows. The write time
+ * goes into the boards' cache key, so a re-run replaces them. Matched by range,
+ * not equality, so a move of the service-day boundary hour is harmless.
  * @param date - Service date (`YYYY-MM-DD`).
  * @returns The latest write, epoch ms (0 when unstamped), or null with no summary.
  */
@@ -103,17 +99,10 @@ export async function rangeIsFinal(range: DateRange | null): Promise<boolean> {
 }
 
 /**
- * Which cache entry a window reads, as the last key part. The Data Cache serves
- * an expired entry stale once more, so the state is in the key to stop one
- * state's result leaking into the next:
- * - `final-<stamp>` once every day is summarised, held for a week; a re-run
- *   moves the stamp ({@link rangeStamp});
- * - `ended` for a window that is over but not yet summarised, so a board cut
- *   off mid-day is never served for the finished day;
- * - `open-<service date>` for a running window, one key per service day rather
- *   than per ingest run, so a reader gets the last result at once and the
- *   refresh happens behind them;
- * - `live-<n>` for a rolling window with no range, a new key every TTL.
+ * The window's state as the last key part, so a stale entry never crosses
+ * states: `final-<stamp>` once summarised, `ended` once over, `open-<date>` per
+ * service day while running (so a stale result is there to serve), and
+ * `live-<n>` per TTL for a rolling window.
  * @param stamp - The window's summary stamp, or null unless every day in it is summarised.
  * @param range - The queried half-open window, or null for a rolling live one.
  * @param liveRevalidate - TTL while the window can still change, in seconds.
@@ -133,13 +122,10 @@ export function cacheState(
 }
 
 /**
- * How long a window's entry holds before the Data Cache refreshes it. A `final`
- * window holds for a week. An ended window keeps the caller's TTL for its first
- * hour, while trips that ran past its end land, then holds for
- * {@link ENDED_REVALIDATE}: until the nightly summary moves it to `final`, some
- * twenty hours on, its figures no longer move, and re-running yesterday's scans
- * every few minutes only loads the database. The TTL is not part of the key, so
- * an entry written in the first hour takes the longer TTL on its next refresh.
+ * How long a window's entry holds. A `final` window holds for a week. An ended
+ * window keeps the caller's TTL for an hour while late trips land, then holds
+ * for {@link ENDED_REVALIDATE}, since its figures stop moving until the nightly
+ * summary.
  * @param final - Whether every day in the window is summarised.
  * @param range - The queried half-open window, or null for a rolling live one.
  * @param liveRevalidate - TTL while the window can still change, in seconds.
@@ -160,19 +146,10 @@ export function entryRevalidate(
 }
 
 /**
- * Cache a date-scoped aggregation. A window over completed days holds for a
- * week once every day in it is summarised: the nightly aggregate classifies
- * ghost readings some twenty hours after a day ends, and a board computed
- * before that would otherwise pin the unclassified result. Until then, and for
- * a window touching the live day, the caller's short TTL applies (stretched once
- * an ended window has settled, see {@link entryRevalidate}), and the key
- * carries the state (see {@link cacheState}) so no entry outlives the state it
- * was computed in. A week bounds staleness if a past day is ever re-ingested
- * while still covering a day's ~2-week navigable life in one computation.
- * The same flag tells the producer whether the window is classified, so its
- * pipeline can drop the unclassified magnitude guard (see
- * {@link realDeviationMatchFor}); a window mixing classified and live days
- * keeps the guard.
+ * Cache a date-scoped aggregation: a week once every day in the window is
+ * summarised (ghosts classified), the caller's TTL until then. The producer
+ * gets the same flag, so a classified window can drop the magnitude guard of
+ * {@link realDeviationMatchFor}.
  * @param fn - Produces the value on a miss; receives whether the window is classified.
  * @param keyParts - Cache key, unique to the query and its window.
  * @param range - The queried half-open window, or null for a rolling live one.
@@ -223,12 +200,10 @@ export function cachedForDay<T>(
 }
 
 /**
- * The TTL of a per-day entry that a window's read goes through, for its key and its
- * {@link cachedForDay} call. Today holds for one ingest interval and every other day for
- * five minutes, whatever the caller's own TTL, so the day view and every week or month
- * view covering a day read one shared entry: a TTL that followed the caller would key
- * today once per caller and run its heaviest scans once for each. Read these entries
- * outside any other {@link unstable_cache} callback: a nested call skips its cache read.
+ * The TTL of a per-day entry: one ingest interval for today, five minutes for
+ * any other day, whatever the caller's TTL, so every view covering a day shares
+ * one entry. Read it outside any other {@link unstable_cache} callback, which
+ * would skip its cache read.
  * @param date - Service date (`YYYY-MM-DD`).
  * @param today - The current service date.
  * @returns The day entry's TTL, in seconds.
@@ -238,12 +213,8 @@ export function dayEntryRevalidate(date: string, today: string = nzServiceDayStr
 }
 
 /**
- * The `scheduledAt` match for a stats aggregation over a window. The ingest
- * stores AT's predicted arrival for every remaining stop of a running trip and
- * revises it each poll until the vehicle passes, so a window reaching past the
- * present would count guesses for stops not yet due; the end is clipped to now.
- * Windows over completed days are returned as they are. Callers cache the live
- * day for minutes, so the clip advances with the cache.
+ * The `scheduledAt` match for a stats aggregation, with the end clipped to now:
+ * stops not yet due hold AT's predictions, not arrivals.
  * @param range - UTC half-open window.
  * @returns The `$gte`/`$lt` bounds in extended JSON.
  */

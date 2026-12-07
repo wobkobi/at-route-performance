@@ -83,20 +83,11 @@ export interface FlaggedTripPenalty extends TripPenalty {
 }
 
 /**
- * The rider-wait penalty of a day's cancellations, per route and per trip. The
- * next trip is the first run of the same route and direction scheduled after the
- * flagged one (any direction only when the flag's is unknown: a rider bound one
- * way is not served by a bus going the other); with none, the wait is the cap. A
- * trip's stop count is the median of the same-direction runs, or of every run on
- * the route when that direction recorded none, since a cancelled trip leaves no
- * count of its own. A flag with no scheduled start, or on a route with no runs
- * to measure against, adds nothing. A flag carrying closed stops counts each
- * run's stops less those, so a trip AT cancelled for an announced closure is
- * charged only at the stops still open (none, when the whole route was shut).
- *
- * On a day still under way, a run with no readings yet may be the next trip, so
- * a flag that finds none is left out until the cap has passed since its start:
- * charging the cap then would count a wait nobody has finished waiting.
+ * The rider-wait penalty of a day's cancellations, per route and per trip. The next trip is the first
+ * run of the same route and direction scheduled after the flagged one; with none, the wait is the cap.
+ * A cancelled trip has no stop count, so it takes the median of the same-direction runs, else the route's.
+ * A flag with no scheduled start or no runs to measure against adds nothing; closed stops are not counted.
+ * On a day under way, a flag that finds no next trip is left out until the cap has passed since its start.
  * @param runs - The day's runs.
  * @param flags - The day's flagged trips.
  * @param now - The present in epoch ms, on a day still under way; omit for a finished day.

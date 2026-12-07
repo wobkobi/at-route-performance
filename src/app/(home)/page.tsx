@@ -777,14 +777,11 @@ async function HomeAlertsLine({
 }
 
 /**
- * Streamed "of the day" cards: the worst run, route and stop. Each runs its own
- * board's day query and crowns it the way that board does ({@link crownedRow}
- * over the hours the board shows), so a card never names something the board it
- * sits above would not crown. With a part of the day set, each reads instead the
- * ranked list its board shows for those hours and crowns that list's top row
- * ({@link crownedTop}); the day's hour-by-hour counts and the streak describe
- * the whole day, so they are left off. The aggregations are awaited off the
- * critical path, so the dashboard shell renders immediately.
+ * Streamed "of the day" cards: the worst run, route and stop. Each crowns its
+ * row as its board does ({@link crownedRow}, or {@link crownedTop} when a part
+ * of the day is set, which also drops the whole-day counts and streak), so a
+ * card never names what the board would not. Awaited off the critical path so
+ * the shell renders at once.
  * @param root0 - Props.
  * @param root0.range - The resolved service-day window.
  * @param root0.serviceDate - The shown service date, for dropping hours still under way.

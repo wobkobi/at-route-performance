@@ -30,18 +30,14 @@ interface OffBySplit {
 }
 
 /**
- * Split the average "off by" magnitude into the lateness and the earliness it is
- * built from, per arrival.
+ * Split the average "off by" magnitude into the lateness and earliness it is
+ * built from, per arrival. Exact from the two stored means: with `P` the
+ * late-side total and `N` the early-side total over `n` arrivals, the net mean
+ * is `(P - N) / n` and the magnitude mean `(P + N) / n`, so half their sum is
+ * `P / n` and half their difference `N / n`.
  *
- * Exact rather than estimated, and it needs nothing beyond the two means already
- * stored. Writing `P` for the total of every late-side deviation and `N` for the
- * total of every early-side one over `n` arrivals, the net mean is `(P - N) / n`
- * and the magnitude mean is `(P + N) / n`. Add the two means and halve for
- * `P / n`; subtract and halve for `N / n`. So the halves sum to the magnitude
- * and differ by the net, which is what the rows under the bar show.
- *
- * Sides are the timetable's, not the on-time window's: a run 30 seconds late is
- * inside the window and still counts on the late side.
+ * Sides are the timetable's, not the on-time window's: 30 seconds late is
+ * inside the window and still counts as late.
  * @param net - Signed average deviation in seconds (negative early, positive late), or null.
  * @param magnitude - Average absolute deviation in seconds, or null.
  * @returns The split, or null when either mean is missing.
@@ -148,20 +144,10 @@ function TotalRow({ label, value }: { label: string; value: string }): JSX.Eleme
 }
 
 /**
- * The Avg-off-by popover's body: the card's own figure, then the bar that takes
- * it apart into the lateness and the earliness it is built from (see
- * {@link offBySplit}), then what those two cancel down to.
- *
- * Read top to bottom it is a sentence - off by this much, of which this much
- * late and this much early, which balances out to this - so the rows can be
- * named in a couple of words each and the arithmetic needs no symbols.
- *
- * A bar of shares rather than of the bands the on-time card draws: these two
- * figures are means, so no reading belongs to one bucket or another, and what a
- * reader cannot see from a single average is which way a route misses.
- *
- * Every caller reads both means off one summary row, so they are known together
- * and a missing pair means nothing arrived - which is what the empty state says.
+ * The Avg-off-by popover's body: the card's figure, the bar splitting it into
+ * lateness and earliness (see {@link offBySplit}), then what those cancel to.
+ * The bar shows shares of the two means, not the on-time bands, since a mean
+ * belongs to no bucket. A missing pair means nothing arrived.
  * @param props - Component props.
  * @param props.net - Signed (net) average deviation in seconds, or null when nothing arrived.
  * @param props.magnitude - Average absolute deviation in seconds, or null when nothing arrived.

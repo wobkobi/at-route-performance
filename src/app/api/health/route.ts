@@ -35,35 +35,16 @@ interface DatabaseProbe {
 }
 
 /**
- * Whether the database answers real collection reads inside
- * {@link DB_PROBE_TIMEOUT_MS}, how long they took, and what they returned.
+ * Whether the database answers real collection reads inside {@link DB_PROBE_TIMEOUT_MS}, how long
+ * they took, and what they returned.
  *
- * The first read is the newest successful `at` IngestRun, which rides the
- * `[endpoint, completedAt]` index and answers two questions: is the database
- * reachable, and is the ingest still landing. The second is the newest
- * ArrivalEvent scheduled at or before now, which walks the
- * `[scheduledAt, routeId]` index from its top end and stops at the first key,
- * so it reads one entry rather than scanning the collection; it answers
- * whether those polls are writing anything. The bound covers both reads
- * together. They are collection reads rather than a `ping` because the two
- * fail differently: a ping is an admin command the server answers promptly
- * while the query path behind it is degraded, so a read path that was queueing
- * or scanning still probed "up".
- *
- * The duration is worth watching too. Saturation showed up as latency long
- * before it showed up as failure - p50 went from 11ms at one concurrent request
- * to 2,167ms at four, while every response stayed a 200 - so a monitor watching
- * only up/down cannot see the knee, and a threshold on `ms` can.
- *
- * The bound matters: an unreachable server otherwise holds the request open for
- * the driver's own server-selection timeout, about thirty seconds, so a monitor
- * would record the probe as hung rather than the database as down.
- * @param now - The instant arrivals are judged against; the arrival read takes
- *   nothing scheduled after it.
- * @returns "up" with the newest poll's finish time and the newest arrival's
- *   scheduled time when both reads answer in time (null for either when none is
- *   on record - the read still answered), and "down" when either errors or does
- *   not, with the elapsed milliseconds either way.
+ * Reads the newest successful `at` IngestRun, then the newest ArrivalEvent scheduled at or before
+ * now. These are collection reads rather than a `ping`, which is answered promptly while the query
+ * path behind it is degraded. The bound also stops an unreachable server holding the request open
+ * for the driver's server-selection timeout; `ms` shows saturation long before failure.
+ * @param now - The instant arrivals are judged against.
+ * @returns "up" with the newest poll's finish time and newest arrival's scheduled time (null when
+ *   none is on record) when both reads answer in time, "down" otherwise, with elapsed milliseconds.
  */
 async function probeDatabase(now: Date): Promise<DatabaseProbe> {
   let timer: ReturnType<typeof setTimeout> | undefined;

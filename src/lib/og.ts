@@ -306,13 +306,9 @@ export function parseCardQuery(query: URLSearchParams): Card {
 }
 
 /**
- * The canonical card URL for a request whose query is not already in canonical
- * form, or null when it is. Canonical means exactly the params {@link cardPath}
- * writes for the parsed card, in its order: an extra, unknown, invalid or
- * reordered param would otherwise render (and be cached as) one more copy of the
- * same card, so any variation is sent to the one URL instead. Compared as
- * decoded pairs rather than as strings, so a client that re-encodes a value
- * differently cannot loop on the redirect.
+ * The canonical card URL for a request whose query is not already canonical, or null when it is.
+ * Canonical means exactly the params {@link cardPath} writes, in its order, so extra or reordered
+ * params cannot cache copies of one card. Compared as decoded pairs so re-encoding cannot loop.
  * @param query - The `/api/og` request's search params.
  * @returns The path to redirect to, or null to render.
  */

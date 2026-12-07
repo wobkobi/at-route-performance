@@ -28,18 +28,12 @@ const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
 /**
  * The CARTO tile URL for a page served from `host`. CARTO stamps "API KEY
- * REQUIRED" across every tile requested without `?key=`, so the key (free, from
- * carto.com/basemaps/apikey) is appended when set; it ships to the browser in
- * each tile URL, so it is restricted to the site's host in the CARTO dashboard.
- * A restricted key answers 403 - a blank map - from any other host.
- *
- * The key goes out from anywhere it could plausibly be accepted, but never from
- * loopback, which CARTO cannot allow-list. Without that guard a local
- * `next start` with the key set renders every map blank, and the smoke test
- * reads those 403s as eight failed pages.
- *
- * Leaflet fills `{r}` with `@2x` on any high-density screen; with `retina`
- * off the placeholder is dropped, so every screen gets the 1x tiles.
+ * REQUIRED" across tiles requested without `?key=`, so the key is appended when
+ * set; it is restricted to the site's host in the CARTO dashboard and answers
+ * 403 from any other. It is never sent from loopback, which CARTO cannot
+ * allow-list, since the blank maps would read as failed pages in the smoke
+ * test. With `retina` off the `{r}` placeholder is dropped so every screen gets
+ * 1x tiles.
  * @param host - The page's host (`window.location.host`).
  * @param key - The CARTO key, when set.
  * @param retina - Whether a high-density screen may take `@2x` tiles.
@@ -67,22 +61,9 @@ export function reducedMotion(): boolean {
 
 /**
  * A Leaflet map with the site's basemap, before any view or layers. The wheel
- * zooms only on a settled mouse (see {@link wheelZoomOnHover}); one-finger drag
- * stays on for touch, since every page caps its map below the screen's height, so
- * a swipe above or below it still scrolls the page. Zoom snaps to quarter steps,
- * so a fitted frame fills its box rather than rounding down a whole level. With
- * reduced motion on ({@link reducedMotion}), zooms jump rather than ease, tiles
- * and markers appear without fading, and a flung pan stops where it is let go.
- *
- * The site-wide Referrer-Policy is same-origin, which strips the Referer from
- * tile requests and fails a host-restricted CARTO key, so the tile layer sends
- * the origin only (no page path). A narrow screen takes 1x tiles (see
- * {@link cartoTileUrl}).
- *
- * Leaflet makes the container focusable for its arrow-key panning but gives it
- * no name, so it becomes a named region here: `label` when given, else the
- * nearest `data-map-label` above it (set by a wrapper that does not own the
- * container), else plain "Map".
+ * zooms only on a settled mouse ({@link wheelZoomOnHover}), zoom snaps to
+ * quarter steps, and {@link reducedMotion} turns animation off. Tiles send the
+ * origin as referrer, since a host-restricted CARTO key fails without it.
  * @param L - The Leaflet module, loaded by the caller on the client.
  * @param el - The map's container element.
  * @param label - The map's accessible name, when the caller knows it.

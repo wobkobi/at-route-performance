@@ -17,15 +17,10 @@ export interface VerdictBand {
 }
 
 /**
- * The scale, highest floor first. Every full day on record sits between about
- * 58% and 68%, so a conventional scale (90% good, under 50% bad) would print
- * the same word every day. These floors put a typical weekday mid-scale, so the
- * word can move both ways: 55-66 is the ordinary weekday, 66-72 the best days
- * so far, and the top two rungs are what a train-only view or a quiet holiday
- * reaches. Bit bad reaches down to 55 because Mondays run a few points under the
- * rest of the week (60.6% and 60.8% in September 2026), and a school-holiday
- * Monday a couple under that, so a floor at 60 turned an ordinary Monday's dip
- * into the bottom word. The bottom rung's floor of 0 makes the list total over 0-100.
+ * The scale, highest floor first. Full days sit in a narrow band, so a conventional scale would print
+ * the same word daily; these floors put a typical weekday mid-scale, with the top two rungs for
+ * train-only views or quiet holidays. Bit bad reaches down to 55 because Mondays run a few points under
+ * the rest of the week. The bottom floor of 0 makes the list total over 0-100.
  */
 export const VERDICT_BANDS: readonly VerdictBand[] = [
   { floor: 80, label: "Great", toneClass: "text-at-ontime", barClass: "bg-at-ontime" },

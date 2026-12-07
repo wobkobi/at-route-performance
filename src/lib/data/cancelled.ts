@@ -37,12 +37,9 @@ export interface CancelledTripRow {
 }
 
 /**
- * Trips cancelled on a route for a service day (from the realtime feed's
- * CANCELED trip updates), with each one's headsign and direction resolved from
- * TripMeta. The scheduled start comes from the feed's `start_time` captured at
- * ingest, or failing that the start seconds in the AT trip id.
- * Empty for any day before cancellation capture began - the feed discards
- * cancellations without storing them, so there is no history.
+ * Trips cancelled on a route for a service day, with headsign and direction resolved from TripMeta.
+ * The scheduled start comes from the feed's `start_time`, or failing that the start seconds in the AT
+ * trip id. Empty before cancellation capture began, as the feed stores no history.
  * @param routeId - Route slug.
  * @param range - The service-day window; its `start` is the stored service date.
  * @returns The day's cancelled trips, earliest scheduled start first.

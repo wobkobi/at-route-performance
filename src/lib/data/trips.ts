@@ -253,12 +253,10 @@ export async function getLatestTripDay(tripId: string): Promise<DateRange | null
 }
 
 /**
- * A single trip run's stop-by-stop scheduled-vs-actual timeline, in stop order.
- * A GTFS `tripId` repeats every service day, so the events are scoped to one
- * day - the supplied `range` (the run the user clicked) or the trip's latest day
- * - otherwise different days' runs interleave and stops appear out of order or
- * duplicated. Consecutive events for the same stop (a stop with two recorded
- * actuals) are collapsed. Cached briefly.
+ * A single trip run's stop-by-stop scheduled-vs-actual timeline, in stop order. A GTFS `tripId`
+ * repeats every service day, so events are scoped to one day (the supplied `range`, or the trip's
+ * latest) or different days' runs interleave. Consecutive events for the same stop are collapsed.
+ * Cached briefly.
  * @param tripId - The trip (run) to resolve.
  * @param routeId - The owning route (for the header).
  * @param range - The run's Auckland-local day window; defaults to its latest day.
@@ -453,13 +451,11 @@ export async function getTripHeadsign(tripId: string): Promise<string | null> {
 }
 
 /**
- * The road path one trip drives, as `[lat, lon]` pairs for the map. AT's trip
- * record names its GTFS `shape_id`, and the shapes ingest stores that geometry
- * (simplified, in `[lon, lat]` order). Cached for a day like the schedule. A
- * trip AT no longer publishes (a 404 for an older feed version) or a shape the
- * ingest has not stored yet resolves to an empty path, so the caller can fall
- * back to joining the stops. Any other AT failure throws out of the cache, as
- * {@link getTripScheduledStops} does, so an outage is not pinned for the day.
+ * The road path one trip drives, as `[lat, lon]` pairs for the map, from the trip's GTFS `shape_id`
+ * (stored simplified, in `[lon, lat]` order). Cached for a day. A trip AT no longer publishes or a
+ * shape not yet stored resolves to an empty path, so the caller can join the stops instead; any
+ * other AT failure throws out of the cache, as {@link getTripScheduledStops} does, so an outage is
+ * not pinned for the day.
  * @param tripId - AT GTFS trip id.
  * @returns The trip's road path, or an empty array when it cannot be resolved.
  */

@@ -210,12 +210,9 @@ export interface Sighting {
 }
 
 /**
- * The readings that show a trip left its route mid-run: each must fall after the
- * trip's first recorded arrival and before at least {@link MIN_ARRIVALS_AFTER}
- * more, so a bus still driving to its first stop, or driving on to its next run
- * while signed onto a finished trip, never counts, and must have moved on from
- * the reading before it (see {@link movingReadings}). The trip counts only with
- * at least {@link MIN_SIGHTINGS} such readings.
+ * The readings that show a trip left its route mid-run: each must fall after the trip's first arrival
+ * and before at least {@link MIN_ARRIVALS_AFTER} more, and have moved on from the reading before it
+ * (see {@link movingReadings}). The trip counts only with at least {@link MIN_SIGHTINGS} such readings.
  * @param sightings - The trip's stored off-route readings on one service day.
  * @param arrivals - ISO instants of the trip's real arrivals that day, any order.
  * @returns The confirming readings in time order, or empty when the trip stayed on its route.

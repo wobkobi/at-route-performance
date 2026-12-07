@@ -8,32 +8,21 @@ import { PrismaClient } from "@prisma/client";
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
 /**
- * Connection-pool bounds appended to the datasource URL.
+ * Connection-pool bounds appended to the datasource URL. MongoDB driver options, not Prisma's
+ * `connection_limit` and `pool_timeout`, which the driver ignores on a `mongodb` datasource.
  *
- * These are MongoDB driver options, not Prisma's `connection_limit` and
- * `pool_timeout`: those two are relational-connector arguments, and on a
- * `provider = "mongodb"` datasource Prisma hands pooling to the driver, which
- * would ignore them.
- *
- * The driver's default pool is 100 sockets. The site runs as one server
- * process with one client, so this bound is its whole connection budget against
- * the NAS: ten covers the handful of renders that run at once, and a prefetch
- * storm queues for a socket rather than opening a hundred against one small
- * database. `waitQueueTimeoutMS` is the backstop:
- * without it a saturated pool waits forever and the render hangs, where a
- * bounded wait fails cleanly and {@link readFallback} makes it alertable.
+ * The site is one process with one client, so this bound is its whole connection budget against the
+ * NAS: a prefetch storm queues for a socket instead of opening the driver's default hundred.
+ * `waitQueueTimeoutMS` is the backstop, so a saturated pool fails cleanly and {@link readFallback}
+ * makes it alertable instead of hanging the render.
  */
 const POOL_BOUNDS = { maxPoolSize: "10", waitQueueTimeoutMS: "10000" };
 
 /**
- * The datasource URL with the pool bounds applied, leaving any the URL already
- * sets alone so the environment can still overrule this.
- *
- * Appended as text rather than through `new URL`: a replica-set URI names its
- * hosts comma-separated (`mongodb://h1:27017,h2:27017/db`), which the driver
- * accepts and WHATWG parsing rejects outright, so parsing would skip the bound
- * on exactly the deployments most likely to need it. Option names are matched
- * case-insensitively because the driver treats them that way.
+ * The datasource URL with the pool bounds applied, leaving any the URL already sets alone so the
+ * environment can overrule this. Appended as text rather than through `new URL`: WHATWG parsing
+ * rejects a replica-set URI's comma-separated hosts, which would skip the bound on the deployments
+ * most likely to need it. Option names match case-insensitively, as the driver treats them.
  * @param raw - `DATABASE_URL`, absent on a build with no database.
  * @returns The bounded URL, or undefined to let the schema read the env itself.
  */
@@ -62,12 +51,9 @@ export const prisma =
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
 
 /**
- * Messages of the socket-level failures a fresh connection fixes. Hosted MongoDB
- * and intermediate NATs close idle TCP connections; the driver reports that as
- * a reset, a broken pipe or a hung-up socket depending on which side noticed.
- * A socket read that times out on a long-haul link (a CI runner far from the
- * database) surfaces as the driver's "I/O error: timed out", which the server
- * itself labels retryable.
+ * Messages of the socket-level failures a fresh connection fixes: idle TCP connections closed by
+ * hosted MongoDB or NATs surface as a reset, broken pipe or hung-up socket, and a read timeout on a
+ * long-haul link surfaces as the driver's retryable "I/O error: timed out".
  */
 const TRANSIENT_MESSAGE =
   /forcibly closed|connection reset|ECONNRESET|EPIPE|socket hang up|I\/O error: timed out/i;
@@ -82,12 +68,9 @@ export function isTransientConnectionError(err: unknown): boolean {
 }
 
 /**
- * Messages of a database that is not answering at all: the host is down, the
- * port is closed, or the driver gave up choosing a server. These read very
- * differently from a reset socket, and none of them match
- * {@link TRANSIENT_MESSAGE}, so before this existed an outage got no retry at
- * all - the one case where a retry is worth most, because the feed behind it is
- * a snapshot that cannot be fetched again.
+ * Messages of a database that is not answering at all: the host is down, the port is closed, or the
+ * driver gave up choosing a server. None match {@link TRANSIENT_MESSAGE}, and an outage is where a
+ * retry is worth most, because the feed behind it is a snapshot that cannot be fetched again.
  */
 const UNREACHABLE_MESSAGE =
   /can'?t reach database server|server selection timeout|ECONNREFUSED|connection refused|ENOTFOUND|ETIMEDOUT/i;
@@ -129,14 +112,10 @@ export async function runCommand<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Run a raw MongoDB write with retries that cover an unreachable database, not
- * just a dropped socket. For writes only: a page read fails fast instead, so a
- * reader meets the error boundary rather than a minute of nothing. What is
- * being protected is the ingest, where the payload is a snapshot of where the
- * buses are right now - nothing re-fetches it, so a write that gives up
- * immediately is data lost for good.
- * @param fn - Thunk returning the raw command promise. Must be idempotent: it
- *   is re-run whole, which the arrival upsert's keys already guarantee.
+ * Run a raw MongoDB write with retries that cover an unreachable database, not just a dropped
+ * socket. For writes only: a page read fails fast so a reader meets the error boundary. The ingest
+ * payload is a snapshot nothing re-fetches, so a write that gives up immediately loses data for good.
+ * @param fn - Thunk returning the raw command promise; must be idempotent, as it is re-run whole.
  * @returns The command result.
  */
 export async function runWriteCommand<T>(fn: () => Promise<T>): Promise<T> {
@@ -159,17 +138,12 @@ export async function runWriteCommand<T>(fn: () => Promise<T>): Promise<T> {
 export const DB_READ_FAILED = "[DB-READ-FAILED]";
 
 /**
- * Record a degraded database read at error level under {@link DB_READ_FAILED}.
+ * Record a degraded database read at error level under {@link DB_READ_FAILED}. Serving the page
+ * anyway is deliberate, but the failure must leave a trace or a pool timeout mid-render is invisible
+ * to anything watching status codes.
  *
- * Keeping the page is deliberate and stays: a reader gets a site even when the
- * database is unreachable. What did not work was swallowing the failure
- * outright, because the request then finished as a plain 200 and a pool timeout
- * mid-render was invisible to anything watching status codes. What the reader
- * sees is unchanged; the failure now leaves a trace.
- *
- * For database reads only. An AT feed read that fails is an ordinary outage the
- * pages already expect, and logging those here would bury the signal. Use this
- * directly from a `try`/`catch` and {@link readFallback} from a `.catch`.
+ * For database reads only; an AT feed failure is an ordinary outage the pages expect. Use this from
+ * a `try`/`catch` and {@link readFallback} from a `.catch`.
  * @param read - Names the read in the log line.
  * @param err - The thrown value; an Error contributes its message only.
  */

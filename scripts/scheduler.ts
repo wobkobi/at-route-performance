@@ -103,19 +103,10 @@ function offsetMinutes(instant: number): number {
 }
 
 /**
- * The instant Auckland's clock reads `hhmm` on `day`. The two daylight-saving
- * days each break the one-to-one mapping, and each is settled here:
- *
- * - When the clocks go back, the hour before the change happens twice. The
- *   first occurrence wins, so the job fires on the first pass and the dedupe in
- *   {@link dueJobs} keeps it from firing on the second.
- * - When the clocks go forward, the skipped hour has no instant at all. The
- *   time is read with the offset in force before the change, which lands it as
- *   far past the jump as it was into the gap: 02:00 becomes 03:00, 02:30 becomes
- *   03:30. That is the usual "compatible" rule (Temporal's default).
- *
- * The candidate offsets are those a day either side, which are the zone's only
- * two offsets around any transition.
+ * The instant Auckland's clock reads `hhmm` on `day`. When clocks go back, the repeated
+ * hour takes its first occurrence ({@link dueJobs} dedupes a second firing); when they go
+ * forward, the skipped hour uses the pre-change offset, so 02:30 becomes 03:30.
+ * Candidate offsets come from a day either side, the only two around any transition.
  * @param day - Local date, "YYYY-MM-DD".
  * @param hhmm - Local time, "HH:MM".
  * @returns Epoch ms.
@@ -147,12 +138,9 @@ function minuteOfDay(hhmm: string): number {
 }
 
 /**
- * When each daily job is due on `day`. Each job is due at its own wall-clock
- * time, but never sooner after the job before it than the schedule spaces them.
- * On an ordinary day that changes nothing. On the day the clocks go forward it
- * keeps the order: sync, shapes and the aggregate shift an hour out of the
- * skipped 02:00-02:59, and cleanup (whose 03:00 still exists) moves with them
- * instead of jumping ahead of the aggregate.
+ * When each daily job is due on `day`: its own wall-clock time, but never sooner after the
+ * job before it than the schedule spaces them. On the day clocks go forward this keeps
+ * the order, so cleanup moves with the jobs shifted out of the skipped 02:00-02:59.
  * @param day - Local date, "YYYY-MM-DD".
  * @returns Epoch ms each daily job is due, by path.
  */
@@ -170,18 +158,10 @@ export function dailyDue(day: string): Map<string, number> {
 }
 
 /**
- * The jobs to fire on the tick at `now`, marking daily ones in `fired` so a
- * repeated hour or a second tick in the same minute cannot fire them again.
- *
- * A daily job also waits its scheduled gap behind the job before it, counted
- * from when that one actually fired. A normal night changes nothing, since each
- * fires on its own minute. After a restart, though, catch-up would otherwise fire
- * every job still inside its window on the same tick: back at 02:31, shapes (21
- * minutes late) and the aggregate would run together and could push the site
- * past its memory limit. Spaced, shapes fires on the first tick and the aggregate
- * 20 minutes after it.
- * The fire time is floored to its minute, so a tick landing a few ms early on
- * the next job's minute still counts as on time.
+ * The jobs to fire on the tick at `now`, marking daily ones in `fired` so a repeated hour or
+ * second tick in the same minute cannot refire them. A daily job also waits its scheduled gap
+ * behind the job before it, counted from when that one fired, so a restart cannot run shapes and
+ * the aggregate on one tick and exceed the memory limit. Fire times are floored to the minute.
  * @param now - Epoch ms of the tick.
  * @param fired - Epoch ms each daily job fired, keyed "path@day"; updated in place.
  * @returns The paths to POST.

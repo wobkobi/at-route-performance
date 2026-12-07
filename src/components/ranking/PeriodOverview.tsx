@@ -406,11 +406,10 @@ async function MovementNote({
 
 /**
  * The two rank boards with rank movement against the previous period, the
- * not-enough-data note above them and the refresh note below. The previous window
- * is read beside the rows and given {@link PREV_HEAD_START_MS} after them: a cached
- * one renders its arrows in place, while a cold one leaves the boards to render
- * without waiting and streams the arrows into their reserved column, for at most
- * {@link PREV_WAIT_MS}.
+ * not-enough-data note above and the refresh note below. The previous window is
+ * read beside the rows and given {@link PREV_HEAD_START_MS}: a cached one
+ * renders its arrows in place, a cold one streams them into their reserved
+ * column for at most {@link PREV_WAIT_MS}.
  * @param props - Component props.
  * @param props.batch - The period's reads.
  * @param props.view - The window and filters the batch was loaded for.

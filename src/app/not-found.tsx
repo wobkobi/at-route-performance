@@ -49,14 +49,10 @@ const ICONS: Record<(typeof SITE_PAGES)[number]["href"], IconType> = {
 const ALL_ROUTES_HREF = buildHref("/routes", viewQuery("all"));
 
 /**
- * Global 404 page - rendered by Next.js when `notFound()` is called from any
- * route or stop page, or when a path matches no route segment.
- *
- * It links to the route list and offers the site search rather than listing
- * the routes itself. Next.js sends a layout's not-found tree with every page it
- * renders, so that `notFound()` can show without a round trip, and a list of
- * every route made that tree most of what each page sent. The search fetches
- * the route list only once something is typed into it.
+ * Global 404 page, rendered when `notFound()` is called or no route segment
+ * matches. It offers the site search instead of listing routes: Next.js sends
+ * this tree with every page, and a full route list made it most of what each
+ * page sent.
  * @returns 404 markup.
  */
 export default function NotFound(): JSX.Element {

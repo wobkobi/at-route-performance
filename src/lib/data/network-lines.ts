@@ -64,14 +64,10 @@ interface HeldLine {
 }
 
 /**
- * Trip counts per route and shape. A route publishes several shapes - a
- * short-working, a diversion, a branch, a peak-only tail - and between them they
- * draw the route. Every pair comes back because a shape the sync never stored (a
- * new feed version) leaves the route to its others rather than off the map.
- *
- * Grouped in the database rather than read row by row: the trip metadata holds a
- * row per published trip, which is tens of thousands, and this returns a couple
- * of thousand pairs.
+ * Trip counts per route and shape. A route publishes several shapes (short-working, diversion,
+ * branch) that together draw it, so every pair comes back: a shape the sync never stored leaves the
+ * route to its others rather than off the map. Grouped in the database because the trip metadata
+ * holds tens of thousands of rows.
  * @returns One row per route and shape, with its trip count.
  */
 async function tripsPerRouteShape(): Promise<RouteShapeTrips[]> {
@@ -83,30 +79,20 @@ async function tripsPerRouteShape(): Promise<RouteShapeTrips[]> {
 }
 
 /**
- * Route slugs the timetable publishes but the realtime feed never reports, so
- * every page their line would link to stays empty. MEX's operator is outside
- * AT's trip updates (its buses show in the vehicle feed, never in an arrival),
- * and EVNT runs only on event days. The stored GTFS carries no calendar or
- * realtime flag that could tell either apart from a route that runs, so they
- * are named here. A list rather than an arrival test because the underlay is
- * cached for a day here and at the CDN: a test on arrivals, rebuilt before the
- * first train of the day (or just after a purge), dropped every rail line until
- * the next rebuild.
+ * Route slugs the timetable publishes but the realtime feed never reports, so their pages would stay
+ * empty. MEX's operator is outside AT's trip updates and EVNT runs only on event days; the stored GTFS
+ * cannot tell either apart from a running route. A list rather than an arrival test, because the
+ * underlay is cached for a day and a test run before the first train would drop every rail line.
  */
 const NO_REALTIME_SLUGS: ReadonlySet<string> = new Set(["MEX", "EVNT"]);
 
 /**
- * Every route's road paths, thinned for a whole-network overlay and tagged with
- * its mode and its line colour. Cached for a day: shapes and trip metadata
- * only change when the GTFS sync runs.
+ * Every route's road paths, thinned for a whole-network overlay and tagged with its mode and line
+ * colour. Cached for a day: shapes and trip metadata only change when the GTFS sync runs.
  *
- * Feed-version republishes are folded to one line per slug - both versions of a
- * republished route drive the same road - and a slug's shapes become its paths
- * through {@link routePaths}. School routes draw no line: AT's GTFS zip carries
- * no shapes for them, and the API has no shape endpoint. Nor do the routes the
- * realtime feed never reports ({@link NO_REALTIME_SLUGS}). Every other route
- * with a shaped trip in the timetable draws, whether or not it has run yet, so
- * the answer depends on no arrival.
+ * Feed-version republishes fold to one line per slug, its shapes becoming paths through
+ * {@link routePaths}. School routes and {@link NO_REALTIME_SLUGS} draw no line; every other route with
+ * a shaped trip draws whether or not it has run.
  * @returns One {@link NetworkLine} per route, buses first so rail and ferry draw on top.
  */
 export async function getNetworkLines(): Promise<NetworkLine[]> {

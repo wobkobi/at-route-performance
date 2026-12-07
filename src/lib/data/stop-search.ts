@@ -45,25 +45,18 @@ class NoStopMatchesError extends Error {
 }
 
 /**
- * Stops whose name contains `q` (any case) or whose AT stop code is `q`,
- * folded to one row per station. Codes are what riders read off the pole, so an
- * exact code comes first. The scan reads the closest name matches (starts with,
- * then word starts with) as their own indexed-size queries, so a common word
- * cannot push a station out of the {@link SCAN_LIMIT} rows before ranking. Cached for a day: stop names change with the GTFS
- * sync, not by the hour. Only a search that finds something is cached (see
- * {@link NoStopMatchesError}); one that finds nothing reads again each time.
+ * Stops whose name contains `q` (any case) or whose AT stop code is `q`, folded to one row per
+ * station, exact code first. The closest name matches are their own indexed queries so a common word
+ * cannot push a station out of {@link SCAN_LIMIT} rows. Cached for a day, and only when something is
+ * found (see {@link NoStopMatchesError}).
  *
- * Two kinds of row need folding beyond what {@link stationId} does alone. A
- * station's own parent row ("Waitemata Train Station", code 133) carries no
- * parent fields, so it is spotted by having platforms that point at it. And
- * platform rows from older feeds, stored before the parent fields were, fold to
- * a name-keyed station id; that one is dropped when the parent-keyed station of
- * the same name is already in the list, so a station shows once.
+ * Beyond {@link stationId}, a station's own parent row has no parent fields, so platforms pointing at
+ * it spot it; platform rows without parent fields fold to a name-keyed id, dropped when the
+ * parent-keyed station is listed.
  * @param q - The search text; under two characters finds nothing.
  * @param limit - Most matches to return.
- * @returns The matches: exact code first, then name equals, starts with, a word
- *   starts with and contains the text; stations before single stops within a
- *   tier, then by name.
+ * @returns The matches: exact code first, then name equals, starts with, word starts with, contains;
+ *   stations before single stops within a tier, then by name.
  */
 export async function searchStops(q: string, limit = 12): Promise<StopMatch[]> {
   const text = q.trim();

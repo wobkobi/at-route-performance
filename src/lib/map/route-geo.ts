@@ -11,12 +11,10 @@
 import { M_PER_DEG, metresBetween, perpMetres } from "@/lib/geo/distance";
 
 /**
- * Drop out-and-back spurs: a point the path steps out to and then returns from,
- * landing within `metres` of where it left. AT's shapes have these where a bus
- * pulls into a stop bay, and on a map they draw as a thin spike off the road.
- * Simplifying keeps them, since the tip sits well off the chord. A spur whose
- * tip is more than `reach` away is kept, so a route's real out-and-back leg
- * down a side street still draws.
+ * Drop out-and-back spurs: a point the path steps out to and returns from
+ * within `metres`, as AT's shapes have at stop bays. Simplifying keeps them,
+ * since the tip sits well off the chord. A spur whose tip is more than `reach`
+ * away is kept, so a real out-and-back down a side street still draws.
  * @param points - The path as `[lat, lon]` pairs.
  * @param metres - How close the return must land to the point it left.
  * @param reach - The furthest a spur's tip may sit from that point.
@@ -43,14 +41,9 @@ export function dropSpurs(
 
 /**
  * Ramer-Douglas-Peucker: keep the points where a `[lat, lon]` path bends by
- * more than `metres`, drop the near-collinear ones between them. Both endpoints
- * are always kept, and the order is preserved.
- *
- * The stored shapes are simplified to four metres, which is the detail a single
- * route's map wants and far more than a whole-network overlay can afford, so the
- * network layer thins them again. Iterative rather than recursive: a stored
- * shape runs to a thousand points, and the split is depth-first over index
- * spans rather than over copied slices.
+ * more than `metres`, dropping near-collinear ones; endpoints are kept and
+ * order preserved. Iterative over index spans rather than copied slices, as a
+ * stored shape runs to a thousand points.
  * @param points - The path as `[lat, lon]` pairs.
  * @param metres - Tolerance: drop a point within this of the line it sits on.
  * @returns The kept points (unchanged when fewer than three).

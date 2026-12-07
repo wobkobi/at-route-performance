@@ -79,12 +79,10 @@ export interface RouteGeography {
 }
 
 /**
- * The areas and fare zones each route served over the last week of completed
- * service days (see {@link geographyDates}), keyed by route slug; both are placed from the same stops, so
- * they come from one pass. A route with no arrival in that week has no entry,
- * so it matches no area or zone filter. Held in memory for six hours on top of the
- * per-day entries, rather than in the Data Cache: a Data Cache entry around the day
- * reads would skip their cached values and scan all seven days each time it missed.
+ * The areas and fare zones each route served over the last week of completed service days (see
+ * {@link geographyDates}), keyed by route slug, from one pass over the same stops. A route with no
+ * arrival that week has no entry. Held in memory for six hours rather than the Data Cache, whose
+ * entry around the day reads would skip their cached values.
  * @returns Route slug to its areas and to its zones, each in display order.
  */
 export async function getRouteGeography(): Promise<RouteGeography> {

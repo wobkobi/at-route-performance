@@ -10,7 +10,7 @@ import { NextResponse } from "next/server";
 /**
  * Why a request failed, one code per HTTP status:
  * - `invalid_query` (400): the query or body did not validate.
- * - `unauthorized` (401): the bearer token was missing or wrong (HTTP's own spelling).
+ * - `unauthorized` (401): the bearer token was missing or wrong.
  * - `misconfigured` (500): a required environment variable is unset.
  * - `server_error` (500): anything else that threw on this side.
  * - `upstream_failed` (502): AT's API did not answer usefully.
@@ -48,12 +48,9 @@ export function apiError(
 }
 
 /**
- * The response for a handler whose reads threw: 503 when the database could
- * not be reached, 502 for any other failure of a handler that mainly reads AT's
- * feed, and 500 for the rest. Database failures log through
- * {@link logReadFailure}, so they carry the alertable marker; an AT feed failure
- * is an ordinary outage and logs under `[API]` instead, so it never buries that
- * signal.
+ * The response for a handler whose reads threw: 503 when the database was unreachable, 502 for
+ * any other failure of a handler that mainly reads AT's feed, 500 otherwise. Database failures log
+ * through {@link logReadFailure} with the alertable marker; AT feed failures log under `[API]`.
  * @param read - Names the handler in the log line.
  * @param err - What was thrown.
  * @param options - Response options.

@@ -150,11 +150,9 @@ export function staleVehicleSetDelete(
 
 /**
  * Read one completed service day's vehicles and store each route's set in DailyVehicleSet,
- * replacing whatever an earlier run stored for the day, then the {@link DAY_MARKER} row once
- * every route's row has landed, so a write that fails part way leaves the day unmarked and
- * the counts scan it live. Run after the ghost pass, whose hidden runs the read leaves out.
- * The rows follow the classification they were read under: a change to the ghost pass
- * needs the backfill re-run over the days it touched, as the daily summaries do.
+ * replacing an earlier run's, then the {@link DAY_MARKER} row once every route has landed, so a
+ * partial failure leaves the day unmarked. Run after the ghost pass; a change to it needs the
+ * backfill re-run over the days it touched.
  * @param date - Service date (`YYYY-MM-DD`).
  * @returns How many routes were stored.
  */

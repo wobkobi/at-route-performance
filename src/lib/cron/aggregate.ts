@@ -69,19 +69,11 @@ export const CATCH_UP_LOOKBACK_DAYS = 30;
 export const CATCH_UP_MAX_DAYS = 3;
 
 /**
- * The aggregation that rolls a service day up per route. The initial `$match`
- * carries no deviation filter; the real readings are picked out by one `$cond`
- * guard instead. Every stored figure - `events`, the averages and all three
- * rates - counts only those, so a run the nightly pass hid moves neither a
- * route's on-time figure nor its place against the rankings threshold, and a
- * summary day reads the same as the live scan of the day. With the day classified (its ghost
- * pass has just run) the guard drops the magnitude bound, so a genuine
- * three-hour delay counts.
- * Routes missing from the static Route collection (seen in realtime before the
- * nightly GTFS sync catches up) are kept with a bare `$unwind` that preserves
- * empties; their on-time pick falls through to the strict (bus) rule.
- * Readings timed at a stop while it was closed stay out entirely, as the route
- * page and the live rankings leave them out (see `networkClosedArrivalsMatch`).
+ * The aggregation that rolls a service day up per route. Every stored figure
+ * counts only real readings (one `$cond` guard), so a summary day matches the
+ * live scan; once classified, the guard drops its magnitude bound. Routes not
+ * yet in the Route collection survive the `$unwind` and use the bus on-time
+ * rule, and readings at a closed stop are left out.
  * @param range - The service-day window, half-open like every other read.
  * @param classified - Whether the day's ghost pass has run.
  * @param closed - The day's closure filter (`networkClosedArrivalsMatch`), folded into the
@@ -207,12 +199,9 @@ export interface HourlyStats {
 }
 
 /**
- * The aggregation that rolls a service day up per route and per Auckland clock
- * hour, for the time-of-day filters on long windows. It counts exactly what
- * {@link dailySummaryPipeline} counts, but stores the counts and sums rather
- * than the rates: hours are added together at read time, and a sum of rates
- * would need the denominators back. The on-time and early counts are already
- * picked by mode here, so a reader needs no route lookup to add them up.
+ * The per-route, per-Auckland-hour rollup behind the time-of-day filters. It
+ * counts what {@link dailySummaryPipeline} counts but stores counts and sums,
+ * not rates, so hours can be added together at read time.
  * @param range - The service-day window.
  * @param classified - Whether the day's ghost pass has run.
  * @param closed - The day's closure filter (`networkClosedArrivalsMatch`), folded into the
@@ -363,11 +352,8 @@ export function catchUpCandidates(yesterday: string, lookback = CATCH_UP_LOOKBAC
 
 /**
  * The service dates a default run covers, oldest first: up to
- * {@link CATCH_UP_MAX_DAYS} of the candidate days that have arrival events but
- * did not roll up whole, then yesterday always. A day an earlier run completed is
- * left alone, and a day with no events (a purge, or an outage) is nothing to
- * catch up. Oldest first, so a long gap closes in order and a day is never left
- * behind until it ages out of the lookback.
+ * {@link CATCH_UP_MAX_DAYS} earlier days that have events but did not roll up
+ * whole, then always yesterday.
  * @param yesterday - The most recently completed service date (`YYYY-MM-DD`).
  * @param isComplete - Whether a date already rolled up whole (see {@link dayRollupComplete}).
  * @param hasEvents - Whether a date has any arrival events.
@@ -392,12 +378,8 @@ export function catchUpDates(
 }
 
 /**
- * Whether a service date already has at least one summary row. A range match,
- * as every other summary read is: the stored `date` is a service-day start
- * instant, and an equality match breaks the moment the boundary hour moves
- * while stored stamps still carry the old one. Each stored day lands in exactly
- * one window under both a 5am and a 4am rule, so this read is indifferent to
- * which hour wrote the stamp.
+ * Whether a service date already has a summary row. Matched by range, not
+ * equality, so a move of the service-day boundary hour is harmless.
  * @param date - Service date (`YYYY-MM-DD`).
  * @returns True when the day was rolled up before.
  */
@@ -411,16 +393,9 @@ export async function daySummarised(date: string): Promise<boolean> {
 }
 
 /**
- * Whether a service date rolled up whole: its daily summary, its hourly rows and
- * both day markers (trip tallies and vehicle sets) are all in place. The markers
- * are written last by their own passes, so a pass that failed part way leaves
- * its marker absent, and the day reads as incomplete until a later run finishes
- * it. Four indexed point reads on each collection's `date` index, ranged like
- * {@link daySummarised}.
- *
- * A day whose arrivals are all no-delay rows has no summary to write and stays
- * incomplete; the catch-up takes one of its slots for it until the day ages out
- * of the lookback.
+ * Whether a service date rolled up whole: daily and hourly rows plus both day
+ * markers. Each pass writes its marker last, so a pass that failed part way
+ * leaves the day incomplete for the catch-up to retry.
  * @param date - Service date (`YYYY-MM-DD`).
  * @returns True when nothing about the day is left to roll up.
  */
@@ -453,16 +428,11 @@ export async function dayHasEvents(date: string): Promise<boolean> {
 }
 
 /**
- * Roll one completed service day up: classify its ghosts, run the pipeline and
- * upsert the rows, then write the hourly rows, the trip measures and the
- * vehicle sets. A ghost-pass failure throws out of here and so fails the day,
- * leaving it unsummarised for the next run's catch-up to retry; rolling it up
- * unclassified would pin the noise into the archive for good. A failure in the
- * hourly, trip or vehicle pass is logged and returned in `failures` rather than
- * thrown: readers scan a day missing those rows live, so the gap costs speed,
- * not correctness, and it must not hold back the daily rollup every page reads.
- * The caller records such a day as failed, and {@link dayRollupComplete} keeps
- * it in the catch-up until a run completes it.
+ * Roll one completed service day up: classify ghosts, upsert the daily rows,
+ * then the hourly rows, trip measures and vehicle sets. A ghost-pass failure
+ * throws, so the day is never archived unclassified. A later pass's failure is
+ * returned in `failures` instead: readers fall back to a live scan, so it costs
+ * speed, not correctness.
  * @param range - The service-day window.
  * @param serviceDate - Its service date (`YYYY-MM-DD`), for the log and for the
  *   ghost pass's record of any run it hides.

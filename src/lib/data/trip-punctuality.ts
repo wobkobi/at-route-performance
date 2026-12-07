@@ -108,16 +108,12 @@ export function punctualityForSlugs(
 }
 
 /**
- * AT's trip punctuality and reliability tallies per versioned route id over a window. Sum
- * the routes a page shows with {@link punctualityForSlugs}; the shares come from `punctualPct` and
- * `reliablePct`. Whole days only: the tallies split by neither direction nor hour.
+ * AT's trip punctuality and reliability tallies per versioned route id over a window, whole days
+ * only. Sum the routes a page shows with {@link punctualityForSlugs}.
  *
- * Which days are stored is decided by the tallies themselves: a day the rollup has not yet
- * tallied, or whose tally write did not finish, is judged live like today, which is always
- * live. Only the stored part is cached per window; each live day is read through its own
- * day entry (see {@link liveDayPunctuality}), so the week, the month and the day views
- * share one judgement of each day. Today's judgement starts beside the stored read, since
- * today is never stored.
+ * A day the rollup has not tallied, or whose tally write did not finish, is judged live like today.
+ * Only the stored part is cached per window; each live day goes through its own day entry (see
+ * {@link liveDayPunctuality}) so every view shares one judgement of a day.
  * @param range - UTC half-open window.
  * @param revalidate - Cache TTL in seconds while the window can still change.
  * @returns Tallies per route id.

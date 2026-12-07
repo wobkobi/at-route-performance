@@ -104,11 +104,9 @@ function densify(points: readonly [number, number][]): [number, number][] {
  * {@link MAIN_SHARE} of the busiest shape's trips), then, busiest first, every
  * stretch of at least {@link MIN_BRANCH_M} of another shape carrying at least
  * {@link BRANCH_SHARE} that lies beyond {@link COVER_M} of everything drawn so
- * far. Each end of a branch follows its own shape back towards the road it
- * leaves while it gets nearer, then finishes on that road, so it joins the
- * drawn line rather than stopping where it first comes within {@link COVER_M}.
- * The return direction of a branch is covered by the first direction drawn, so
- * each branch draws once.
+ * far. Each branch end follows its shape back to the road it leaves and
+ * finishes on it, so it joins the drawn line. A branch's return direction is
+ * covered by the first direction drawn.
  * @param shapes - The route's shapes, each with two or more points.
  * @returns The paths, main shape first; empty when no shape has two points.
  */

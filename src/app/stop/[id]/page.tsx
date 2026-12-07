@@ -123,12 +123,9 @@ function decodeSegment(raw: string): string {
 }
 
 /**
- * Per-stop page title, so a tab and a shared link name the stop rather than
- * repeating the site title. The shared link's card and title name the day the
- * link carries, which the card reads from the query rather than from the
- * resolved day - so nothing here needs to know which day the page will show.
- * The name comes from {@link getStopIdentity}, a day-independent lookup, rather
- * than from the day's figures: the title says which stop this is, not how it ran.
+ * Per-stop page title naming the stop rather than repeating the site title. It
+ * uses the day-independent {@link getStopIdentity}, so nothing here needs to
+ * know which day the page will show.
  * @param root0 - Page props.
  * @param root0.params - Promise resolving to the dynamic params `{ id }`.
  * @param root0.searchParams - Optional query params (`day`).
@@ -159,12 +156,10 @@ export async function generateMetadata({
 }
 
 /**
- * Stop detail page: how a single stop performed across every route over a day,
- * week or month - overall punctuality, the worst routes calling there, and the
- * stop's spot on the map - with the next departures and the schedule below. The
- * window controls match the route page's, so a route > stop hop keeps the
- * window being read; the schedule stays about one day, today unless a past day
- * is shown.
+ * Stop detail page: how a stop performed across every route over a day, week or
+ * month, with the worst routes calling there, a map, the next departures and
+ * the schedule. The window controls match the route page's, so a route > stop
+ * hop keeps the window; the schedule stays about one day.
  * @param root0 - Page props.
  * @param root0.params - Promise resolving to the dynamic params `{ id }`.
  * @param root0.searchParams - Optional query params (`window`, `day`, `period`, `mode`, `sched`, `sroute`).
@@ -636,22 +631,13 @@ interface StopBoardData {
 
 /**
  * Load the departures once for both the "Next departures" list and the schedule
- * table, so the two render from one read and one instant.
+ * table, so the two render from one read and one instant. One call covers a
+ * whole station, since AT's schedule answers a parent id with every platform's
+ * departures.
  *
- * One call covers a whole station: AT's schedule answers a parent id with every
- * platform's departures, already in order. Since no trip can appear twice once
- * the set-down-only rows are dropped, nothing is merged or deduped here.
- *
- * Names are resolved from the route table once the departures are known, not
- * from the "Worst routes here" board above. That board is the twelve worst by
- * off-schedule magnitude among routes that recorded an arrival, which differs
- * from "routes with a departure" in both directions: a thirteenth route, or one
- * whose every trip was cancelled, has a departure and no row there, and would
- * have printed its raw GTFS id. One cached read covers the whole table.
- *
- * The clock is read here rather than in the components so everything drawn from
- * the board places "now" at the same instant. Only today reads the realtime
- * status, and only for the departures in the next hour.
+ * Route names come from the route table, not the "Worst routes here" board,
+ * which would print a raw GTFS id for any route it omits. Only today reads the
+ * realtime status.
  * @param scheduleStopId - The id AT's schedule answers on for this page.
  * @param platformIds - The raw GTFS stop ids behind the page, for the stored predictions.
  * @param serviceDate - The service date to load.

@@ -55,12 +55,9 @@ export function directoryCandidate(r: RouteDisplay): CompareCandidate {
 }
 
 /**
- * Route candidates matching a search: an exact short name first, then short
- * names that start with it, then any other match on the long name or the
- * published line or service name ("city link", "southern"). Text is folded by
- * {@link searchFold}, as on the Routes page, so case, macrons, spaces and
- * hyphens do not matter. The sort is stable, so within a tier the options keep
- * the order they came in (busiest first, as the page passes them).
+ * Route candidates matching a search: an exact short name first, then short names that start with
+ * it, then any other match on the long name or line name. Text is folded by {@link searchFold}.
+ * The sort is stable, so each tier keeps the order the options came in.
  * @param options - Route candidates, each with its `route`.
  * @param q - The search text.
  * @param exclude - Ids already being compared.

@@ -11,12 +11,10 @@ import type { StopFigures, StopSplit } from "@/lib/strip/stop-split";
 import { nzClockTime } from "@/lib/time/format";
 
 /**
- * One half of a stop's ring, and its figure column's tone.
- * - `late`, `early`, `ontime`: the band of the figure recorded there.
- * - `none`: the direction stops there, with no arrival recorded (or no figures to show).
- * - `unserved`: the direction doesn't stop there, drawn dashed with a dash in the column.
- * - `closed`: the direction stops there as timetabled, but runs didn't that day: drawn dashed
- *   like `unserved`, with "closed" or "detour" in the column.
+ * One half of a stop's ring, and its figure column's tone. `late`, `early` and `ontime` are the
+ * band of the figure recorded there; `none` is a direction that stops there with no arrival
+ * recorded; `unserved` is a direction that doesn't stop, drawn dashed; `closed` stops there as
+ * timetabled but runs didn't that day, dashed with "closed" or "detour" in the column.
  */
 export type HalfTone = "late" | "early" | "ontime" | "none" | "unserved" | "closed";
 

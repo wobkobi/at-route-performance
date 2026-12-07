@@ -207,13 +207,9 @@ export function clampPeriod(
 }
 
 /**
- * Resolve a week or month window: its range, label and period stepper. Links
- * carry only `window` and `period`; the controls add the page's other params.
- * A `?period` that ends before the archive starts redirects to the first period,
- * as `clampDayParam` does for `?day`, so an old link lands on real data with the
- * URL saying so. The redirect carries only `window` and `period`: the helper
- * sees no other params, and the filters on a link that old are the least of
- * what it got wrong. Throws the redirect when it fires (Next navigation).
+ * Resolve a week or month window: its range, label and period stepper. A `?period` ending before the
+ * archive starts redirects to the first period, as `clampDayParam` does for `?day`, carrying only
+ * `window` and `period`. Throws the redirect when it fires (Next navigation).
  * @param basePath - The page path the stepper links point at.
  * @param window - "week" or "month".
  * @param rawPeriod - The raw `?period` value.
@@ -363,13 +359,9 @@ export function rangeTabPeriods(
 }
 
 /**
- * The `?period` a week or month view should show: the one asked for, else the
- * period holding the day being read, which is what that window's own tab carries
- * (see {@link rangeTabPeriods}).
- *
- * The nav and the footer hand a page the reader's `?day` and no period, so a page
- * with no day view of its own would otherwise answer an archived day with the
- * current week.
+ * The `?period` a week or month view should show: the one asked for, else the period holding the day
+ * being read (see {@link rangeTabPeriods}). Without it a page with no day view would answer an
+ * archived day with the current week.
  * @param window - "week" or "month".
  * @param rawPeriod - The raw `?period` value, if any.
  * @param rawDay - The raw `?day` value, if any.
@@ -392,12 +384,9 @@ export function periodForCarriedDay(
 }
 
 /**
- * The shown window as the words that end "How bad is it ..." or "No shame
- * ...": "today", "yesterday" or a named day ("on Sat 19 Sep", the stepper's own
- * label), "over the last 7 days" for the rolling week (the week tab's default is
- * seven days back from today, not the calendar week), "that week", "this month"
- * or "that month". A past day is named rather than called "that day", which
- * points at nothing when the heading is read on its own.
+ * The shown window as the words that end "How bad is it ..." or "No shame ...": "today", "yesterday",
+ * a named day, "over the last 7 days" for the rolling week, "that week", "this month" or "that month".
+ * A past day is named, since "that day" points at nothing when the heading is read alone.
  * @param nav - The stepper state for the shown window.
  * @param period - The shown week or month, or null for the current one.
  * @returns The phrase.
@@ -463,12 +452,9 @@ export function rangeViewParams(
 }
 
 /**
- * The params a route link carries so the route page opens on the window being
- * viewed. The route page has only a day view and a week view, so a month hands
- * off to the week holding its last day - the same week {@link rangeTabPeriods}
- * gives the Month > Week tab, so every surface answers a month the same way.
- * This is the single definition of the shape: the Routes explorer and the rank
- * boards both take their route params from here.
+ * The params a route link carries so the route page opens on the window being viewed. The route page
+ * has only day and week views, so a month hands off to the week holding its last day, as
+ * {@link rangeTabPeriods} does. The single definition of the shape for the Routes explorer and rank boards.
  * @param window - The window being shown.
  * @param serviceDate - The shown service date, for the day view.
  * @param period - The shown week's or month's period, or null for the rolling default.

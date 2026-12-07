@@ -51,12 +51,9 @@ export function resolveRequestedDay(value: string | undefined): string | null {
 }
 
 /**
- * Drop hours that have not started yet on a live (today) day, so AT realtime
- * predicted-future slots don't show as phantom on-time entries. A no-op for any
- * past day. The service day runs 4am > 4am, so its post-midnight hours (0-3)
- * come chronologically LAST: before the boundary the daytime hours have all
- * happened (the previous calendar evening) plus the post-midnight hours up to
- * now, while from the boundary onward only the hours up to now have.
+ * Drop hours that have not started yet on a live (today) day, so predicted-future slots don't show as
+ * phantom entries. A no-op for any past day. The service day runs 4am > 4am, so post-midnight hours
+ * (0-3) come chronologically LAST.
  * @param hours - The day's hourly rows (each carrying its `hour` of day, 0-23).
  * @param serviceDate - The service date being shown (`YYYY-MM-DD`).
  * @param now - The current instant (injectable for tests).
@@ -270,13 +267,9 @@ export interface ShownDay {
 }
 
 /**
- * The service day a day view shows. An asked-for `?day` is shown as it is.
- * Without one, every page and shared-link card answers the same way: the
- * current service day once it has opened (see `currentDayIsOpen`), otherwise
- * the latest earlier day with enough data for the boards. One network-wide
- * test rather than each page asking whether its own board is empty, so the
- * home page, the shame boards and a quiet stop never disagree about the day in
- * the early morning.
+ * The service day a day view shows. An asked-for `?day` is shown as it is. Without one, every page
+ * and card answers the same way: the current service day once it has opened (see `currentDayIsOpen`),
+ * otherwise the latest earlier day with enough data, as one network-wide test so pages never disagree.
  * @param requestedDay - The validated `?day=`, or null when none was given.
  * @param today - The current service date; read at request time through
  *   {@link requestServiceDay} when omitted (injectable for tests, and for a page

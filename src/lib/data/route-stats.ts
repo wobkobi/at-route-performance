@@ -358,15 +358,11 @@ function mergeRouteDays(rows: readonly RouteDay[]): RouteDay[] {
 }
 
 /**
- * Per-day stats for a route over a window, newest first: `DailyRouteSummary`
- * rows for the days the nightly aggregate has covered, plus one live
- * `ArrivalEvent` aggregation grouped by service date for the days it has not
- * (today, and any earlier day whose aggregate has not run). The live rows use
- * the same real-reading filter and per-mode on-time window as the route's day
- * view, so a day reads the same in both places. Supply `from`/`to` for a
- * specific window; omit both for the last seven service days. Days with no
- * arrivals are omitted. Each day counts the route's cancellations that day as
- * the wait for the next trip (see lib/rider-wait.ts).
+ * Per-day stats for a route over a window, newest first: `DailyRouteSummary` rows for days the
+ * nightly aggregate has covered, plus one live `ArrivalEvent` aggregation for the rest. Live rows use
+ * the same real-reading filter and per-mode on-time window as the day view. Omit `from` and `to` for
+ * the last seven service days; days with no arrivals are omitted, and cancellations count as the wait
+ * for the next trip (see lib/rider-wait.ts).
  * @param routeId - AT route id (slug form).
  * @param from - Inclusive window start (UTC). Omit for the rolling week.
  * @param to - Exclusive window end (UTC). Omit for the rolling week.

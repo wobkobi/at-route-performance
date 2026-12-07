@@ -49,36 +49,12 @@ export interface ArrivalWrite {
 }
 
 /**
- * Update stages for one stop visit. A second vehicle claiming the visit a
- * vehicle cycle away is AT's block reuse, not a revision, so the reading nearer
- * the stop's own schedule stays and the visit is marked. Every other case is the
- * ordinary GTFS-RT revision, where the newest reading wins.
- *
- * Same vehicle always wins, whatever the size of the jump: a bus predicted on
- * time at 10:00 that arrives 40 minutes late keeps one key throughout, and a
- * "smaller deviation wins" rule would pin the prediction and lose the real
- * arrival. Only a DIFFERENT vehicle more than {@link GHOST_GAP_SEC} away is
- * refused.
- *
- * Absent keys stay absent-safe, and empty counts as absent. A blanket `$set`
- * left `source`, `vehicleId` and `serviceDate` alone when a poll omitted them,
- * and these keep that: a `$$REMOVE` branch would erase a vehicle id the
- * locations-feed join had already supplied. An empty vehicle id is held to the
- * same rule for a second reason - taken as a name it would read as a different
- * vehicle, and refuse a perfectly ordinary revision as block reuse.
- *
- * Before any of that, a write older than the row is refused outright. A spool
- * replay or a late write that missed its poll's deadline can land after a newer
- * poll has already revised the visit, and "newest reading wins" must mean newest
- * poll, not newest to arrive. Each taken write stores its poll's instant as
- * `polledAt`; a write whose `polledAtMs` is earlier than the stored one changes
- * nothing, not even the block-reuse mark. Rows written before the stamp existed,
- * and writes that carry none, skip the check, so neither side of the change is
- * stranded.
- *
- * No extended JSON inside an expression: every `{ $date }` in this codebase sits
- * in a query, never in a `$cond` branch, so `actualAtMs` and `polledAtMs` arrive
- * as epoch millis and are rebuilt with `$toDate`, which needs no conversion.
+ * Update stages for one stop visit. A second vehicle claiming the visit a cycle away is block
+ * reuse, so the reading nearer the stop's own schedule stays and the visit is marked; otherwise the
+ * newest reading wins. The same vehicle always wins, however far its reading jumps; only a
+ * DIFFERENT vehicle more than {@link GHOST_GAP_SEC} away is refused. Absent or empty `source`,
+ * `vehicleId` and `serviceDate` leave the stored value alone, and a write whose `polledAtMs` is older
+ * than the stored `polledAt` changes nothing, so a replay cannot beat a newer poll.
  * @param doc - The incoming arrival values, with `actualAtMs` as epoch millis.
  * @returns The pipeline for the update entry's `u`.
  */
@@ -309,28 +285,12 @@ export function runDeviationLevel(observations: TripObservation[]): number | nul
 }
 
 /**
- * A run's level from its per-place best readings (one signed deviation per
- * place, as {@link runDeviationLevel} collapses them).
- *
- * When the same vehicle reports a later cycle under this trip id, "newest
- * reading wins" lets the later cycle overwrite the real reading at any stop it
- * passes, so the ghost side can hold most of the stops (route 161 on 3 Dec 2026:
- * 7 of 12 readings near +55 min while the same bus was seen on time on the
- * next run). A plain median then picks the ghost side. So the sorted readings
- * are first split wherever two neighbours sit more than {@link GHOST_GAP_SEC}
- * apart, and the level is the median of the side holding the reading nearest
- * the schedule - the same "nearer the schedule is the real run" rule the ingest
- * upsert applies to a second vehicle (see {@link arrivalWriteStages}). Ghosts
- * can sit on either side of a run (an earlier cycle reads about an hour early),
- * so "the lower side" would not do.
- *
- * Without such a split, which covers every accumulating delay and every
- * uniformly late run, the side is the whole run and the level is its plain
- * median, so a genuinely catastrophic delay still sets its own level. The median
- * is the element at `floor(n / 2)` of the sorted side; {@link runLevelExpr}
- * computes the same element inside a pipeline, so every path agrees on a run's
- * level. A tie for nearest the schedule takes the lower reading, as the
- * pipeline's left-to-right reduce over the sorted list does.
+ * A run's level from its per-place best readings (as {@link runDeviationLevel} collapses them).
+ * Sorted readings split wherever two neighbours sit more than {@link GHOST_GAP_SEC} apart, and the
+ * level is the median of the side holding the reading nearest the schedule, as the ingest upsert
+ * does for a second vehicle (see {@link arrivalWriteStages}). Ghosts can sit on either side, so it
+ * cannot be "the lower side". With no split the side is the whole run. The median is element
+ * `floor(n / 2)`, matching {@link runLevelExpr}; a tie takes the lower reading.
  * @param bests - Signed deviations, one per place.
  * @returns The level, or null when the set is empty.
  */
@@ -368,17 +328,10 @@ function breakEnds(cond: Prisma.InputJsonObject, end: string): Prisma.InputJsonO
 }
 
 /**
- * The aggregation expression for {@link runLevelFromBests}: a run's level from
- * an array of per-stop best readings. Shared by the nightly ghost pass and the
- * live-day board stages, so every path picks the same side and element.
- *
- * Nested `$let`s, because a `$let` cannot read a variable declared in its own
- * `vars`: the sorted list; then the anchor (a left-to-right reduce keeping the
- * strictly nearer value, so a tie keeps the lower one) and the breaks
- * (neighbouring pairs more than {@link GHOST_GAP_SEC} apart); then the anchor
- * side's bounds; then the side and its `floor(n / 2)` element. Each bound folds
- * the list's own end in through `$concatArrays`, so `$max` and `$min` never
- * see an empty array.
+ * The aggregation expression for {@link runLevelFromBests}, shared by the nightly ghost pass and the
+ * live-day board stages so every path picks the same side and element. Nested `$let`s, since a
+ * `$let` cannot read a variable from its own `vars`. Each bound folds the list's own end in through
+ * `$concatArrays` so `$max` and `$min` never see an empty array.
  * @param bests - Expression for the array of signed per-stop deviations, such as `"$bests"`.
  * @returns The expression, evaluating to the level.
  */
@@ -493,22 +446,12 @@ export function runAnchor(bests: readonly RunBest[]): RunBest | null {
 }
 
 /**
- * The vehicle a run belongs to: the one holding most of its places within
- * {@link GHOST_GAP_SEC} of its anchor (see {@link runAnchor}), ties going to the anchor's
- * vehicle and then the lowest id, as {@link runOwnerStages} sorts.
- *
- * AT files other buses' positions under a trip id as well as the one running it. When their
- * delays chain from the real run's to an hour off (route 364 on 6 Dec 2026: the real bus +2 min,
- * a second +14 min, a third +52 min), no neighbouring pair of bests sits {@link GHOST_GAP_SEC}
- * apart, so {@link runLevelFromBests} sees one run and its median lands between them. Taking
- * the level from the owner's bests (see {@link ownedLevelBests}) keeps the run's own level.
- *
- * Counting places rather than taking the first-scheduled bus survives a hand-over at the first
- * stops, a stray bus read early at the terminus, and boards that drop the real bus's first-stop
- * departure before this rule runs. Weighing only bests near the anchor keeps a bus an hour off
- * from owning the run on numbers alone (route 162's 11:42am that day: bus 44018 an hour early).
- * A different vehicle id alone is no sign of another bus: AT flips a run's id mid-journey and
- * back, so readings are never dropped for it.
+ * The vehicle a run belongs to: the one holding most of its places within {@link GHOST_GAP_SEC} of
+ * its anchor (see {@link runAnchor}), ties to the anchor's vehicle then the lowest id, as
+ * {@link runOwnerStages} sorts. When other buses' delays chain from the real run's, no adjacent pair
+ * is a gap apart and {@link runLevelFromBests} would see one run; the owner's bests (see
+ * {@link ownedLevelBests}) keep its own level. A different vehicle id alone is no sign of another
+ * bus, since AT flips a run's id mid-journey.
  * @param bests - The run's per-place bests.
  * @returns The owner's vehicle id, or null when no best near the anchor names one.
  */
@@ -729,22 +672,11 @@ const RUN_LEVEL_FIELDS = [
 ] as const;
 
 /**
- * Pipeline stages that apply the per-run level rule to readings the nightly
- * pass has not classified yet, so a board ranked on the live day drops the same
- * readings the trip page drops (see {@link runDeviationLevel} and
- * {@link isGhostDeviation}). Each run, keyed by trip and service date so a
- * reused trip id on another day is its own run, takes the reading nearest the
- * schedule at each stop; the level comes from the run owner's bests (see
- * {@link runOwner}) through {@link runLevelExpr} (the side nearest the schedule
- * when the run splits); and every reading more than {@link GHOST_GAP_SEC} off
- * that level goes. A classified window needs none of this: the pass has already
- * flagged those readings, so the stages are empty there.
- *
- * Runs over the readings the caller's `$match` already let through (one
- * indexed day), two groups and two unwinds: no extra collection read. Only the
- * fields in {@link RUN_LEVEL_FIELDS} survive, plus any the caller names: the
- * `ghost` and `source` flags do not, so the real-reading guard belongs in the
- * `$match` before these stages, where it has already run.
+ * Pipeline stages that apply the per-run level rule to readings the nightly pass has not classified,
+ * so a live-day board drops what the trip page drops (see {@link runDeviationLevel}). Each run, keyed
+ * by trip and service date, takes the reading nearest the schedule at each stop; the level comes
+ * from the owner's bests through {@link runLevelExpr}, and readings beyond {@link GHOST_GAP_SEC}
+ * of it go. Only {@link RUN_LEVEL_FIELDS} survive, plus `extra`, so guard `ghost` and `source` in the `$match`.
  * @param classified - Whether every day in the window has been through the ghost pass.
  * @param extra - Further reading fields the stages after these read.
  * @returns The stages, to follow the reading `$match`.
@@ -802,15 +734,10 @@ export const NO_DELAY_SOURCE = "AT_GTFSRT_NO_DELAY";
 const PREDICTION_TOLERANCE_MS = 60_000;
 
 /**
- * Whether a stop time update is a prediction rather than an arrival: timed after
- * the poll that read it, or after the trip update's own timestamp. AT seeds every
- * train trip that has not left with one update for its first stop, delay 0 at the
- * timetabled minute, issued hours earlier, and never revisits that stop once the
- * train is moving. The poll test alone lets that placeholder through once its
- * minute passes with the train still standing; the timestamp test catches it
- * then, since a real reading is always issued after the time it reports (a 10
- * minute sample on 3 Dec 2026: 14 placeholders issued ~13 h early, 23 real delay-0
- * readings all issued after).
+ * Whether a stop time update is a prediction rather than an arrival: timed after the poll that read
+ * it, or after the trip update's own timestamp. AT seeds each unstarted train trip with a delay-0
+ * placeholder issued hours early; the poll test alone passes it once its minute elapses, but a real
+ * reading is always issued after the time it reports.
  * @param timeSec - The update's arrival (or departure) time, epoch seconds.
  * @param pollMs - When the poll ran, epoch millis.
  * @param issuedSec - The trip update's timestamp, epoch seconds, when AT sent one.
@@ -823,23 +750,11 @@ export function isPrediction(timeSec: number, pollMs: number, issuedSec?: number
 }
 
 /**
- * Mongo `$match` fragment keeping only observations that count towards the
- * stats: everything the nightly pass did not flag as a ghost, minus the
- * no-delay rows. For a window the pass has not classified yet, the
- * {@link UNCLASSIFIED_LIMIT_SEC} magnitude guard stands in for the missing
- * flags; once every day in the window is classified the guard comes off, so a
- * service that really did run three hours late is counted rather than capped.
- *
- * Spread into a pipeline `$match` alongside the date and route filters. Rows are
- * never deleted for this - a misclassification stays recoverable, and the raw
- * archive is the point of the project.
- *
- * A trip's departure from its first stop is not an arrival, and a bus held at
- * its terminus to leave on the minute reads on time far more often than at any
- * stop after (93% against 60% across 4 Dec 2026), so it stays out of every
- * share and average. A read that judges the run itself rather than its stops -
- * the trip timeline, the departure half of the trip measures, a run's served
- * stops - asks for it back with `departures`.
+ * Mongo `$match` fragment keeping only observations that count towards the stats: everything the
+ * nightly pass did not flag as a ghost, minus the no-delay rows. For an unclassified window the
+ * {@link UNCLASSIFIED_LIMIT_SEC} magnitude guard stands in for the flags. First-stop departures
+ * are left out of every share and average, since held terminus buses read on time far more often;
+ * `departures` asks for them back for reads that judge the run itself.
  * @param classified - Whether every day in the window has been through the ghost pass.
  * @param options - What else to keep.
  * @param options.departures - Keep first-stop departures (see {@link DEPARTURE_FIELD}).

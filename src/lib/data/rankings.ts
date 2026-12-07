@@ -227,19 +227,15 @@ async function querySummaryRankings(range: DateRange): Promise<RouteRow[]> {
 }
 
 /**
- * The live per-route scan behind {@link queryLiveRankings}. One real-reading
- * condition gates every figure, the arrivals count included: `events` is the
- * denominator the averages and rates were taken over, so the Arrivals column,
- * the board bar and the event-weighted merge with summary days and
- * cancellation penalties all count the same readings. Only days without a
- * summary reach this scan, so the window is never classified: the magnitude
- * guard stays on, and the per-run level rule drops a run's readings that sit
- * far off the rest of it (see {@link unclassifiedRunLevelStages}), as the
- * nightly pass will. Readings timed at a closed stop are left out in the reading
- * match, as the route page leaves them out (see {@link networkClosedArrivalsMatch}).
+ * The live per-route scan behind {@link queryLiveRankings}. One real-reading condition gates every
+ * figure, the arrivals count included, so the Arrivals column, the board bar and the event-weighted
+ * merge all count the same readings.
+ *
+ * Only unsummarised days reach this scan, so the window is never classified: the magnitude guard
+ * stays on and the per-run level rule drops readings far off their run (see
+ * {@link unclassifiedRunLevelStages}). Closed-stop readings are left out in the reading match.
  * @param range - UTC half-open window.
- * @param closed - The closure filter from `networkClosedArrivalsMatch`, folded into the reading
- *   match, or `{}` for none.
+ * @param closed - The closure filter from `networkClosedArrivalsMatch`, or `{}` for none.
  * @returns The pipeline.
  */
 export function liveRankingsPipeline(
@@ -392,21 +388,13 @@ async function querySummaryPart(range: DateRange): Promise<SummaryRankings> {
 }
 
 /**
- * Per-route aggregated rows for an arbitrary window: `DailyRouteSummary` rows
- * for the service days the nightly aggregate has covered, plus a live
- * `ArrivalEvent` scan of each remaining day that has started (today, and any
- * earlier day whose aggregate has not run), merged by event weight and folded
- * to one row per route (see {@link foldVersionRows}). Each route's cancellations
- * then join its figures as the wait for the next trip (see lib/rider-wait.ts), so
- * a route cannot improve its numbers by cancelling runs. Days that have not
- * started are skipped.
+ * Per-route rows for an arbitrary window: `DailyRouteSummary` rows for days the nightly aggregate has
+ * covered, plus a live `ArrivalEvent` scan of each started day it has not, merged by event weight (see
+ * {@link foldVersionRows}). Cancellations join each route's figures as the wait for the next trip
+ * (see lib/rider-wait.ts).
  *
- * Only the summary part is cached per window, keyed by its state (see
- * {@link cachedForRange}). The live days and the cancellation penalties are read through
- * their own day entries outside it: inside, a nested `unstable_cache` skips its
- * read, so each window miss would scan every day of the window again. Today's read
- * starts beside the summary read, since today is never summarised. Folding the parts
- * together is cheap.
+ * Only the summary part is cached per window (see {@link cachedForRange}); live days and penalties
+ * go through their own day entries outside it, since a nested `unstable_cache` skips its read.
  * @param range - UTC half-open window.
  * @param revalidate - Cache TTL in seconds while the window can still change.
  * @returns Per-route rows.

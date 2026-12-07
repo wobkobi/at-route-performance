@@ -58,12 +58,9 @@ function sweepExpired(now: number): void {
 }
 
 /**
- * In-process TTL cache for values the Next.js Data Cache cannot hold: values
- * containing non-JSON-serialisable types (Map, Set), and values built from per-day
- * Data Cache reads, which would skip their cached values if called inside another
- * Data Cache entry. Expired entries are swept on each write. Deduplicates
- * concurrent in-flight fetches for the same key so a cold miss fires exactly one
- * upstream call regardless of concurrency.
+ * In-process TTL cache for values the Next.js Data Cache cannot hold: non-JSON types (Map, Set), and
+ * values built from per-day Data Cache reads, which a nested entry would skip. Expired entries are
+ * swept on each write, and concurrent in-flight fetches for a key are deduplicated to one upstream call.
  * @param key - Stable string cache key.
  * @param ttlSec - Seconds before the entry expires and is re-fetched, or a function of the
  *   fetched value giving them, so an empty answer can be held for less time than a full one.

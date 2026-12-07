@@ -45,18 +45,11 @@ function bandMeaning(mode: string | undefined): Record<BandKey, string> {
 
 /**
  * The day's shape: one bar of on time / late / early with each share printed
- * under its own colour. The bands and their order are the on-time popover's, so
- * the bar on the page and the bar behind the ⓘ cannot read as two different
- * splits of the same day.
- *
- * Hovering, focusing or tapping a segment (or its figure below) opens a note on
- * what that band means and how often it came up. A touch toggles on
- * `pointerdown`, since a phone has no hover to take it away again; a mouse is
- * left to hover alone, so clicking a segment it already shows cannot hide it.
- * The note stays while the mouse is anywhere over the bar, its figures or the
- * note itself, so it can be moved onto and read, and Escape dismisses it
- * (WCAG 1.4.13). A band with no share draws no segment, so the keyboard never
- * stops on a zero-width button.
+ * under its own colour; bands and order match the on-time popover's. Hover,
+ * focus or tap on a segment opens a note on that band. A touch toggles on
+ * `pointerdown` (a phone has no hover) while a mouse is left to hover alone;
+ * Escape dismisses the note (WCAG 1.4.13). A band with no share draws no
+ * segment, so the keyboard never stops on a zero-width button.
  * @param props - Component props.
  * @param props.onTime - Share of measured arrivals inside the on-time window.
  * @param props.late - Share that ran late.

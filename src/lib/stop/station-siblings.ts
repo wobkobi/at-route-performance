@@ -15,15 +15,9 @@ import { metresBetween } from "@/lib/geo/distance";
 // shared id. So this is allowed to be approximate where `station.ts` is not.
 
 /**
- * How far apart two parents may sit and still be called one place, in metres.
- *
- * Measured over all 144 parents AT publishes (24 September 2026): of the 25
- * places holding more than one parent, every genuine pair sits within 391 m and
- * the next gap up is 973 m. So 400 m falls in open space rather than being tuned
- * to a boundary case. The one pair it excludes is the right one: Otahuhu's bus
- * and rail parents are 55 m apart, while a third parent AT also calls "Otahuhu"
- * is a pair of poles 998 m up the road, which shares the name without being the
- * interchange.
+ * How far apart two parents may sit and still be called one place, in metres. Of the 25 places with
+ * more than one parent, every genuine pair sits within 391 m and the next gap up is 973 m, so 400 m
+ * falls in open space rather than on a boundary case.
  */
 export const SIBLING_MAX_METRES = 400;
 
@@ -72,19 +66,11 @@ export function placeOf(name: string): string {
 }
 
 /**
- * Work out, for every parent, which other parents to link as the same place.
- * Two parents are siblings when they share a place name, sit within
- * {@link SIBLING_MAX_METRES}, and **differ in name** - the last condition being
- * the one that makes the links usable rather than the one that makes them
- * correct. AT gives four separate parents the name "Maungawhau Station" and
- * three "Glen Innes Station", so linking every near neighbour would print the
- * page's own title back at the reader several times over with nothing to choose
- * between. A link is only worth offering when its label says where it goes.
- *
- * Where several parents do share one name, the link goes to the largest by
- * platform count, which in every measured case is the main facility rather than
- * a pole beside it. Equal counts break on the id so the link cannot move between
- * requests.
+ * Work out, for every parent, which other parents to link as the same place. Two parents are siblings
+ * when they share a place name, sit within {@link SIBLING_MAX_METRES}, and **differ in name**, since
+ * AT gives several parents one name and linking them all would print the page's own title back. Where
+ * several share one name, the link goes to the largest by platform count; equal counts break on the
+ * id so the link cannot move between requests.
  * @param places - Every parent station AT publishes.
  * @returns Each parent's siblings, keyed by station id; parents with none are absent.
  */

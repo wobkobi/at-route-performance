@@ -70,15 +70,11 @@ import type { JSX } from "react";
 export const instant = false;
 
 /**
- * Per-trip page title, so a tab and a shared link name the route and, when the
- * link carries one, the day the run ran.
- *
- * The departure time is what the page's own heading leads with and would read
- * better here, but it comes from the timeline and the schedule, and the schedule
- * is an AT API call: putting either in front of the document head would add a
- * round trip to the site's most prefetched path and take the page down with any
- * AT outage. The raw trip id is no substitute - it is a 30-character GTFS id,
- * and the timestamp inside it is the feed version, not the departure.
+ * Per-trip page title naming the route and, when the link carries one, the day.
+ * The departure time would read better, but awaiting the timeline or AT
+ * schedule before the head adds a round trip to the most prefetched path. The
+ * raw trip id is no substitute: its timestamp is the feed version, not the
+ * departure.
  * @param root0 - Page props.
  * @param root0.params - Promise resolving to the dynamic params `{ id, tripId }`.
  * @param root0.searchParams - Optional query params (`d` = the run's instant).

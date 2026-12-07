@@ -54,13 +54,9 @@ export function isCancelledRow(row: TripBoardRow): boolean {
 export const TRIP_PAGE_SIZE = 15;
 
 /**
- * The route page params that say how its trip board is being read: the travel
- * direction, the part of the day, the live-only and cancelled-only filters, and the board's sort,
- * sort direction and page. A run's link carries them and the trip page's back
- * link hands them back, so returning from a run lands on the board as it was
- * left. Every param the route page narrows the board with belongs here; `hours`
- * narrows which runs are listed, so leaving it out would return the reader to an
- * all-day board and give the trip page an all-day route to describe.
+ * The route page params that say how its trip board is being read: direction, part of the day, the
+ * live-only and cancelled-only filters, and sort, direction and page. A run's link carries them and the
+ * trip page's back link returns them. Every param that narrows the board belongs here, `hours` included.
  */
 export const TRIP_BOARD_VIEW_PARAMS = [
   "heading",
@@ -152,14 +148,10 @@ export function sortRuns(
 }
 
 /**
- * Lay out the board: running trips keep the order they arrive in, and
- * cancellations join them. On the departure sort a cancellation slots in at its
- * scheduled start (following the reversed direction too), unranked. On the
- * delay sorts a cancellation with a known wait for the next trip ranks among the
- * runs as a delay of that wait (see lib/rider-wait.ts); one without follows the
- * last run in departure order, unranked. A cancellation with no known start
- * always goes last. A cancellation whose trip is also among the runs is folded
- * into that run.
+ * Lay out the board: running trips keep their arrival order and cancellations join them. On the
+ * departure sort a cancellation slots in, unranked, at its scheduled start. On the delay sorts one with
+ * a known wait ranks as a delay of that wait (see lib/rider-wait.ts); one without follows the last run.
+ * A cancellation with no known start goes last, and one also among the runs is folded into that run.
  * @param runs - The running trips, already in the active sort and direction.
  * @param cancelled - The day's cancelled trips, any order.
  * @param sort - The active ordering.
