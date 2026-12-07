@@ -18,13 +18,10 @@ import { clampServiceDate } from "@/lib/time/data-start";
 import { nzServiceDayString } from "@/lib/time/service-day";
 
 /**
- * Redirect a `?day` outside `[DATA_START_DAY, today]` onto the nearest real
- * day, so a shared link to 1 December lands on 3 December with the URL saying
- * so. Call it immediately BEFORE {@link dropTodayParam}, never after: a forward
- * clamp onto today drops `?day` here in one hop, where redirecting to
- * `?day=<today>` would cost a second hop on a path a shared link hits cold.
- * Throws the redirect when it fires (Next navigation), so call it before
- * rendering. A no-op when `?day` is absent or is not a real calendar date.
+ * Redirect a `?day` outside `[DATA_START_DAY, today]` onto the nearest real day. Call it immediately
+ * BEFORE {@link dropTodayParam}, never after: a forward clamp onto today drops `?day` here in one
+ * hop, where redirecting to `?day=<today>` would cost a second. Throws the redirect when it fires
+ * (Next navigation); a no-op when `?day` is absent or not a real date.
  * @param basePath - The page path (e.g. "/", "/shame", "/route/501").
  * @param sp - The raw search params.
  * @param sp.day - The current `?day` value, if any.

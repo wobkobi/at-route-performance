@@ -109,12 +109,10 @@ const RELEASE_WAIT_MS = 5_000;
 const DRAIN_BUDGET_MS = 30_000;
 
 /**
- * Insert documents into a collection in batches, skipping duplicate-key rows
- * (ordered: false) in a single round-trip per batch - no per-document fallback
- * and no multi-document transaction. A duplicate key is the expected outcome of
- * a repeated poll; any other per-entry error fails the run, since the command
- * itself resolves even when entries were rejected. Each batch waits out an
- * unreachable database, since these rows are point-in-time too.
+ * Insert documents in batches, skipping duplicate-key rows (ordered: false) in one round-trip per
+ * batch. A duplicate key is the expected result of a repeated poll; any other per-entry error fails
+ * the run, since the command resolves even when entries are rejected. Each batch waits out an
+ * unreachable database.
  * @param collection - Target collection name.
  * @param docs - Extended-JSON documents (dates as `{ $date }`).
  * @returns Count actually inserted (duplicates excluded).
@@ -162,12 +160,10 @@ interface ArrivalUpsert {
 }
 
 /**
- * Upsert arrival events keyed on the stop visit `(tripId, stopId, scheduledAt)`
- * in batches. GTFS-RT re-polls keep revising a stop's predicted arrival, so the
- * latest write wins per visit and converges on the final observation instead of
- * accumulating one row per revision. The write is a pipeline rather than a
- * blanket `$set`, so a second vehicle claiming the visit a cycle away cannot
- * overwrite the real arrival (see `arrivalWriteStages` in lib/deviation.ts).
+ * Upsert arrival events keyed on the stop visit `(tripId, stopId, scheduledAt)` in batches, so the
+ * latest write wins per visit. The write is a pipeline rather than a blanket `$set`, so a second
+ * vehicle claiming a visit cannot overwrite the real arrival (see `arrivalWriteStages` in
+ * lib/deviation.ts).
  * @param docs - The visits to write, keys in extended JSON.
  * @returns Count of rows written (matched or upserted).
  */

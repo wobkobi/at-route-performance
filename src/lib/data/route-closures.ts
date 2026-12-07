@@ -181,16 +181,13 @@ export async function closedArrivalsStages(
 type RoutedClosure = DayClosure & { routeId: string };
 
 /**
- * Rule 26's filter for a scan across every route (the rankings and the nightly rollups): the
- * window's closures for all routes in one read, each `$nor` clause pinned to its own route. A
- * one-way closure names that direction's trips from tripMeta rather than joining every reading to
- * its trip as {@link closedArrivalsStages} does, so the scan gains no per-reading lookup. A
- * closure recorded without a route applies to none, as on the route pages.
+ * Rule 26's filter for a scan across every route: the window's closures in one read, each `$nor`
+ * clause pinned to its own route. A one-way closure names that direction's trips from tripMeta rather
+ * than joining each reading to its trip as {@link closedArrivalsStages} does. A closure recorded
+ * without a route applies to none.
  *
- * The `$nor` sits behind an `$or` whose first branch is "not at any closed stop". The engine
- * tests every `$nor` clause against every reading, with no short cut on the route, so the 67
- * clauses of 3 Dec 2026 took a day's rankings scan from about 105 ms to 460 ms; the gate settles
- * the many readings away from a closed stop on one set test, and the scan took about 125 ms.
+ * The `$nor` sits behind an `$or` whose first branch is "not at any closed stop", because the engine
+ * tests every `$nor` clause against every reading with no route short cut.
  * @param range - The window.
  * @returns Fields to spread into the scan's reading `$match` (an `$or`, so the match must not
  *   carry its own), or nothing when no stop was closed.

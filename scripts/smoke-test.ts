@@ -156,13 +156,10 @@ const PAGE_FILE_NAMES: ReadonlyArray<string> = ["page.tsx", "page.ts", "page.jsx
 const APP_DIR = path.join("src", "app");
 
 /**
- * Warn (but don't fail) when a page takes longer than this to finish loading.
- * The limits go on the load time rather than TTFB because every page is a
- * prerendered shell: the first byte is the shell, sent before any figure is
- * read, and the figures stream into the same response behind it. Only the load
- * event waits for that stream, so only it measures the database reads. Set above
- * the normal ~3-4s render of these aggregation pages so the marker flags a real
- * regression rather than lighting up on every page.
+ * Warn (but don't fail) when a page takes longer than this to finish loading. Measured on
+ * load, not TTFB: the prerendered shell arrives before any figure is read, and only the load
+ * event waits for the stream that carries the database reads. Set above the normal render time
+ * so the marker flags a real regression.
  */
 const LOAD_WARN_MS = 5_000;
 

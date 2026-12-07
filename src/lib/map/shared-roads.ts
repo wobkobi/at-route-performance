@@ -226,19 +226,11 @@ interface Anchor {
 }
 
 /**
- * Pull each path's steps onto an earlier path of its mode, in place: one running
- * the other way within {@link SNAP_M}, or the same way within
- * {@link SAME_SNAP_M}, whichever anchor is nearer. Paths are taken in order and
- * each one's own unpulled steps then join the anchors, so the first path along a
- * road is the line every route on it draws on. A pull only holds over
- * {@link MIN_SNAP_STEPS} in a row; a shorter one is a crossing, not a shared road.
- * A break of up to {@link MAX_BRIDGE_STEPS} between two pulls onto one road is
- * pulled across too.
- *
- * Anchors sit on a {@link SNAP_M} grid, and a step reads the nine cells around
- * its own, which covers every anchor within reach. Steps landing in a lane cell
- * already holding a step of the same heading add nothing, so forty routes down
- * one road leave one road's worth of anchors.
+ * Pull each path's steps, in place, onto the nearest earlier path of its mode
+ * within {@link SNAP_M} (or {@link SAME_SNAP_M} running the same way), so
+ * every route on a road draws on one line. A pull holds only over
+ * {@link MIN_SNAP_STEPS} in a row (shorter is a crossing); gaps up to
+ * {@link MAX_BRIDGE_STEPS} are bridged.
  * @param lines - The paths, for their modes.
  * @param walks - Each path's steps, moved in place.
  * @param cosLat - Longitude scale at the network's latitude.

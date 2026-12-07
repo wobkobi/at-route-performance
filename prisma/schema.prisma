@@ -297,7 +297,7 @@ model StopClosure {
 // and TripDelay are pruned after the retention window, so this is the only lasting
 // record of how a route performed.
 model DailyRouteSummary {
-  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  id             String    @id @default(auto()) @map("_id") @db.ObjectId
   routeId        String
   date           DateTime // NZ service-day start (4am Auckland, stored as UTC)
   events         Int
@@ -309,7 +309,10 @@ model DailyRouteSummary {
   p50DelaySec    Float? // Median
   p95DelaySec    Float? // 95th percentile
   thresholdSec   Int // Threshold used for on-time calc (e.g., 300)
-  createdAt      DateTime @default(now())
+  // When the aggregate last wrote the row; a finished day's cached pages key on it,
+  // so re-running the aggregate replaces them. Unset on rows written before it existed.
+  aggregatedAt   DateTime?
+  createdAt      DateTime  @default(now())
 
   route Route @relation(fields: [routeId], references: [id])
 

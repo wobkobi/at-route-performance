@@ -141,27 +141,19 @@ function nzOffsetMinutes(at: Date): number {
 export const SERVICE_START_HOUR = 4;
 
 /**
- * How far past a service day's end the last reading of its last run can fall.
- * A run starting just before the boundary keeps reporting into the next day, so
- * anything that groups a run's readings has to reach this far. Over all 15,364
- * runs on 15 September 2026 the longest ran 104 minutes, the 99.9th percentile
- * 94 minutes, and none reached two hours; three hours is 1.73x the observed
- * maximum, which is the margin a bound only ever exercised by the outlier
- * wants. The failure modes are asymmetric: too small and a run's tail is
- * silently dropped from its own day, which is a wrong number on a board; too
- * large and some extra rows are scanned and then discarded.
+ * How far past a service day's end the last reading of its last run can fall. A run starting just
+ * before the boundary keeps reporting into the next day, so anything grouping a run's readings must
+ * reach this far. The longest observed run is 104 minutes, so three hours leaves wide margin; too
+ * small silently drops a run's tail from its own day, while too large only scans and discards extra
+ * rows.
  */
 export const RUN_TAIL_HOURS = 3;
 
 /**
- * Convert an Auckland-local wall-clock date + hour to the UTC instant.
- *
- * The offset depends on the instant and the instant on the offset, so it is
- * resolved in two passes: estimate with the offset at the wall-clock reading
- * taken as UTC, then re-sample at that estimate. On a DST-switch day the first
- * sample can sit on the wrong side of the 02:00/03:00 change (UTC midnight is
- * local noon, after the switch, while local midnight is before it); the second
- * sample lands on the right side. Two passes always agree for Auckland's single
+ * Convert an Auckland-local wall-clock date + hour to the UTC instant. The offset depends on the
+ * instant and the instant on the offset, so it is resolved in two passes: estimate with the offset at
+ * the wall-clock reading taken as UTC, then re-sample at that estimate. On a DST-switch day the first
+ * sample can sit on the wrong side of the switch; two passes always agree for Auckland's single
  * annual switch.
  * @param y - Local full year.
  * @param mo - Local month (1-12).
@@ -243,13 +235,11 @@ export function serviceDayScanRange(date: string): DateRange {
 }
 
 /**
- * The instant a GTFS schedule time falls at within a service day. GTFS measures
- * times from "noon minus 12h" of the service date, which is local midnight
- * except on a DST-switch day; the service day's 4am start minus four real hours
- * is that same instant, because the 02:00/03:00 switch sits before both 4am and
- * noon. A time earlier than the start hour is a post-midnight run filed under
- * this service day but written against the next calendar date ("00:30:00"
- * rather than "24:30:00"), so it moves forward a day.
+ * The instant a GTFS schedule time falls at within a service day. GTFS measures times from "noon
+ * minus 12h" of the service date, which equals the service day's start minus its boundary hours
+ * because the 02:00/03:00 DST switch sits before both. A time earlier than the start hour is a
+ * post-midnight run written against the next calendar date ("00:30:00" rather than "24:30:00"), so
+ * it moves forward a day.
  * @param serviceDayStart - The service day's start instant (its 4am, as stored).
  * @param seconds - Seconds since the GTFS reference; may exceed 24h for post-midnight runs.
  * @param startHour - The boundary hour `serviceDayStart` was built with; a
@@ -267,12 +257,10 @@ export function serviceDayClockInstant(
 }
 
 /**
- * Seconds of the GTFS clock an instant inside a service day falls at: the exact
- * inverse of {@link serviceDayClockInstant}, so a reading stored against its own
- * schedule reads back the seconds its trip id encodes. A post-midnight instant
- * gives a value past 86,400 and is left unwrapped, because the caller decides
- * whether to compare it plainly or circularly (see `anchorGapSec` in
- * cron/ghost-pass.ts).
+ * Seconds of the GTFS clock an instant inside a service day falls at: the exact inverse of
+ * {@link serviceDayClockInstant}. A post-midnight instant gives a value past 86,400 and is left
+ * unwrapped, because the caller decides whether to compare plainly or circularly (see `anchorGapSec`
+ * in cron/ghost-pass.ts).
  * @param serviceDayStart - The service day's start instant, as stored.
  * @param at - An instant inside that service day.
  * @returns Seconds since the GTFS reference for that instant.

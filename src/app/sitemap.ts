@@ -15,12 +15,9 @@ import type { MetadataRoute } from "next";
 /**
  * Each site page's priority relative to the others. Keyed by every page in
  * {@link SITE_PAGES}, so a new page fails the type check until it has one.
- *
- * `/shame` is not a site page: it only redirects, so listing it would
- * advertise a URL that answers 307 rather than a page. Stops
- * are left out too - there are some 6,800 of them, and listing every one would
- * invite exactly the crawl this is meant to avoid. They stay reachable from a
- * route page, and allowed in robots.txt, just not advertised.
+ * `/shame` only redirects, and stops are left out so the sitemap does not
+ * invite a crawl of thousands of URLs; they stay reachable from a route page
+ * and allowed in robots.txt.
  */
 const PRIORITY: Record<(typeof SITE_PAGES)[number]["href"], number> = {
   "/": 1,

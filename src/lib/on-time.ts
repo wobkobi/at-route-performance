@@ -13,16 +13,11 @@
 export const ON_TIME_LATE_SEC = 5 * 60;
 
 /**
- * How a cancelled trip enters the on-time split, in one sentence, for every
- * surface that shows the split or a ranking built from it. Cancellations are
- * inside the split, not beside it: `applyPenalty` in `rider-wait.ts` turns each
- * missed stop into a visit carrying the wait for the next trip, then files it
- * late only when that wait passes {@link ON_TIME_LATE_SEC}, so a short wait
- * lands on the on-time side. A penalty visit is never early.
- *
- * One definition because three surfaces had drifted into three different
- * claims, two of which said cancellations counted late at every missed stop and
- * one of which said they were excluded altogether.
+ * How a cancelled trip enters the on-time split, shared by every surface that
+ * shows the split or a ranking built from it. Cancellations are inside the
+ * split: `applyPenalty` in `rider-wait.ts` turns each missed stop into a visit
+ * carrying the wait for the next trip, filed late only when that wait passes
+ * {@link ON_TIME_LATE_SEC}. A penalty visit is never early.
  */
 export const CANCELLED_SPLIT_COPY =
   `A cancelled trip records no arrival, so each stop it missed is counted by the wait for the ` +
@@ -39,13 +34,9 @@ export const CANCELLED_SPLIT_COPY =
 export type CancellationBasis = "counted" | "excluded";
 
 /**
- * The counterpart to {@link CANCELLED_SPLIT_COPY}, for a figure the penalty was
- * never applied to.
- *
- * Per-stop figures need it: the penalty is charged to a route's trips, not to
- * the stops a cancelled trip would have served, so a stop's figure counts only
- * the arrivals that happened. It must say so, or the explainer beside it would
- * claim cancellations were counted when they were not.
+ * The counterpart to {@link CANCELLED_SPLIT_COPY}, for a figure the penalty was never applied to.
+ * Per-stop figures count only arrivals that happened, so they must say so rather than imply
+ * cancellations were counted.
  */
 export const CANCELLED_EXCLUDED_COPY =
   `Cancellations are not in this figure: it counts the arrivals that happened, so a route is ` +
@@ -106,22 +97,15 @@ export function delayBand(deviationSec: number, mode: string): DelayBand {
 }
 
 /**
- * Share of an entity's average distance from the timetable its signed average
- * must keep for it to read as one direction. A route 68.6% early and 0% late
- * averages -4m 26s signed against 5m 15s absolute (0.84): its on-time readings
- * pull the signed figure in a little without any late running to cancel it.
- * Below this the two directions genuinely offset each other and the entity
- * reads as mixed.
+ * Share of an entity's average distance from the timetable its signed average must keep to read as
+ * one direction. Below it the two directions offset each other and the entity reads as mixed.
  */
 export const ONE_DIRECTION_SHARE = 0.8;
 
 /**
- * Whether a run/route/stop ran essentially one direction: its signed average
- * keeps at least {@link ONE_DIRECTION_SHARE} of its absolute average, compared
- * on the rounded seconds the page prints. A single reading always qualifies
- * (its two figures are equal). Callers show a direction word ("6m late") when
- * true and a bare magnitude ("12m off") when false (a mixed early/late entity
- * whose signed average is largely cancelled out).
+ * Whether a run/route/stop ran essentially one direction: its signed average keeps at least
+ * {@link ONE_DIRECTION_SHARE} of its absolute average, on the rounded seconds the page prints.
+ * Callers show a direction word when true and a bare magnitude when false.
  * @param avgDelaySec - Signed average deviation in seconds.
  * @param avgAbsDelaySec - Average absolute deviation in seconds.
  * @returns True when the entity is consistently late or consistently early.

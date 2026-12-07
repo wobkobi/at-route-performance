@@ -32,12 +32,9 @@ export interface NavSection {
 }
 
 /**
- * The top bar's tabs in three groups, shown apart: the network as a whole over
- * time (the day, the days before it, right now and its disruptions), the things it is made of
- * (routes, operators, vehicles), and the boards that pick out what went wrong,
- * with Compare beside them. A phone shows only the four `primary` tabs until
- * More is opened, on every page, so ten tabs do not take two rows; More takes
- * the name of a folded section the reader is in.
+ * The top bar's tabs in three groups, shown apart: the network over time, the things it is made of
+ * (routes, operators, vehicles), and the boards that pick out what went wrong, with Compare beside them.
+ * A phone shows only the four `primary` tabs until More is opened; More names a folded section the reader is in.
  */
 export const NAV_GROUPS: readonly (readonly NavSection[])[] = [
   [

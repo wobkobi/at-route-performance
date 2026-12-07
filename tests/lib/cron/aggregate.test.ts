@@ -134,7 +134,8 @@ describe("summaryUpsertOps", () => {
         late_pct: 15.7,
       },
     ];
-    expect(summaryUpsertOps(stats, range.start, 300)).toEqual([
+    const at = new Date("2026-09-11T14:30:00.000Z");
+    expect(summaryUpsertOps(stats, range.start, 300, at)).toEqual([
       {
         q: { routeId: "NX1-201", date: { $date: "2026-09-10T16:00:00.000Z" } },
         u: {
@@ -148,6 +149,7 @@ describe("summaryUpsertOps", () => {
             earlyPct: 3.1,
             latePct: 15.7,
             thresholdSec: 300,
+            aggregatedAt: { $date: "2026-09-11T14:30:00.000Z" },
           },
         },
         upsert: true,

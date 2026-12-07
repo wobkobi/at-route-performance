@@ -7,13 +7,10 @@ import { NZ_TZ, SERVICE_START_HOUR } from "@/lib/time/service-day";
 import type { Prisma } from "@prisma/client";
 
 /**
- * Aggregation expression yielding the service date (`YYYY-MM-DD`) of a date
- * field, exactly as {@link SERVICE_START_HOUR} and `nzServiceDayString` define
- * it: the Auckland calendar date of the instant, or the previous date when the
- * Auckland hour is before the start hour. Decided from the local hour rather
- * than by subtracting five absolute hours and truncating, which on a DST-switch
- * day shifts across the transition and files a 05:30 run under the day before.
- * The day step is taken in Auckland time so it stays one calendar day long
+ * Aggregation expression yielding the service date (`YYYY-MM-DD`) of a date field, as
+ * {@link SERVICE_START_HOUR} and `nzServiceDayString` define it. Decided from the local hour, not by
+ * subtracting absolute hours, which on a DST-switch day shifts across the transition and files a
+ * 05:30 run under the day before; the day step is taken in Auckland time so it stays one calendar day
  * through a 23- or 25-hour day.
  * @param field - Field path of the instant, with its `$` ("$scheduledAt").
  * @param startHour - Local hour the service day begins (default {@link SERVICE_START_HOUR}).

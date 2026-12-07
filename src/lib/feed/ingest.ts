@@ -32,15 +32,9 @@ export interface UpsertOp {
 }
 
 /**
- * Apply upserts to a collection in bulk via the Mongo `update` command.
- * Far fewer round-trips than per-document `prisma.upsert`, and each update is
- * atomic on its own, so it avoids the multi-document transactions that a
- * replica set would otherwise require.
- *
- * An unordered `update` answers ok even when some entries failed, listing them
- * in `writeErrors`, so each reply is checked. Every batch still runs, so one bad
- * batch does not cost the rest of the sync; the failures are thrown together at
- * the end, and the caller records the sync as failed rather than complete.
+ * Apply upserts to a collection in bulk via the Mongo `update` command, atomic per update so no
+ * transaction is needed. An unordered `update` answers ok even when entries failed, so each reply's
+ * `writeErrors` is checked; every batch still runs and the failures are thrown together at the end.
  * @param collection - Target collection name.
  * @param ops - Upsert operations keyed by `_id`.
  */
@@ -98,13 +92,9 @@ export function routeUpsertOps(routes: RouteAttr[], seenAt: Date): UpsertOp[] {
 }
 
 /**
- * Fetch GTFS routes from AT and upsert them into the Route collection.
- *
- * Every route in this run is stamped with `lastSeenAt`. Routes are never
- * deleted - a retired one still holds years of retained summaries, and its URL
- * has to keep resolving so it can redirect to whatever replaced it - so the
- * stamp is what lets a directory list only the routes that currently run. The
- * City Rail Link retires four train lines at once on 13 September 2026.
+ * Fetch GTFS routes from AT and upsert them into the Route collection, stamping each with `lastSeenAt`.
+ * Routes are never deleted, since a retired one holds retained summaries and its URL must keep
+ * resolving; the stamp lets a directory list only the routes that currently run.
  * @returns Count of routes upserted.
  */
 export async function syncRoutes(): Promise<{ upserted: number }> {
@@ -114,18 +104,9 @@ export async function syncRoutes(): Promise<{ upserted: number }> {
 }
 
 /**
- * Fetch GTFS stops from AT and upsert them into the Stop collection.
- *
- * AT's feed carries ~140 `location_type: 1` parent stations alongside the real
- * stops. Nothing ever departs from one, so they can never gain an arrival event,
- * and each shares its name with the platforms beneath it - stored, they would
- * show up in the stop directory as a phantom duplicate of every station. Only
- * boardable stops are kept.
- *
- * `parent_station` and `platform_code` are AT's own grouping of platforms and
- * poles into a station; storing them lets station collapsing key off the feed
- * rather than off stop names, which AT renames (Britomart > Waitemata, Mount
- * Eden > Maungawhau).
+ * Fetch GTFS stops from AT and upsert them into the Stop collection. Only boardable stops are kept:
+ * the ~140 `location_type: 1` parent stations would show as phantom duplicates in the stop directory.
+ * `parent_station` and `platform_code` let station collapsing key off the feed, not renamable stop names.
  * @param date - Optional service date (YYYY-MM-DD); defaults to the AT default.
  * @returns Count of stops upserted.
  */
@@ -175,16 +156,10 @@ export async function syncShapes(): Promise<{ upserted: number }> {
 }
 
 /**
- * Fetch GTFS trip metadata from AT's full feed and upsert it into the
- * `tripMeta` collection (headsign, direction, shape, and opening and last
- * stops, keyed by trip_id).
- * The zip leaves out every school route, so each route AT's API lists with no
- * zip trip is filled from the API instead; without those rows a school
- * route's line diagram cannot place an arrival in a direction. The same zip
- * carries the operator list, which {@link syncAgencies} stores, and each zip
- * route's stopping patterns, stored in `routePattern` (API-filled routes have
- * none: their stop times would cost a call per pattern, so the route page asks
- * for them itself).
+ * Fetch GTFS trip metadata from AT's full feed and upsert it into the `tripMeta` collection, keyed by
+ * trip_id. The zip omits school routes, so each route the API lists with no zip trip is filled from the
+ * API. The same zip carries the operators ({@link syncAgencies}) and each route's stopping patterns,
+ * stored in `routePattern` (API-filled routes have none; the route page asks for them itself).
  * @returns Trips upserted, how many of them came from the API, the routes whose
  *   API call failed, the patterns stored and the operators AT currently lists.
  */

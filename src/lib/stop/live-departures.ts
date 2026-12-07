@@ -119,12 +119,10 @@ export const LIVE_TONE_CLASS: Record<LiveTone, string> = {
 };
 
 /**
- * How many rows the "Next departures" list beside the map gets, given how long
- * the worst-routes board above it is. The list fills what the board leaves of
- * the map's height, so it shrinks as the board grows and is dropped once the
- * board fills the column itself. An estimate in rows rather than a measurement:
- * the page is rendered on the server, and a list that grows the column by a row
- * only stretches the map beside it.
+ * How many rows the "Next departures" list beside the map gets, given the worst-routes board's
+ * length. The list fills what the board leaves of the map's height, so it shrinks as the board grows
+ * and is dropped once the board fills the column. An estimate in rows rather than a measurement, as
+ * the page is server-rendered.
  * @param boardRows - Rows on the worst-routes board (zero draws its empty note, about one row).
  * @returns The rows to show; zero hides the list.
  */

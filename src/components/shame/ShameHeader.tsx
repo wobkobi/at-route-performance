@@ -77,18 +77,12 @@ export interface ShameHeaderProps {
 }
 
 /**
- * Shared header for the shame boards, in three or four rows: the title and its subtitle
- * beside {@link RangeControls} (Day | Week | Month and the matching stepper, as
- * on the home, Routes and Cancellations pages); the three board tabs; then the
- * mode and school chips, and on the stops board a fourth row for the direction
- * switch. A board opened on one hour carries a link back to every hour above it all.
- *
- * The tabs sit on their own row rather than among the window controls, because
- * the three boards are three views of one question while the window is a
- * setting over all of them. The active tab is a plain element, not a link, for
- * the reason the nav's is (`SiteNav.tsx`). Each chip keeps the other controls'
- * params through {@link preservedFilters}, so switching mode does not silently
- * drop school services or widen a direction.
+ * Shared header for the shame boards: title and subtitle beside {@link
+ * RangeControls}; the three board tabs; then the mode and school chips, with a
+ * fourth row for the stops board's direction switch. A board opened on one hour
+ * links back to every hour. The active tab is a plain element, not a link, as
+ * in the nav. Each chip keeps the other controls' params through {@link
+ * preservedFilters}.
  * @param props - Component props.
  * @param props.title - Heading text.
  * @param props.subtitle - Composed sub-heading text.

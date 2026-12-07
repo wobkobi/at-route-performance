@@ -34,37 +34,23 @@ export interface PlatformRow extends PlatformStats {
 }
 
 /**
- * Fewest arrivals a platform needs in the window before its figures are shown.
- * A bay with four arrivals reads 75% or 100% on nothing, and at a big
- * interchange there are always a few: Manukau had 12 bays with arrivals that
- * day and one of them had four.
- *
- * The exact value is not load-bearing - raising it from 10 to 50 moved the
- * number of stations with two measurable platforms only from 94 to 87 - so it is
- * set where it stops reading noise as a figure rather than tuned to an outcome.
+ * Fewest arrivals a platform needs in the window before its figures are shown, so a bay with a
+ * handful of arrivals does not read 75% or 100% on nothing. The exact value is not load-bearing; it
+ * is set where it stops reading noise as a figure.
  */
 export const MIN_PLATFORM_EVENTS = 10;
 
 /**
- * How far apart the best and worst platform's on-time share must sit, in
- * percentage points, before the platforms count as genuinely differing.
- *
- * Measured across the 94 stations with two or more measurable platforms: the
- * spread is 1 point at the tenth percentile, 16 at the median and 55 at the
- * ninetieth. So a tenth of the stations have platforms that agree to within a
- * point, where a table would be five rows of the same number, and half differ by
- * more than a sixth of the scale. A 10-point bound keeps 56 of the 94.
+ * How far apart the best and worst platform's on-time share must sit, in percentage points, before
+ * the platforms count as genuinely differing. At 10 points a table stops being rows of the same
+ * number.
  */
 export const PLATFORM_SPREAD_PCT = 10;
 
 /**
- * AT's own word for these poles, taken from the labels themselves: "bay" at
- * Manukau, "pier" at the Downtown Ferry Terminal, "stop" at a bus interchange.
- * Empty when the labels do not share one, which includes every station AT numbers
- * without a word ("Newmarket Train Station 1" gives the bare label "1").
- *
- * Measured across all 144 parents: 70 say "stop", 49 say nothing, and one each
- * says "bay", "pier" and "platform".
+ * AT's own word for these poles, taken from the labels: "bay" at Manukau, "pier" at the Downtown
+ * Ferry Terminal, "stop" at a bus interchange. Empty when the labels do not share one, which includes
+ * stations AT numbers without a word ("Newmarket Train Station 1" gives the bare label "1").
  * @param labels - AT's label for each pole ("Stop C", "Pier 3", "1").
  * @returns The word, lowercased and singular, or "" when there is no shared one.
  */
@@ -102,18 +88,10 @@ export function platformsDiffer(rows: readonly { on_time_pct: number | null }[])
 }
 
 /**
- * Decide whether a station's platforms earn a breakdown, and return the rows if
- * they do. Two things earn it, and they are different readers' reasons:
- *
- * - **The platforms differ** by at least {@link PLATFORM_SPREAD_PCT}, so the
- *   station's single figure is an average of unlike things.
- * - **A route calls at one platform only**, so someone who wants that route
- *   needs the bay rather than the station's average. 42 of the 94 stations have
- *   at least one, and at Manukau nearly every bay serves a single route.
- *
- * Either alone is enough; together they reach 63 of the 94, which leaves 31
- * stations whose platforms both agree and share their routes showing nothing,
- * as intended.
+ * Decide whether a station's platforms earn a breakdown, and return the rows if they do. Either
+ * reason is enough: the platforms differ by at least {@link PLATFORM_SPREAD_PCT}, so the station's
+ * single figure averages unlike things; or a route calls at one platform only, so a rider needs the
+ * bay rather than the station average.
  * @param stats - Every platform of the station that recorded arrivals.
  * @returns The rows to show, worst off schedule first, or empty to show none.
  */

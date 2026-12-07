@@ -64,16 +64,12 @@ export interface PopoverState {
 
 /**
  * Open state for a trigger and the panel it drops: Escape closes, and closing
- * hands focus back to the trigger.
- *
- * A page navigated away from is held hidden rather than unmounted, so an open
- * panel would still be open on the way back. Effects are torn down when the
- * route hides, so closing from a cleanup catches it; that cleanup uses the
- * setter rather than `close`, since focusing a hidden button would pull focus
- * off the page being opened.
- *
- * The caller owns the trigger's ref and passes it in: a ref inside the returned
- * object would make every read of it a ref read during render.
+ * hands focus back to the trigger. A page navigated away from is held hidden
+ * rather than unmounted, so closing from an effect cleanup catches an open
+ * panel; that cleanup uses the setter rather than `close`, since focusing a
+ * hidden button would pull focus off the incoming page. The caller owns the
+ * trigger's ref, as one inside the returned object would make every read of it
+ * a ref read during render.
  * @param buttonRef - The trigger button, which gets focus back on close.
  * @returns The popover's state and handlers.
  */
@@ -134,14 +130,11 @@ export interface PopoverPanelProps {
 
 /**
  * The panel a trigger drops, over a backdrop that closes it. From `sm` up it
- * anchors under the trigger's nearest positioned ancestor; a phone gets a sheet
- * across the bottom of the viewport instead, since an anchored panel off a
- * right-hand trigger would run off a 390px screen. Focus moves into the panel
- * when it opens, so the next Tab lands on its first control, and Tab then
- * cycles inside it (see {@link trapTab}) until Escape, the backdrop or a pick
- * closes it and focus goes back to the trigger. The backdrop already stops a
- * pointer reaching the page, so a panel of either role is modal in practice;
- * only a dialog says so with `aria-modal`.
+ * anchors under the trigger's nearest positioned ancestor; a phone gets a
+ * bottom sheet, since an anchored panel would run off a 390px screen. Focus
+ * moves into the panel and Tab cycles inside it (see {@link trapTab}) until it
+ * closes and returns to the trigger. The backdrop already blocks the page, so
+ * either role is modal in practice; only a dialog says so with `aria-modal`.
  * @param props - Component props.
  * @param props.popover - The popover's state.
  * @param props.role - Dialog or group.

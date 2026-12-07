@@ -86,12 +86,10 @@ export function clampStatsWindow(
 }
 
 /**
- * Query parameters for a single route's stats. `from` and `to` are NZ service
- * days, both included, so a window runs from `from`'s 4am to the 4am after
- * `to`; they come as a pair, `to` not before `from`. Both are clamped into the
- * archive (see {@link clampStatsWindow}) and the clamped window may span at most
- * {@link MAX_STATS_DAYS}. Without them the window is the last 7 days. Parses to
- * the resolved `range` (null for the default) and the stop order.
+ * Query parameters for a single route's stats. `from` and `to` are NZ service days, both included, and
+ * come as a pair with `to` not before `from`. Both are clamped into the archive (see
+ * {@link clampStatsWindow}) and the window may span at most {@link MAX_STATS_DAYS}; the default is the
+ * last 7 days. Parses to the resolved `range` (null for the default) and the stop order.
  */
 export const routeStatsQuery = z
   .object({

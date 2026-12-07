@@ -10,13 +10,9 @@ import { prisma } from "@/lib/db";
 const LEASE_ID = "ingest-lease-at";
 
 /**
- * How long a claim holds. A poll releases its claim when it finishes, so this
- * only decides the fate of one nobody releases: the container restarted or was
- * killed (out of memory, say) mid-poll, or the release could not reach the
- * database. A poll stops writing at its 80s budget (`POLL_BUDGET_MS`) and ends
- * soon after, so a claim still live minutes on belongs to a run that is gone.
- * On the two-minute cadence an orphaned claim costs two polls: those 2 and 4
- * minutes after it are refused, and the one at 6 minutes takes it over.
+ * How long a claim holds. A poll releases its claim when it finishes, so this only decides the fate of
+ * one nobody releases (a killed container, or a release that could not reach the database). A poll
+ * ends soon after its 80s budget (`POLL_BUDGET_MS`), so a claim live minutes on belongs to a dead run.
  */
 export const LEASE_MS = 290_000;
 

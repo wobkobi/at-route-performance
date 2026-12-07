@@ -78,14 +78,9 @@ export interface LastIngestRun {
 const LAST_RUN_TTL_SEC = 20;
 
 /**
- * The newest successful run for an endpoint, for the data-freshness footer.
- *
- * Held in the in-process TTL cache rather than the Data Cache: `unstable_cache`
- * answers an expired entry with its stale value and only refreshes in the
- * background, so the first page view after a quiet spell would show a run from
- * whenever the entry was last written, and the footer reads that as a stalled
- * ingest. An expired `memCache` entry is refetched before it is returned,
- * capping the lag at {@link LAST_RUN_TTL_SEC}.
+ * The newest successful run for an endpoint, for the data-freshness footer. Held in the in-process TTL
+ * cache, not the Data Cache, whose stale-while-revalidate would show an old run as a stalled ingest.
+ * An expired entry is refetched before return, capping the lag at {@link LAST_RUN_TTL_SEC}.
  * @param endpoint - Endpoint slug to look up (e.g. "at" for the realtime feed).
  * @returns The latest successful run, or null when none has been logged yet.
  */
@@ -111,14 +106,9 @@ export interface RecordedRun {
 }
 
 /**
- * The newest run recorded for an endpoint, successful or not.
- *
- * Unlike {@link getLastIngestRun} this ignores the outcome and holds nothing in
- * the TTL cache, because it answers a different question: whether a run reached
- * the database recently. A run that recorded a failure answers that just as well
- * as one that succeeded - writing the row at all proves the database was up - and
- * a cached stamp would read as a gap that is not there. Ordered on
- * `[endpoint, completedAt]`, the index the model already carries.
+ * The newest run recorded for an endpoint, successful or not. Unlike {@link getLastIngestRun} it holds
+ * nothing in the TTL cache, because it answers whether a run reached the database recently, and a
+ * cached stamp would read as a gap that is not there.
  * @param endpoint - Endpoint slug to look up (e.g. "at" for the realtime feed).
  * @returns The newest run's stamps and spool state, or null when none is logged.
  */

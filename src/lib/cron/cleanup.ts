@@ -219,14 +219,10 @@ export interface CleanupRefusal {
 }
 
 /**
- * Validate the cleanup request's query parameters against the environment's
- * retention. The checks here are the ones that need no database read, so the
- * route can answer them as a 400 before it acknowledges; the share and
- * cutoff-advance guards need counts and live in {@link checkCleanupPlan}.
- *
- * A missing or unparseable `RETENTION_DAYS` refuses. There is no default to
- * fall back to on purpose: a fallback is how an environment that loses the
- * variable deletes a ten-year archive while reporting success.
+ * Validate the cleanup request's query parameters against the environment's retention. Only the
+ * checks that need no database read live here; the share and cutoff-advance guards are in
+ * {@link checkCleanupPlan}. A missing or unparseable `RETENTION_DAYS` refuses, with no default,
+ * because a fallback is how a lost variable deletes the archive while reporting success.
  * @param url - The request URL.
  * @param envRetention - `RETENTION_DAYS` from the environment, if set.
  * @returns The params, or the refusal to send back.
@@ -347,17 +343,11 @@ export function buildCleanupPlan(
 }
 
 /**
- * Judge a costed plan against the two guards that need the database: the share
- * of the archive it would delete, and how far its cutoff jumps past the last
- * run that actually deleted. Both stand down under `?force=1`; the retention
- * floor in {@link parseCleanupParams} does not.
- *
- * The advance guard is there to catch the window moving - a retention shrunk by
- * a typo - not time passing. Its allowance is {@link MAX_CUTOFF_ADVANCE_DAYS} or
- * one more than the whole days since the last applied run, whichever is larger.
- * A fixed allowance would refuse every night after a gap of three nights or more (an
- * outage, a stopped scheduler), and since a refusal never becomes the baseline,
- * it would go on refusing until someone forced a run.
+ * Judge a costed plan against the two guards that need the database: the share of the archive it
+ * would delete, and how far its cutoff jumps past the last run that deleted. Both stand down under
+ * `?force=1`; the floor in {@link parseCleanupParams} does not. The advance allowance is
+ * {@link MAX_CUTOFF_ADVANCE_DAYS} or one more than the days since the last run, whichever is larger,
+ * so a multi-night gap does not refuse every night after it.
  * @param plan - The costed plan.
  * @param lastCutoff - Cutoff of the last applied run, or null when none is on record.
  * @param force - Whether `?force=1` was passed.

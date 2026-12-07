@@ -632,14 +632,13 @@ export default function LiveMap({
   }, [vehicles, modes, bands, route]);
 
   /**
-   * Ask for the reader's position and fly to it, marking where they are with a
-   * dot and a ring for how sure the browser is. Asked on the press rather than on
-   * load: a prompt nobody asked for gets refused, and iOS only shows it after a tap.
+   * Ask for the reader's position and fly to it, marking it with a dot and a
+   * ring for the browser's confidence. Asked on the press, since an unprompted
+   * prompt gets refused and iOS shows it only after a tap.
    *
-   * Two fixes are asked for at once. The network one (Wi-Fi or cell) usually
-   * lands in under a second and flies the map; the GPS one can take many seconds,
-   * or never come indoors, so when it does it only moves the dot and tightens the
-   * ring. Whichever lands, a fix less sure than the one shown is ignored.
+   * Two fixes are asked for: the network one lands fast and flies the map; the
+   * GPS one may be slow or never come indoors, so it only moves the dot and
+   * tightens the ring. A fix less sure than the one shown is ignored.
    */
   const locate = (): void => {
     const m = mapRef.current;

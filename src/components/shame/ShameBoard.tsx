@@ -191,12 +191,11 @@ export function ShameDayLabel({
 }
 
 /**
- * A row with two destinations. Links cannot nest, so the row's subject, a
- * {@link ShameSubjectLink}, stretches its link over the whole row, and the
- * label's "See all 10" link (a linked {@link ShameHourLabel} or
- * {@link ShameDayLabel}) is lifted above it. The row reads and hovers as one
- * surface that opens the route, trip or stop it names; only the written-out
- * link under the label opens the period's ranked list.
+ * A row with two destinations. Links cannot nest, so the row's subject ({@link
+ * ShameSubjectLink}) stretches its link over the whole row and the label's "See
+ * all 10" link ({@link ShameHourLabel} or {@link ShameDayLabel}) is lifted
+ * above it. Only the written-out link under the label opens the period's ranked
+ * list.
  * @param props - Component props.
  * @param props.ctx - Surface context from the board.
  * @param props.label - The label column, whose link covers the row.
@@ -429,12 +428,11 @@ export async function readDayStreaks(
 }
 
 /**
- * A day-board row's flame. With the streaks read it is {@link ShameDayFlame} as
- * is; while they are still being read it holds a fixed slot showing the hours
- * flame alone, which the streak can only keep or upgrade, never drop. That flame
- * goes without its tooltip until then: a fallback is never hydrated, so its
- * button would neither open nor survive the swap. It sits in the same two boxes
- * the {@link Hint} wraps it in, so the swap does not move it.
+ * A day-board row's flame: {@link ShameDayFlame} once the streaks are read;
+ * until then a fixed slot showing the hours flame alone, which the streak can
+ * only keep or upgrade. It goes without its tooltip meanwhile, since a fallback
+ * is never hydrated and its button would not open. It sits in the same two
+ * boxes the {@link Hint} wraps it in, so the swap does not move it.
  * @param props - Component props.
  * @param props.name - The route's name, for the flame's label.
  * @param props.noun - What the board ranks, for the crown label.
@@ -620,12 +618,10 @@ export interface ShameBoardProps<T> {
 }
 
 /**
- * Shared board shell for every shame list: the hours of a day, the days of a
- * week or month, and a ranked list. Owns the surface container, the empty state,
- * the responsive layout (single-column on mobile; an explicit two-column CSS
- * grid from `md` so column dividers stay row-aligned), and the optional "none
- * notably bad" footer. Each page supplies `renderRow` for the entity-specific
- * row body.
+ * Shared board shell for every shame list: the surface container, the empty
+ * state, the responsive layout (single column on mobile; an explicit two-column
+ * grid from `md` so dividers stay row-aligned) and the optional "none notably
+ * bad" footer. Each page supplies `renderRow` for the row body.
  * @param props - Component props.
  * @param props.items - Rows to render.
  * @param props.keyOf - Stable key for a row.

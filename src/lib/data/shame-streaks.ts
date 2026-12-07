@@ -56,18 +56,13 @@ export interface StreakOptions {
 }
 
 /**
- * Each route's streak on a day board, ending on the shown day. The shown day
- * counts as day 1 by definition: the caller passes the routes on that day's
- * board, and knows itself whether the route holds that day's crown.
+ * Each route's streak on a day board, ending on the shown day, which counts as day 1: the caller
+ * passes that day's routes and knows whether a route holds the crown.
  *
- * Walks back and stops once every route's run has broken, so a request reads
- * about as many days as the longest streak rather than the whole fortnight. A
- * full walk reads {@link STREAK_BATCH} days at a time; a crown-only walk reads one
- * at a time, since a crown run usually breaks on the first earlier day. A day
- * with nothing on the board (a gap in the data) ends every run rather than
- * being bridged. A crowned day is one the board crowned, by the same test it
- * crowns with ({@link crownedRow}), so a quiet day with nothing late enough to
- * crown breaks a crown run without breaking the board run.
+ * Walks back until every route's run has broken. A full walk reads {@link STREAK_BATCH} days at a
+ * time, a crown-only walk one, since a crown run usually breaks on the first earlier day. A day with
+ * nothing on the board ends every run; a crowned day is judged by {@link crownedRow}, so a quiet day
+ * breaks a crown run without breaking the board run.
  * @param board - The board the streak is counted on.
  * @param routeIds - The routes on the shown day's board.
  * @param range - The shown service day's window.

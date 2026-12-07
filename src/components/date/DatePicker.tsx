@@ -95,13 +95,10 @@ const MONTH_STEPS: Record<string, number> = {
 };
 
 /**
- * Where a key moves the calendar's focus, per the APG date picker: the arrows a
- * cell at a time (a week up or down in the Day view), Home and End to the ends
- * of the row, Page Up and Page Down a month (a year with Shift). The Week view's
- * cursor is a week's Monday and moves a row at a time; the Month view's is a
- * month key on a grid three wide, where Home and End go to January and December
- * and the pages are years. The result is held inside the openable range, so
- * focus never lands on a disabled cell.
+ * Where a key moves the calendar's focus, per the APG date picker. The Week
+ * view's cursor is a week's Monday and moves a row at a time; the Month view's
+ * is a month key on a three-wide grid where the pages are years. The result is
+ * held inside the openable range, so focus never lands on a disabled cell.
  * @param mode - The picker's view.
  * @param cursor - The focused cell: a day, a week's Monday, or a month key.
  * @param key - The key pressed.
@@ -176,15 +173,11 @@ const STEP =
   "chip chip-icon chip-off disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:border-at-border disabled:hover:text-at-ink";
 
 /**
- * A stepper's date label that opens a calendar. The Day view picks a day, the
- * Week view a whole week (a row), the Month view a month from a year's grid.
- * Dates before the first day with data or after the last openable one are
- * greyed out. Each pick navigates at once, keeping the page's other params.
- *
- * The cells share one tab stop (a roving tabindex): the calendar opens with
- * focus on the shown window's cell, and the keys of {@link stepCursor} move it,
- * turning the page when it crosses a month or year. Turning the page with the
- * header buttons puts the tab stop on that page's first openable cell.
+ * A stepper's date label that opens a calendar: a day, a week (a row) or a
+ * month (from a year's grid) per view. Dates outside the range with data are
+ * greyed out, and each pick navigates at once, keeping the page's other params.
+ * The cells share one tab stop (roving tabindex), moved by the keys of {@link
+ * stepCursor}.
  * @param props - Component props.
  * @param props.mode - What a pick chooses: a day, a week or a month.
  * @param props.calendar - The bounds, today, and the shown window's days.

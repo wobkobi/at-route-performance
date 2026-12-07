@@ -4,14 +4,9 @@
 import { shiftDays, YM_RE, YMD_RE } from "@/lib/time/service-day";
 
 /**
- * Whether the window a page's URL names still includes the live service day,
- * so its figures move when a new ingest run lands. A page with neither param
- * shows the live day or the rolling week, and both include it. Dates compare as
- * plain strings, which orders `YYYY-MM-DD` correctly.
- *
- * A value in a shape this does not recognise counts as live. Refreshing a page
- * that cannot change costs one render; failing to refresh one that can leaves
- * the numbers frozen, which is the fault this exists to fix.
+ * Whether the window a page's URL names still includes the live service day, so its figures move
+ * when a new ingest run lands. Dates compare as plain strings, which orders `YYYY-MM-DD`. An
+ * unrecognised shape counts as live: a needless refresh costs one render, a missed one freezes numbers.
  * @param params - The page's `day` and `period` query values, null when absent.
  * @param params.day - The day view's `?day=`.
  * @param params.period - The week or month view's `?period=`.

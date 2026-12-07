@@ -76,20 +76,14 @@ function flip<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
 }
 
 /**
- * The live map, sized by its wrapper so the placeholder and the map match, with
- * a row of toggles above it. The toggles double as the dots' colour key: each
- * shows or hides one delay band's dots, so the late vehicles can be picked out
- * of a peak's thousand, and a last one hides the route lines altogether. They
- * are view settings for this visit, not filters, so they stay out of the URL.
- * Which vehicle types show is the page's own mode filter, which narrows the
- * dots, the route lines and the table together. The route box narrows the map
- * to one route's dots and line and frames them; it matches a route number
- * exactly, ignoring case, so "1" does not light route 11.
+ * The live map, sized by its wrapper so the placeholder matches, with a row of
+ * toggles above it that double as the dots' colour key: each shows or hides one
+ * delay band, and a last hides the route lines. They are per-visit view
+ * settings, so they stay out of the URL. The route box narrows the map to one
+ * route, matching a number exactly so "1" does not light route 11.
  *
- * "All vehicles" is the master switch: with every band on it hides every dot,
- * otherwise it turns every band on. Vehicles on a trip with no history stored
- * (every MEX trip, say) never draw, since the pages they link to are empty; a
- * trip's vehicle shows once its first arrival lands.
+ * "All vehicles" is the master switch. Vehicles on a trip with no history
+ * stored never draw, since the pages they link to are empty.
  * @param props - Component props.
  * @param props.mode - The page's mode filter, or null for every mode.
  * @param props.initialRoute - A route number to narrow to, from the page's `route` param; a

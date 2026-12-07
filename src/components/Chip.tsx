@@ -153,14 +153,11 @@ export function ChipTab({
 }
 
 /**
- * The chevron either side of a date that steps to the previous or next day,
- * week or month. With no step to take, a `.step-slot` holds its 44px so the
- * date and the tabs beside it do not slide when the reader reaches either end.
- * Both directions prefetch in full by default: the stepper is how the archive
- * is read, so the next click is nearly always one of these. A caller whose
- * neighbour is costly to render passes `prefetch={null}` (Next's default, the
- * shell only) and flips it to full on `onIntent`. The chevron pulses while the
- * click waits on the server.
+ * The chevron either side of a date that steps to the previous or next period.
+ * With no step to take, a `.step-slot` holds its 44px so neighbours do not
+ * slide. Both directions prefetch in full by default; a caller whose neighbour
+ * is costly passes `prefetch={null}` (shell only) and flips it to full on
+ * `onIntent`.
  * @param root0 - Props.
  * @param root0.href - The neighbouring period, or null when there is none.
  * @param root0.dir - Which way it steps.

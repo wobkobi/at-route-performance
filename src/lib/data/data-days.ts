@@ -41,13 +41,11 @@ async function endpointEventTime(direction: 1 | -1): Promise<Date | null> {
 const DATA_DAY_WALK_LIMIT = 21;
 
 /**
- * The service day nearest one end of the collection with at least `minEvents`
- * events, never earlier than the archive floor: the forward walk starts at the
- * later of the end event's day and {@link DATA_START_DAY}, and the backward walk
- * gives up at the floor rather than burning all 21 steps on days that cannot
- * exist. The indexed probe stays rather than collapsing `minEvents <= 1` to the
- * constant: that shortcut is free for ten years and then pins the stepper at
- * 2026-09-11 while the cleanup deletes 2026-09-11, 09-12, 09-13 in turn.
+ * The service day nearest one end of the collection with at least `minEvents` events, never earlier
+ * than the archive floor: the forward walk starts at the later of the end event's day and
+ * {@link DATA_START_DAY}, and the backward walk stops at the floor. The indexed probe stays rather
+ * than shortcutting `minEvents <= 1` to the constant, which would pin the stepper once cleanup
+ * deletes the early days.
  * @param direction - 1 to search from the earliest event forward, -1 from the latest back.
  * @param minEvents - Minimum events a service day needs to qualify.
  * @returns The qualifying service date (`YYYY-MM-DD`), or null when none is found.
@@ -72,11 +70,8 @@ async function findQualifyingDataDay(direction: 1 | -1, minEvents: number): Prom
 }
 
 /**
- * The most recent event's scheduled time, no later than now, for anchoring a
- * window on the latest day with data. Ingest writes a stop's predicted arrival
- * ahead of time, so the newest `scheduledAt` sits in the near future; late in
- * the evening that is already the next service day, which would roll "the last
- * 7 days" onto a day with a handful of arrivals. Clamping to now keeps the
+ * The most recent event's scheduled time, no later than now. Ingest writes predicted arrivals ahead
+ * of time, so the newest `scheduledAt` can already be the next service day; clamping to now keeps the
  * anchor on a day that has begun.
  * @returns The max `scheduledAt` clamped to now, or null when there are no events.
  */

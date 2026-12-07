@@ -8,11 +8,9 @@ const CORE_TRIM = 0.02;
 
 /**
  * The box holding most of the points: each axis cut at its {@link CORE_TRIM}
- * and 1 - CORE_TRIM quantiles, so a handful of far-flung vehicles do not set
- * the zoom for everyone. Each axis is trimmed on its own, so the box can drop a
- * point that is an outlier on only one of them; the dropped points stay on the
- * map, just outside the opening view. Under 20 points nothing is trimmed, since
- * there every point is a real share of what is running.
+ * and 1 - CORE_TRIM quantiles, so a few far-flung vehicles do not set the zoom.
+ * Axes are trimmed independently, and dropped points stay on the map outside
+ * the opening view. Under 20 points nothing is trimmed.
  * @param points - The points as [lat, lon].
  * @returns The south-west and north-east corners, or null with no points.
  */

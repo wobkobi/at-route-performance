@@ -134,12 +134,10 @@ export interface RouteStrip {
 }
 
 /**
- * What a piece of line shows beyond the timetabled road (rule 29):
- * - `closed`: a strand going round a stop closed that way;
- * - `detour`, `suspect`: a strand going round stops a detour skipped, on enough runs to count or
- *   on one or two;
- * - `stub`: the line where no run went, under strands going round it both ways;
- * - `announced`: the stretch an announced detour names, over the line.
+ * What a piece of line shows beyond the timetabled road (rule 29): `closed` is a strand round a
+ * stop closed that way; `detour` and `suspect` are strands round stops a detour skipped, on enough
+ * runs to count or on one or two; `stub` is the line where no run went; `announced` is the stretch
+ * an announced detour names, over the line.
  */
 export type SegmentMark = "closed" | "detour" | "suspect" | "stub" | "announced";
 
@@ -391,12 +389,10 @@ function loopEnd(ns: readonly string[]): "start" | "end" | null {
 }
 
 /**
- * Cut a run into the list the strip places.
- * - A run ending at a circuit's start ends on that stop's second row instead (`<key>~end`), so the
- *   circuit draws as a line whose last row repeats its first.
- * - A run ending in a loop drops the repeat and records the loop, whose way back the strip draws.
- * - Any other stop visited twice keeps its first visit (INN's Westfield Newmarket, either side of
- *   Clovernook Road).
+ * Cut a run into the list the strip places. A run ending at a circuit's start ends on that stop's
+ * second row (`<key>~end`), so the circuit draws as a line whose last row repeats its first. A run
+ * ending in a loop drops the repeat and records the loop, whose way back the strip draws. Any other
+ * stop visited twice keeps its first visit.
  * @param ns - Node keys down the page, consecutive repeats collapsed.
  * @param circuits - The nodes some circuit starts and ends at.
  * @returns The nodes, the loop and the two ends.
@@ -526,15 +522,12 @@ function jaccard(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
 }
 
 /**
- * Group the runs into versions. Runs in one direction with the same first and last stop names are
- * one group; stop ids can't be compared, since the ends differ by direction (Coyle Park is 8000
- * out and 8001 back). A down group pairs with an up group, busiest first, by the first test that
- * finds one:
- * - its ends' names reversed;
- * - its ends' names as they are, which only a circuit's short runs give (INN's two from K Rd);
- * - one end shared and the stop names overlapping at {@link PAIR_OVERLAP} or more, the most first
- *   (OUT runs St Lukes to Westfield Newmarket, and back from Mahuru Street). Without the shared end,
- *   INN's short runs from K Rd one way and Queens Arcade the other would pair.
+ * Group the runs into versions. Runs in one direction with the same first and last stop names form
+ * a group (names, not ids, since ends differ by direction). A down group pairs with an up group,
+ * busiest first, by the first test that finds one: its ends' names reversed; its ends' names as
+ * they are (only a circuit's short runs give this); or one end shared and the stop names
+ * overlapping at {@link PAIR_OVERLAP} or more, the most first. Without the shared end, unrelated
+ * short runs from opposite ends would pair.
  * @param seqs - The runs.
  * @param input - Stop names.
  * @returns The versions, busiest first.
@@ -623,12 +616,11 @@ function groupVersions(seqs: readonly Seq[], input: StripInput): Draft[] {
 }
 
 /**
- * Merge several runs' stop lists into one order that keeps each run's own order. A topological
- * sort (Kahn's algorithm) over the steps between consecutive stops; among the stops ready to place,
- * the one met first wins, reading the runs in the order given and each from its start. So with
- * down runs listed first, a stop only a down run serves sits above its partner across the road
- * that only an up run serves (Potters Park above Balmoral Road/Dominion Road). Where the runs
- * disagree and leave a cycle, the stop met first is forced in.
+ * Merge several runs' stop lists into one order that keeps each run's own order: a topological sort
+ * (Kahn's algorithm) over the steps between consecutive stops. Among the stops ready to place the
+ * one met first wins, reading the runs in the order given, so with down runs first a stop only a
+ * down run serves sits above its partner across the road. Where the runs disagree and leave a
+ * cycle, the stop met first is forced in.
  * @param seqs - Node keys per run, each visiting a stop at most once.
  * @returns Every key once, in order.
  */
@@ -809,13 +801,11 @@ function assignLanes(
 }
 
 /**
- * The raw segments of one stretch, before overlapping ones are merged.
- * - Same lane: a vertical.
- * - Into a lower lane: a vertical, then 45 degrees into the lower row.
- * - Out to a higher lane: 45 degrees out of the upper row, then a vertical.
- * - A loop's way back: on past its last stop by {@link LOOP_STUB}, a half circle out to the loop's
- *   lane, up to just below the stop it loops back to, then 45 degrees into it.
- * A step too short for 45 degrees (two lanes over between neighbouring rows) goes straight across.
+ * The raw segments of one stretch, before overlapping ones are merged: a vertical in the same lane;
+ * a vertical then 45 degrees into a lower row, or 45 degrees out of a higher row then a vertical. A
+ * loop's way back runs on past its last stop by {@link LOOP_STUB}, a half circle out to the loop's
+ * lane, up to just below the stop it returns to, then 45 degrees into it. A step too short for 45
+ * degrees goes straight across.
  * @param e - The stretch.
  * @param rows - The rows.
  * @returns The segments, each carrying the stretch's versions.
@@ -1201,18 +1191,12 @@ function wayOf(drafts: readonly Draft[], side: StripSide): string | null {
 }
 
 /**
- * Lay a route out as one strip.
- * - **Rows.** The directions merge by position (rule 11): a stop's two ids either side of the road
- *   are one row, and stops paired across the road under different names stay two one-way rows.
- * - **Trunk.** The chip-worthy version reaching the most stops, counted once per direction, so a
- *   stretch served both ways outweighs a one-way loop, with ties to the most runs. On 65 that puts
- *   Coyle Park on the straight line, with Selwyn Village and Walker Park on a track joining it at
- *   Wakatipu Street (rule 14).
- * - **Tracks.** Stops only other versions reach go on tracks beside the trunk (rules 13-16, 18).
- * - **Loops and circuits.** A run ending in a loop gets its way back drawn as a lasso (rule 20); a
- *   run starting and ending at one stop draws as a line whose last row repeats the first.
- * - **Minor versions.** Under {@link MINOR_SHARE} of the runs: no chip and no terminus mark, but a
- *   track when they reach stops nothing else serves.
+ * Lay a route out as one strip. Directions merge by position (rule 11). The trunk is the
+ * chip-worthy version reaching the most stops, counted once per direction, ties to the most runs;
+ * stops only other versions reach go on tracks beside it (rules 13-16, 18). A run ending in a loop
+ * draws its way back as a lasso (rule 20); one starting and ending at a stop repeats the first row
+ * last. Minor versions (under {@link MINOR_SHARE} of runs) get no chip, but a track for stops
+ * nothing else serves.
  * @param input - The route view's directions, names and positions.
  * @returns The strip, as plain JSON.
  */

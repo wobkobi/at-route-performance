@@ -7,13 +7,8 @@
 // both networks are mapped here.
 
 /**
- * Train-line code to its published name. Codes are AT's `route_short_name`.
- *
- * The post-CRL codes are published as "S-C"/"E-W"/"O-W"; the unhyphenated forms
- * are listed too, because AT has not yet published the GTFS `route_id`s and its
- * existing ids are `<short name>-<version>` ("STH-201"), which a hyphenated code
- * may well be flattened to avoid. No existing AT route uses either form, so the
- * extra keys cannot collide.
+ * Train-line code to its published name. Codes are AT's `route_short_name`. Unhyphenated forms of the
+ * post-CRL codes are listed too, since AT's route ids may flatten the hyphen; no existing route uses either.
  */
 const LINE_NAMES: Record<string, string> = {
   // Network until 13 September 2026.

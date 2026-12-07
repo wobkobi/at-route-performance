@@ -16,12 +16,9 @@ import {
 import type { WorstStop } from "@/types/dashboard";
 
 /**
- * Fewest events - so, calling services - a stop needs before it can be named
- * the worst of a whole day. At a stop each calling trip contributes exactly one
- * event, so this reads directly as twenty services: a platform served three
- * times can average an extreme figure off noise, and naming a place for it is a
- * claim the sample does not support. The hourly board keeps its own, smaller
- * floor, because an hour cannot hold twenty.
+ * Fewest events a stop needs before it can be named the worst of a whole day. Each calling trip
+ * contributes one event, so this reads as twenty services: a platform served three times can average
+ * an extreme figure off noise. The hourly board keeps its own, smaller floor.
  */
 export const MIN_STOP_EVENTS = 20;
 
@@ -123,12 +120,9 @@ export interface WorstStopOptions {
 }
 
 /**
- * The worst station in one day's rows. Platforms merge first and the floor
- * applies second, so a station clears it on all its platforms' services
- * together rather than on whichever platform happened to be busiest - and a
- * station cannot be named on one platform's thin sample while its own total was
- * ordinary. A direction filter runs after the merge for the same reason: a
- * station's direction is the one its merged row prints.
+ * The worst station in one day's rows. Platforms merge first and the floor applies second, so a
+ * station clears it on all its platforms' services together and cannot be named on one platform's
+ * thin sample. A direction filter runs after the merge for the same reason.
  * @param rows - Raw per-stop rows for a single day.
  * @param options - The floor and the direction to keep.
  * @returns The day's worst station, or null when none qualifies.

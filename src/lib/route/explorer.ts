@@ -294,12 +294,9 @@ function byName(a: ExplorerRoute, b: ExplorerRoute): number {
 }
 
 /**
- * Sort routes by a measure, in three tiers whichever way the sort runs: the
- * ranked routes, then those with too few arrivals to rank (sorted the same way
- * among themselves), then those with no value at all (by route number). So a
- * 3-arrival route at 100% on time never heads the list. Ties on on-time % go to
- * the route less off schedule, as on the Most reliable board; every other tie
- * falls back to route number.
+ * Sort routes by a measure, in three tiers whichever way the sort runs: ranked routes, then those with
+ * too few arrivals to rank, then those with no value (by route number). Ties on on-time % go to the
+ * route less off schedule; every other tie falls back to route number.
  * @param rows - The routes.
  * @param sort - The measure.
  * @param dir - The direction.

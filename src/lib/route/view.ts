@@ -231,13 +231,9 @@ function emptyShape(): RouteShape {
 }
 
 /**
- * Whether `a`'s stop sequence appears as a **strictly interior** contiguous run
- * inside `b` - not sharing `b`'s first or last stop. Used to drop variants that
- * enter *and* leave service mid-line, whose stops the full line already shows. A
- * variant that shares an end is a real pattern and is kept: a prefix is a
- * short-working that terminates early (e.g. most 65 trips end at Walker Park and
- * don't continue to Selwyn Village), and a suffix is a different origin - the
- * diagram forks both off rather than hiding them inside the longer variant.
+ * Whether `a`'s stop sequence appears as a strictly interior contiguous run inside `b`, sharing neither
+ * its first nor last stop. Used to drop variants that enter and leave service mid-line. A variant sharing
+ * an end is a real pattern (a short-working or a different origin) and is kept, forked off in the diagram.
  * @param a - Candidate shorter sequence.
  * @param b - Candidate longer sequence.
  * @returns True when `a` is a strictly-interior contiguous sub-sequence of `b`.
@@ -577,12 +573,9 @@ async function queryRouteShape(
 }
 
 /**
- * Load a route's static shape through the Data Cache, keyed by the feed version
- * so a new schedule builds afresh. The pattern is read before the entry, not
- * inside it: a Data Cache read nested in another entry's callback is skipped, so
- * from inside, every rebuild would ask AT again rather than reading the pattern's
- * own day-long entry. Reading it first also lets a route with no usable variant
- * return before the entry and its stop-activity read.
+ * Load a route's static shape through the Data Cache, keyed by the feed version so a new schedule builds
+ * afresh. The pattern is read before the entry, not inside it, because a Data Cache read nested in another
+ * entry's callback is skipped. Reading it first also lets a route with no usable variant return early.
  * @param routeId - AT route id (a slug or a versioned id).
  * @param latestId - The route's id in the newest feed version.
  * @param mode - Route mode (only trains have platform headsigns to normalise).
@@ -612,18 +605,10 @@ async function loadRouteShape(
 }
 
 /**
- * Build the route map (stops + per-variant path lines) and the line-diagram
- * inputs from the schedule pattern, colouring stops by the supplied per-stop
- * stats. The static shape (stop positions, merged directions, road geometry)
- * comes from {@link loadRouteShape}, held for a day in the Data Cache, which lives
- * on disk and survives a restart, so AT and the stop and shape queries run about
- * once per route per day rather than once per process start. Only the per-day delay colouring is
- * applied fresh on each request.
- *
- * Train platforms are collapsed to one station (see {@link stationId}), which
- * merges the otherwise-duplicate per-platform variants into a single line.
- * Falls back to the supplied stops (no path, no diagram) when the pattern is
- * unavailable.
+ * Build the route map (stops and per-variant path lines) and the line-diagram inputs from the schedule
+ * pattern, colouring stops by the supplied stats. The static shape comes from {@link loadRouteShape};
+ * only the delay colouring is applied per request. Train platforms collapse to one station (see
+ * {@link stationId}). Falls back to the supplied stops when the pattern is unavailable.
  * @param routeId - AT route id.
  * @param byStop - Per-stop stats to colour by (already station-collapsed).
  * @param mode - Route mode (only trains have platform headsigns to normalise).

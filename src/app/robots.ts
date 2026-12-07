@@ -34,14 +34,9 @@ const NON_READER_AGENTS = [
 ];
 
 /**
- * Paths no crawler should walk, for load rather than secrecy.
- *
- * `/*?` is the one that counts: it drops the whole filter permutation space,
- * taking the crawlable site from a combinatorial explosion down to the canonical
- * pages the sitemap lists. Wildcards are an extension rather than part of the
- * standard, honoured by Google, Bing and Yandex and ignored by the rest, which
- * is the right way round - the agents that ignore them are the ones the caching
- * work has to stop instead.
+ * Paths no crawler should walk, for load rather than secrecy. `/*?` is the one
+ * that counts: it drops the whole filter permutation space. Wildcards are an
+ * extension honoured by Google, Bing and Yandex and ignored by the rest.
  */
 const COSTLY_PATHS = [
   // Any URL carrying a query string, so no filtered or paged view is crawled.

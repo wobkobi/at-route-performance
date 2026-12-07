@@ -32,12 +32,10 @@ export function parseStartDate(startDate: string | undefined): string | null {
 }
 
 /**
- * The site's service date for a run AT dates itself: the departure instant
- * (AT's calendar date plus the start clock, which may pass 24:00) put through
- * the boundary-hour rule. AT files an 02:05 run under the calendar date it
- * leaves on, while the site's day runs 04:00 to 04:00, so that run belongs to
- * the previous service date. Shared by {@link runServiceDate} and
- * {@link cancelledServiceDate}, so a run's readings and its cancellation land
+ * The site's service date for a run AT dates itself: the departure instant (AT's calendar date plus
+ * the start clock, which may pass 24:00) put through the boundary-hour rule. AT files an 02:05 run
+ * under the calendar date it leaves on, while the site's day runs 04:00 to 04:00. Shared by
+ * {@link runServiceDate} and {@link cancelledServiceDate}, so a run's readings and cancellation land
  * on the same day.
  * @param declared - AT's `start_date` as `YYYY-MM-DD`.
  * @param sec - The run's start in seconds past that date's midnight.
@@ -51,15 +49,12 @@ function declaredRunServiceDate(declared: string, sec: number, startHour: number
 }
 
 /**
- * The NZ service date a run belongs to. AT's own `start_date` anchors it: when
- * AT reuses a trip id against a later block it still dates that block itself,
- * so the readings file under the day AT is reporting rather than the day the
- * schedule times suggest. The run's start (`start_time`, else the trip id's
- * start seconds) is placed on that date and put through the boundary-hour rule,
- * so an 00:00-03:59 run AT dates on the calendar day it leaves joins the
- * previous service day, as a `24:xx` run on the previous date already does.
- * With no start to place, AT's date stands. Without `start_date`, fall back to
- * the service day of the run's earliest scheduled stop.
+ * The NZ service date a run belongs to. AT's `start_date` anchors it, so readings file under the day
+ * AT reports rather than the day the schedule times suggest. The run's start (`start_time`, else the
+ * trip id's start seconds) is placed on that date and put through the boundary-hour rule, so an
+ * early-morning run AT dates on the calendar day it leaves joins the previous service day. With no
+ * start to place, AT's date stands; without `start_date`, use the service day of the run's earliest
+ * scheduled stop.
  * @param trip - The GTFS-RT trip descriptor.
  * @param runStart - The earliest `scheduledAt` among the run's stop rows.
  * @param startHour - The service day's boundary hour.
@@ -77,12 +72,10 @@ export function runServiceDate(
 }
 
 /**
- * Last-resort service date for a row with no run to group it with. The trip
- * id's third segment is the run's scheduled start in seconds past the GTFS
- * reference, so `floor(sec / 86400)` is how many calendar days that start sits
- * past its service date; {@link tripIdStartSeconds} caps at 48 h, so the offset
- * is only ever 0 or 1. Only the migrations need this: ingest always has the
- * run's own rows.
+ * Last-resort service date for a row with no run to group it with. The trip id's third segment is the
+ * run's scheduled start in seconds past the GTFS reference, so `floor(sec / 86400)` is how many
+ * calendar days that start sits past its service date; {@link tripIdStartSeconds} caps at 48 h, so
+ * the offset is only ever 0 or 1. Only the migrations need this.
  * @param tripId - AT GTFS trip id.
  * @param at - An instant inside the run.
  * @returns The service date as `YYYY-MM-DD`, or null when the id has another shape.
@@ -104,12 +97,10 @@ export interface RunRowDate {
 }
 
 /**
- * Fold a run's readings onto the date of its earliest reading, so a run that
- * crosses the boundary hour carries one day. Rows further than `tailHours` from
- * the run's own minimum keep their own date: a reused trip id must not drag a
- * whole day's readings onto one date. On clean data that guard never fires - no
- * run in the whole of 15 September spanned more than 104 minutes across 15,364
- * runs - which is exactly why the caller should log loudly when it does.
+ * Fold a run's readings onto the date of its earliest reading, so a run that crosses the boundary
+ * hour carries one day. Rows further than `tailHours` from the run's own minimum keep their own date,
+ * so a reused trip id cannot drag a whole day's readings onto one date; the caller should log loudly
+ * when that guard fires.
  * @param rows - Every stored row of one or more runs, in any order.
  * @param tailHours - How far past a run's first reading still belongs to it.
  * @returns Row id to corrected service date, for the rows that need changing.
@@ -133,16 +124,11 @@ export function foldRunDates(
 }
 
 /**
- * How long after its own departure a cancellation flag can still be raised
- * against that run. The two directions need different tolerances, because AT
- * flags a run well before it leaves and sometimes hours after it should have:
- * across the stored flags a genuine late flag trails its departure by at most
- * 6h45m, the longest lead on a run later the same day is 12h40m, and the
- * earliest flags for the next day's run trail by 12h50m. Ten hours separates
- * those two populations with over an hour of clear air on either side. A
- * symmetric half-day window does not separate them at all: the leads run
- * unbroken from 11h to 12h40m, so a twelve-hour cut falls inside a cluster and
- * files every run above it a day early.
+ * How long after its own departure a cancellation flag can still be raised against that run. A
+ * genuine late flag trails its departure by at most 6h45m, the longest lead on a same-day run is
+ * 12h40m, and next-day flags trail by 12h50m, so ten hours separates the populations. A symmetric
+ * half-day window cannot, because the leads run unbroken from 11h to 12h40m and a twelve-hour cut
+ * would file runs a day early.
  */
 const MAX_FLAG_LAG_MS = 10 * MS_PER_HOUR;
 
@@ -158,21 +144,13 @@ export interface CancelledRun {
 }
 
 /**
- * The service date a cancelled run belongs to. When AT sends `start_date`, the
- * run's departure (that date plus the start time, or the trip id's start
- * seconds) goes through the boundary-hour rule, so an 02:05 run AT dates 3 Dec
- * counts towards 2 Dec like the rest of that night; with no start to place it,
- * AT's date stands. Without `start_date` there are no rows to take a run start
- * from: the anchor is when the flag was seen. AT raises a flag anywhere from half a day before a run to
- * several hours after it should have left, so the service day in progress at
- * detection is only the first guess; the captured start time (or the start
- * seconds in the trip id) then moves the run to the neighbouring day whenever
- * the gap to that day's departure places it there.
+ * The service date a cancelled run belongs to. When AT sends `start_date`, the run's departure goes
+ * through the boundary-hour rule; with no start to place, AT's date stands.
  *
- * Deliberately blind to any service date already stored against the run: that
- * stamp is the boundary-hour label of `detectedAt` and so says nothing new,
- * while reading it would make a second pass of the restamp disagree with the
- * first.
+ * Without `start_date` the anchor is when the flag was seen, then the captured start time (or trip id
+ * seconds) moves the run to the neighbouring day when the gap places it there. Deliberately blind to
+ * any stored service date, which is only the boundary-hour label of `detectedAt` and would make a
+ * second restamp pass disagree with the first.
  * @param flag - The cancelled run.
  * @param startHour - The boundary hour the answer is expressed in.
  * @returns The service date as `YYYY-MM-DD`.

@@ -42,16 +42,10 @@ export function dominantStopMode(
 }
 
 /**
- * The eyebrow above a stop's name: what the figures below it cover. A single pole
- * names its mode ("Bus stop"), and a place that groups several says how many, so
- * "23 bus bays" above Manukau Bus Station tells a reader its one on-time figure is
- * an average of 23 of them.
- *
- * The noun comes from {@link platformNoun}, so the eyebrow and the per-platform
- * table beneath it call a pole the same thing. **No facility word is invented**: a
- * grouped page does not become a "station" or an "interchange" here, because AT's
- * own name for the place already says which of those it is - or deliberately says
- * neither, as at "Onehunga".
+ * The eyebrow above a stop's name: what the figures below it cover. A single pole names its mode
+ * ("Bus stop"); a grouped place says how many ("23 bus bays"), so a reader knows its one on-time
+ * figure averages them. The noun comes from {@link platformNoun}, and no facility word is invented:
+ * AT's name for the place already says whether it is a station or interchange.
  * @param mode - The stop's dominant mode, or null when nothing arrived.
  * @param labels - AT's label for each pole, empty for a stop that has no platforms.
  * @param poleCount - How many GTFS stops the page stands for.

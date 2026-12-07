@@ -71,29 +71,10 @@ function getServerClockSnapshot(): number | null {
 }
 
 /**
- * Footer freshness line: the absolute Auckland-local time the data was last
- * updated, a live relative label that ticks as the page sits open, and the
- * projected next-update time (or "due now" once it has passed, and "ingest may
- * be stalled" once three cadences have passed with no run). While no run has
- * been logged at all the line says so rather than projecting a due time from an
- * arrival stamp.
- *
- * The server-rendered instants go stale the moment the ingest cadence laps the
- * page view, so an open tab re-polls `/api/freshness` every {@link REFRESH_MS}
- * and on returning to a tab once a poll is overdue - otherwise a tab left open reads
- * "update due now" forever while ingest is in fact running. The newest instant
- * wins between the props and the poll, so a client-side navigation with a
- * fresher server render is never downgraded.
- *
- * The same poll keeps the page's own figures live. When it reports a run newer
- * than any this tab has rendered, and the page's window still includes the live
- * day ({@link viewIncludesToday}), it asks the router to re-render the route in
- * place: the numbers update with no reload, and scroll and open panels survive.
- * A past day is left alone, since nothing behind it can move.
- *
- * The relative label and the due-now state depend on the client clock (supplied
- * via {@link useSyncExternalStore}), so they stay absent on the server and first
- * paint and fill in after mount - avoiding any hydration mismatch.
+ * Footer freshness line: last update, a live relative label and the next
+ * update. An open tab re-polls `/api/freshness` every {@link REFRESH_MS} and
+ * re-renders the page in place when a newer run lands on a live-day view. The
+ * relative label fills in after mount, as it needs the client clock.
  * @param props - Component props.
  * @param props.lastUpdatedIso - ISO instant the data was last refreshed.
  * @param props.nextUpdateIso - ISO instant the next refresh is expected.

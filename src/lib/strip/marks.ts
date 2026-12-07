@@ -164,18 +164,12 @@ function spansOf(strip: RouteStrip, rows: Iterable<number>): StripSpan[] {
 }
 
 /**
- * Place the day's closures and detours on the strip.
- * - A closure an alert names marks its stop closed on each side whose runs use that stop id: a bus
- *   stop has a different id each way, so the id says which way it closes.
- * - A stop AT's feed skipped on enough runs is closed the way they were going; one run skipping it
- *   marks nothing.
- * - A seen detour marks the stops between the two its runs served, the way they were going, and
- *   gets a strand from one to the other. One its arrivals put in the wrong order for its direction
- *   is left off rather than drawn backwards.
- * - An announced detour marks the stops it names, and a dashed stretch over the line, unless runs
- *   showed where they went or drove straight through (disputed), which only a note says.
- * - Stops closed all day get a strand round them per direction, taking in neighbours that way never
- *   serves (rules 21-24); a part-day closure keeps its figures with a note (rule 25).
+ * Place the day's closures and detours on the strip. An alert-named closure marks its stop closed
+ * on each side whose runs use that stop id; a stop AT's feed skipped on enough runs is closed the
+ * way they were going. A seen detour marks the stops between the two its runs served and gets a
+ * strand, unless its arrivals are in the wrong order. An announced detour marks the stops it names
+ * and a dashed stretch, unless disputed. Stops closed all day get a strand per direction (rules
+ * 21-24); a part-day closure keeps its figures with a note (rule 25).
  * @param input - See {@link StripMarksInput}.
  * @returns The marks.
  */

@@ -140,12 +140,11 @@ function markedDays(range: DateRange): Promise<string[]> {
 }
 
 /**
- * The stored vehicles over a window's marked days, cached under the set of days it read. A
- * stored day never changes short of a backfill re-run, which follows a change to the ghost
- * pass and so a new cache version, so the entry holds for a week, and a newly marked day is
- * a new key rather than a wait on a TTL. The window stops at the start of today, which is
- * never stored, so a window of today alone reads nothing. Called outside any other
- * `unstable_cache` callback, as every vehicle read is.
+ * The stored vehicles over a window's marked days, cached under the set of days it read. A stored day
+ * only changes on a backfill re-run, which follows a ghost-pass change and so a new cache version, so
+ * the entry holds for a week and a newly marked day is a new key. The window stops at the start of
+ * today, which is never stored. Called outside any other `unstable_cache` callback, as every vehicle
+ * read is.
  * @param range - UTC half-open window.
  * @param todayStart - Start of the current service day.
  * @param filter - Mode/school filters.
@@ -188,14 +187,13 @@ async function cachedStoredVehicles(
 }
 
 /**
- * One unstored service day's distinct vehicles per mode, scanned from the raw arrivals and
- * cached per day. Ids are kept, not counts, because the same bus runs on most days of a week.
- * Must be called outside any other `unstable_cache` callback: a nested call skips its
- * cache read, so the day would be scanned again. A running read is shared between the window
- * card and the all-time card, which ask for the same days at once; on a cold cache each would
- * otherwise scan the day. The scan itself waits for a slot (see {@link withScanSlot}), so a
- * cold all-time read cannot hold every pooled connection; a front read moves a day the
- * all-time read queued first up with it ({@link promoteScan}).
+ * One unstored service day's distinct vehicles per mode, scanned from the raw arrivals and cached per
+ * day. Ids are kept, not counts, because the same bus runs on most days of a week. Call outside any
+ * other `unstable_cache` callback: a nested call skips its cache read.
+ *
+ * A running read is shared between the window card and the all-time card. The scan waits for a slot
+ * (see {@link withScanSlot}) so a cold all-time read cannot hold every pooled connection; a front
+ * read moves a day the all-time read queued first up with it ({@link promoteScan}).
  * @param date - Service date (`YYYY-MM-DD`).
  * @param filter - Mode/school filters, as the boards take them.
  * @param revalidate - TTL for the live day, in seconds.
@@ -247,12 +245,10 @@ function cachedVehiclesOfDay(
 }
 
 /**
- * Distinct buses, trains and ferries that ran the routes the rankings cover,
- * under the same mode and school filters. Trains are counted by the unit that
- * carried each run: AT's feed puts the trip on one unit of a coupled set.
- * Stored days come from the vehicle sets in one cached read; today, and any
- * earlier day the rollup has not stored, is scanned through its own day entry.
- * Today's scan starts beside the stored read, since today is never stored.
+ * Distinct buses, trains and ferries that ran the routes the rankings cover, under the same mode and
+ * school filters. Trains are counted by the unit that carried each run, as AT's feed puts the trip on
+ * one unit of a coupled set. Stored days come from one cached read; today and any unstored day are
+ * scanned through their own day entry, today's starting beside the stored read.
  * @param range - The window: one service day, a week or a month.
  * @param filter - Mode/school filters.
  * @param revalidate - TTL for the live day, in seconds.
@@ -288,14 +284,11 @@ export async function getVehicleCounts(
 }
 
 /**
- * Distinct vehicles per mode since the archive began, as far back as the stored
- * vehicle sets (pruned with the daily summaries) or ArrivalEvent retention reach.
- * Every day before today is read from the stored
- * sets where the rollup has stored it, and scanned through its own day entry
- * where it has not; that union is held once per process under today's date, so a
- * render reads it plus today's own day. Unstored days queue behind the shown
- * window's scans and go newest first, so on a cold cache the days a week or month
- * view shares fill soonest.
+ * Distinct vehicles per mode since the archive began, as far back as the stored vehicle sets
+ * (pruned with the daily summaries) or ArrivalEvent retention reach. Days before today come from
+ * the stored sets where the rollup has stored them and from their own day scan where not; the
+ * union is held once per process under today's date. Unstored days queue behind the shown window's
+ * scans, newest first, so on a cold cache the days a week or month view shares fill soonest.
  * @param filter - Mode/school filters.
  * @param revalidate - TTL for today, in seconds.
  * @param hours - Part of the day to count on every day, or null for all of it.

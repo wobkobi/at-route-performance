@@ -53,14 +53,9 @@ export interface ShameSearchParams {
 }
 
 /**
- * Every param the boards read in common, so `/shame` can carry exactly these
- * across and leave a previous page's sort and search behind. Keep it in step
- * with {@link ShameSearchParams}: a param missing here is one the redirect drops.
- *
- * `dir` is missing on purpose. `/shame` lands on the trips board, which ranks
- * whole runs and has no direction to narrow, so carrying it would put a param on
- * a page that cannot act on it - the same reason `site-nav.ts` leaves `dir`
- * behind between sections.
+ * Every param the boards read in common, so `/shame` can carry exactly these across and leave a
+ * previous page's sort and search behind. Keep in step with {@link ShameSearchParams}. `dir` is left out
+ * on purpose: the trips board ranks whole runs and has no direction to narrow.
  */
 export const SHAME_PARAMS = [...SECTION_PARAMS, "hours"] as const satisfies ReadonlyArray<
   keyof ShameSearchParams

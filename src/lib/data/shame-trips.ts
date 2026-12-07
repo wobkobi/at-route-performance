@@ -60,13 +60,10 @@ interface ShameTripRaw extends Omit<
 }
 
 /**
- * The day's "Shame of the Day": the single most off-schedule run plus the worst
- * run of each hour, within the chosen filter. A run is ranked by its average
- * absolute deviation and attributed to the Auckland-local hour of its first
- * scheduled stop; runs shorter than {@link SHAME_MIN_STOPS} stops are excluded so
- * a stray one-stop feed sample can't top the board. The mode/school filters are
- * applied before the per-hour pick, so the worst always reflects what is shown
- * on the home page. Cached briefly.
+ * The day's "Shame of the Day": the single most off-schedule run plus the worst run of each hour,
+ * within the chosen filter. A run is ranked by its average absolute deviation and attributed to the
+ * Auckland-local hour of its first scheduled stop; runs under {@link SHAME_MIN_STOPS} stops are
+ * excluded so a stray sample can't top the board. Cached briefly.
  * @param range - The service-day window.
  * @param filter - Mode/school filters mirroring the home page.
  * @param filter.mode - Restrict to this mode; null/undefined means every mode.
@@ -207,12 +204,10 @@ export async function getTripBoardOfDay(
 export const SHAME_RANKED_LIMIT = 10;
 
 /**
- * Every run starting in part of the day, worst first: the list a day board's
- * hour opens on. Runs qualify as they do on the hourly board (the same filters
- * and stop floor, bucketed by the hour of the first scheduled stop), so the top
- * row of a single hour is the run the hourly board names for it. Ranked with one
- * bounded `$topN` rather than a sort over every run of the day, which the 32MB
- * in-memory sort limit would not allow.
+ * Every run starting in part of the day, worst first: the list a day board's hour opens on. Runs
+ * qualify as on the hourly board, so a single hour's top row is the run the hourly board names.
+ * Ranked with one bounded `$topN` because a sort over every run would exceed the 32MB in-memory
+ * sort limit.
  * @param range - The service-day window.
  * @param filter - Mode/school filters mirroring the home page.
  * @param hours - The part of the day, as Auckland clock hours.

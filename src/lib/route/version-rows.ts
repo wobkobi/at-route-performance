@@ -33,12 +33,9 @@ function mergedMean(
 }
 
 /**
- * Merge ranking rows that belong to one route. A feed-version republish inside
- * the window gives a route more than one row ("501-217" and "501-218" both run
- * in a week that spans a schedule change). Events are summed and the averages
- * and percentages are event-weighted; the surviving row keeps the id, name,
- * mode and colour of the newest version. Rows of unrelated routes pass through
- * untouched, and the first-seen order is kept.
+ * Merge ranking rows that belong to one route, since a feed-version republish inside the window gives a
+ * route more than one row. Events are summed and averages event-weighted; the surviving row keeps the
+ * newest version's id, name, mode and colour. Unrelated rows pass through in first-seen order.
  * @param rows - Per-route rows keyed by full route id.
  * @returns One row per route.
  */

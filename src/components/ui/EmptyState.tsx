@@ -81,13 +81,11 @@ export interface NoRecordsProps {
 }
 
 /**
- * An empty window that says why and where to go next. In the archive's first
- * week (or before it) the cause is that records have only just begun, so it
- * says when they start; either way it offers the live page, which never
- * depends on the archive, and today so far when a past day is shown and today
- * has opened. Before today opens its bare URL falls back to an earlier day, so
- * the link would not lead to today; on a week or month it is left off too, as
- * the page's own Day tab already goes there.
+ * An empty window that says why and where to go next: when records start, if
+ * the archive has only just begun, plus the live page. Today so far is offered
+ * only for a past day once today has opened, since before then its bare URL
+ * falls back to an earlier day; on a week or month the Day tab already goes
+ * there.
  * @param props - Component props.
  * @param props.range - The window shown.
  * @param props.nav - The page's window controls.

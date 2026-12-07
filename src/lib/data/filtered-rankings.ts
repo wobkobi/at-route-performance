@@ -145,12 +145,10 @@ function hourlySummaryRows(range: DateRange, hours: number[]): Promise<RouteRow[
 }
 
 /**
- * One day's rows over some hours, scanned live from ArrivalEvent. The hour test
- * is an `$expr` and cannot use an index, but it only sees the rows the
- * `scheduledAt` bounds already let through (see route-stats.ts). It follows the
- * per-run level rule (see {@link unclassifiedRunLevelStages}), so a run's level
- * comes from the whole run, not the part of it inside the hours. Readings at a
- * closed stop stay out, as the hourly rollup leaves them out.
+ * One day's rows over some hours, scanned live from ArrivalEvent. The hour test is an `$expr` and
+ * cannot use an index, but only sees rows the `scheduledAt` bounds let through. It follows the per-run
+ * level rule ({@link unclassifiedRunLevelStages}), so a run's level comes from the whole run, and
+ * readings at a closed stop stay out as in the hourly rollup.
  * @param range - The service-day window.
  * @param hours - The Auckland clock hours to keep.
  * @param classified - Whether the day's ghost pass has run.
@@ -224,12 +222,10 @@ function filteredDates(range: DateRange, days: DayType | null): string[] {
 }
 
 /**
- * Rows for a window narrowed by time of day and day type, before the area cut.
- * With a day type alone each matching day is read through {@link getRankings},
- * which already carries that day's cancellation penalty, and the days fold
- * together by event weight. With hours, each day's hours are read and the
- * penalty is rebuilt from the cancelled trips due in those hours alone, so the
- * morning peak is not charged for an evening cancellation.
+ * Rows for a window narrowed by time of day and day type, before the area cut. With a day type alone
+ * each matching day is read through {@link getRankings} and folded by event weight. With hours, the
+ * cancellation penalty is rebuilt from trips due in those hours alone, so the morning peak is not
+ * charged for an evening cancellation.
  * @param range - The window.
  * @param hours - The part of the day, or null for all of it.
  * @param days - The day type, or null for every day.

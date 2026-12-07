@@ -55,12 +55,9 @@ const STALE_TMP_MS = 10 * 60_000;
 const MISSED_RUN_MS = 180_000;
 
 /**
- * How long a poll may spend on database calls before it holds what is left and
- * finishes. Under the two-minute cadence on purpose: a poll that ends inside its
- * own slot has released the lease before the next one fires, so a slow database
- * costs a spooled batch rather than a skipped poll. The 40s of slack covers the
- * spool put and the bounded lease release, with room to spare: the scheduler
- * fires each poll half a second into its minute.
+ * How long a poll may spend on database calls before it holds what is left and finishes. Kept under
+ * the two-minute cadence so a poll ends and releases the lease inside its own slot, costing a spooled
+ * batch rather than a skipped poll. The slack covers the spool put and the lease release.
  */
 export const POLL_BUDGET_MS = 80_000;
 
@@ -77,12 +74,9 @@ export interface PollHold {
   /** Writes held back, in the order to replay them. */
   writes: SpooledWrite[];
   /**
-   * Set by the first call that finds the database unreachable, or that is still
-   * running at the deadline. Once set, the poll stops calling the database: a
-   * call against a stopped mongod waits out the driver's 30s server selection
-   * and a write retries that five times, and a slow one never throws at all, so
-   * a poll that kept trying would run for minutes, past the scheduler's request
-   * timeout and into the polls after it, before it reached the spool.
+   * Set by the first call that finds the database unreachable or still running at the deadline. Once
+   * set the poll stops calling the database, since a stopped mongod waits out the driver's 30s selection
+   * and a write retries it five times, which would run the poll past the scheduler's timeout.
    */
   down: boolean;
   /** Epoch ms after which no further database call starts. */
@@ -285,13 +279,9 @@ export function spoolEnabled(): boolean {
 }
 
 /**
- * Hold a poll's writes for a later run. Spooling is best effort: if the disk
- * write fails too, the rows are gone, and saying so in the log is all that is
- * left to do - throwing here would replace one lost poll with a failed run.
- *
- * Each write also prunes what has aged out, so an outage that outlasts
- * {@link MAX_AGE_MS} keeps a rolling day on disk rather than growing until the
- * database returns, and never more than {@link MAX_SPOOL_BATCHES} batches.
+ * Hold a poll's writes for a later run. Best effort: if the disk write fails too the rows are gone, and
+ * throwing would replace one lost poll with a failed run. Each write prunes aged-out batches, keeping
+ * at most {@link MAX_AGE_MS} of data and {@link MAX_SPOOL_BATCHES} batches.
  * @param writes - The writes the database refused, in the order to replay them.
  * @returns True when the batch was stored.
  */
@@ -371,21 +361,11 @@ export async function beforeDeadline<T>(
 }
 
 /**
- * Run a write, or hold it back for a later run when the database is
- * unreachable or too slow to take it before the poll's deadline. Only those are
- * held: a write that failed on its own merits would fail the same way on replay,
- * so it still fails the run and gets seen. Once the poll is down, the write is
- * held without being tried at all, which is what keeps the poll inside its
- * two-minute slot.
- *
- * A write that missed the deadline may still land afterwards. Replaying it is
- * harmless, since the inserts ignore duplicates and the arrival writes are
- * upserts; the one cost is that a late upsert can put back a prediction a newer
- * write already replaced, until the next poll writes the visit again.
- *
- * Without a spool store nothing is held: the write is tried and its failure
- * thrown, so the rows are lost loudly rather than parked somewhere that does
- * not exist.
+ * Run a write, or hold it for a later run when the database is unreachable or too slow before the
+ * poll's deadline. Only those are held: a write that failed on its merits fails the same on replay.
+ * Once the poll is down, writes are held untried. A write that missed the deadline may still land;
+ * replay is harmless since inserts ignore duplicates and arrival writes are upserts. With no spool
+ * store the failure is thrown.
  * @param attempt - Issues the write.
  * @param held - The same write in the shape the replay re-issues it.
  * @param hold - The poll's hold, which collects the write when it is held.
@@ -437,16 +417,10 @@ async function readBatch(
 }
 
 /**
- * Replay what the database missed, oldest first, then delete what landed. Stops
- * at the first batch that fails: a database still down will refuse the next one
- * too, and the point of the spool is that nothing is dropped for trying again
- * too eagerly. A batch that cannot be decompressed or parsed is deleted rather
- * than retried forever - it is already unreadable, so it is not data any more,
- * and left in place it would block every batch behind it.
- *
- * Expired batches are pruned before the listing, so after a long outage the
- * {@link MAX_DRAIN_PER_RUN} slots go on batches still worth replaying rather
- * than on deleting a day's worth of stale ones eight at a time.
+ * Replay what the database missed, oldest first, then delete what landed. Stops at the first failed
+ * batch, since a database still down refuses the next too. A batch that cannot be decompressed or parsed
+ * is deleted, or it would block those behind it. Expired batches are pruned first so the
+ * {@link MAX_DRAIN_PER_RUN} slots go to batches worth replaying.
  * @param replay - Re-issues one batch's writes; throws if the database refuses.
  * @returns What was replayed, dropped, and whether more is waiting.
  */
@@ -513,13 +487,9 @@ export async function drainSpool(
 }
 
 /**
- * Whether the spool is worth listing on this poll.
- *
- * The spool is empty except after a database outage, so rather than read the
- * directory on every run, the question is answered from the run stamps. A poll
- * that could not reach the database could not record itself either, so a gap in
- * the stamps is the only evidence left that one ran and held its writes back. A
- * run that did record itself says outright whether it left batches behind.
+ * Whether the spool is worth listing on this poll. It is empty except after an outage, so this is
+ * answered from the run stamps: a gap is the only evidence a poll ran and held its writes, and a
+ * recorded run says outright whether it left batches behind.
  * @param last - The newest recorded run, or null when none is logged.
  * @param now - Instant to measure the gap from; read from the clock when omitted.
  * @returns True when a drain should run.

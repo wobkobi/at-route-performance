@@ -274,16 +274,9 @@ function withShortNames(
 }
 
 /**
- * Resolve the routes an alert is about, and name them the way a rider does.
- *
- * AT sends a single-trip cancellation as a trip entity alone, headed with the
- * route's versioned id ("Service Cancellation for Route 195-203"). With no route
- * on the entity the alert matches no route page and reads as network-wide, and
- * its header shows a feed id no rider knows. Each trip entity takes its route
- * from the trip's metadata; a trip the metadata has not seen yet (a later
- * cancellation on a route already running) takes the route the header names,
- * when that is a real route. The header and description then name every known
- * versioned id by its short name ("Route 195").
+ * Resolve the routes an alert is about, and name them the way a rider does. A single-trip
+ * cancellation arrives as a trip entity with no route, so each takes its route from trip metadata or
+ * else the route its header names. The header and description then use every known route's short name.
  * @param alert - The alert as normalised from the feed.
  * @param tripRoutes - Versioned route id by trip id, from trip metadata.
  * @param shortNames - Short name by versioned route id, for every route the alerts mention.
@@ -315,12 +308,9 @@ export interface AlertStopRow extends StationParts {
 }
 
 /**
- * The stop pages an alert names, in the feed's order without repeats. AT names
- * raw platforms and poles ("2885-a4c2ec2f"), so a platform becomes its
- * station's page and the platforms of one station collapse to one link. A stop
- * the Stop table does not hold has no page and is left out. Two stops with one
- * name (the two sides of a road) carry their pole numbers, so their links read
- * apart.
+ * The stop pages an alert names, in the feed's order without repeats. AT names raw platforms, so a
+ * platform becomes its station's page and a station's platforms collapse to one link. A stop the Stop
+ * table lacks is left out; two stops with one name carry their pole numbers.
  * @param alert - The alert.
  * @param rows - Stop rows by stop id.
  * @param parents - Stop ids that are a station themselves (another stop names them as its parent).
@@ -371,13 +361,10 @@ export function alertModes(alert: ServiceAlert, routeModes: ReadonlyMap<string, 
 }
 
 /**
- * The lookups every alert needs, run once over the whole feed: the route of each
- * unrouted trip entity ({@link resolveAlertRoutes}), then the short name and
- * mode of every route the alerts name, and the stop rows behind every stop they
- * name ({@link resolveAlertStops}, {@link alertModes}). Best-effort: a failed
- * lookup leaves the alerts as the feed sent them, with no stop links or modes,
- * since a trip-level alert is kept off the network-wide banner either way
- * ({@link networkWideAlerts}).
+ * The lookups every alert needs, run once over the whole feed: the route of each unrouted trip entity
+ * ({@link resolveAlertRoutes}), route short names and modes, and the stop rows ({@link resolveAlertStops},
+ * {@link alertModes}). Best-effort: a failed lookup leaves the alerts as sent, and a trip-level alert
+ * stays off the banner either way ({@link networkWideAlerts}).
  * @param alerts - The alerts to resolve.
  * @returns The alerts, resolved where the lookups allow.
  */
@@ -599,12 +586,9 @@ interface AlertSnapshot {
 }
 
 /**
- * Cached snapshot of the alerts running now and those coming up (300s TTL),
- * with each alert's routes, stop pages and modes resolved ({@link resolveFeed}). AT
- * operators enter alerts manually so sub-minute freshness adds no value. The
- * longer window keeps alert AT API calls at ~2,000/week - well within the
- * 35,000/week quota when combined with vehicle and ingest traffic. One fetch
- * serves both lists, so the upcoming list costs no extra AT call.
+ * Cached snapshot of the alerts running now and coming up (300s TTL), with routes, stop pages and modes
+ * resolved ({@link resolveFeed}). The TTL keeps AT calls well within the weekly quota, since alerts are
+ * entered manually. One fetch serves both lists.
  * @returns The two lists.
  */
 function getAlertSnapshot(): Promise<AlertSnapshot> {
@@ -666,13 +650,9 @@ export function alertsForRoute(alerts: ServiceAlert[], routeIds: string[]): Serv
 }
 
 /**
- * Returns alerts that affect any of the given stops.
- *
- * Takes a list, not a single id, because a train station is one page backed by
- * several GTFS stops. The feed's `informed_entity.stop_id` names a raw
- * platform, so a station page passes its platforms' ids; its own page id
- * matches too, through the stop pages the alert resolved to
- * ({@link resolveAlertStops}), which catches an alert naming the station itself.
+ * Returns alerts that affect any of the given stops. Takes a list because a train station is one page
+ * backed by several GTFS stops; the feed names raw platforms, and the station page's own id matches
+ * through the stop pages the alert resolved to ({@link resolveAlertStops}).
  * @param alerts - Pool of alerts to filter.
  * @param stopIds - Raw GTFS stop ids and stop page ids to match.
  * @returns Alerts that affect at least one of the given stops.
@@ -708,13 +688,9 @@ export function alertsForTrip(
 }
 
 /**
- * Returns network-wide alerts: alerts whose informed entities carry no
- * specific route, stop, trip, or route-type constraint. Agency-level entities
- * (agency_id only) are permitted because an agency-level alert genuinely
- * affects the entire network. Alerts with `route_id`, `route_type`, `stop_id`
- * or `trip_id` on ANY entity are route/mode/stop/trip-level and belong on those
- * pages, not the home-page banner - a trip-level one even when its route could
- * not be resolved.
+ * Returns network-wide alerts: those whose informed entities carry no route, stop, trip or route-type
+ * constraint. Agency-level entities are allowed. `route_id`, `route_type`, `stop_id` or `trip_id` on
+ * ANY entity puts the alert on those pages instead, even when its route could not be resolved.
  * @param alerts - Pool of alerts to filter.
  * @returns Alerts with no route, stop, trip, or route-type constraints.
  */

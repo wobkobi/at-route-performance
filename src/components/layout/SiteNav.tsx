@@ -12,12 +12,10 @@ import { Suspense, useState, type JSX } from "react";
 
 /**
  * The nav links, in their groups. Each carries the current day, window and mode
- * filter (see lib/page/site-nav.ts), so moving between sections keeps the period
- * being looked at. On a phone only the four primary tabs and More show until
- * More is pressed, on every page, so the row never changes shape or wraps. When
- * the current section is one of the folded tabs, More takes its name and the
- * lit style instead. The rest stay in the markup, hidden, so the list is the
- * same one from `sm` up.
+ * filter (see lib/page/site-nav.ts). On a phone only the four primary tabs and
+ * More show until More is pressed, so the row never changes shape; when the
+ * current section is a folded tab, More takes its name and the lit style. The
+ * rest stay in the markup, hidden.
  * @param props - Component props.
  * @param props.params - The current query params, or empty before they are read.
  * @returns The links.

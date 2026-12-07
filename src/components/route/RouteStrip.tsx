@@ -124,13 +124,12 @@ export interface RouteStripProps {
 }
 
 /**
- * The route diagram: version chips, the strip laid out once as a single column and once as two
- * (switched by CSS, so the server HTML is right for the width and nothing re-lays out on
- * hydration), the key, and the minor versions listed underneath. The page's direction chip dims
- * the other direction through `data-dir`, so nothing is redrawn and no stop moves; a version chip
- * swaps in that version's figures and greys out what it doesn't use. The picked version is kept
- * in the URL as `ver`, so Back from a page opened off the route returns to it. The day's closures and detours
- * bend strands round the stops they touch, and are named in notes under the key.
+ * The route diagram: version chips, the strip laid out once as one column and once as two (switched
+ * by CSS, so the server HTML fits the width), the key, and the minor versions beneath. The page's
+ * direction chip dims the other direction through `data-dir`, so nothing is redrawn; a version chip
+ * swaps in that version's figures. The picked version is kept in the URL as `ver`, so Back returns
+ * to it. The day's closures and detours bend strands round the stops they touch, named in notes
+ * under the key.
  * @param props - See {@link RouteStripProps}.
  * @param props.strip - The strip.
  * @param props.split - The day's figures, or null.

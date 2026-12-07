@@ -30,12 +30,10 @@ export function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | nu
 export type HeadStart<T> = { settled: true; value: T } | { settled: false };
 
 /**
- * Give a promise a short head start before choosing how to render it. A component
- * that awaits a promise always streams in its own later chunk, even when the
- * promise has already settled, so a cached read rendered that way still pops in
- * after the content around it. Render a settled value in place and stream only
- * what is still running. Unlike {@link settleWithin}, a value of null still counts
- * as settled. A rejection inside the head start rejects, so pass a caught promise.
+ * Give a promise a short head start before choosing how to render it. A component awaiting a promise
+ * always streams in a later chunk even when settled, so a settled value is rendered in place and only
+ * running work streams. Unlike {@link settleWithin}, a null value still counts as settled. A rejection
+ * inside the head start rejects, so pass a caught promise.
  * @param promise - The work, already started.
  * @param ms - The head start, in milliseconds; 0 still lets an already-settled promise through.
  * @returns The value once settled in time, or `{ settled: false }` with the promise still running.

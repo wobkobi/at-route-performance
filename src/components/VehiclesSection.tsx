@@ -141,11 +141,10 @@ export function startVehicleCounts(
 
 /**
  * The two vehicle cards, one for the page's window and one since the archive
- * began, under the page's mode, school and time-of-day filters, then the train
- * note. With a part of the day set, both count only vehicles on runs due in
- * those hours, and both eyebrows name them. Each card waits at most
- * {@link VEHICLE_COUNT_WAIT_MS} for its count; a failed count shows the same line. A count
- * cut off by the wait runs on after the response (`after`) to fill the day caches.
+ * began, under the page's filters, then the train note. With a part of the day
+ * set, both count only vehicles on runs due in those hours. Each card waits at
+ * most {@link VEHICLE_COUNT_WAIT_MS} for its count; one cut off by the wait
+ * runs on after the response (`after`) to fill the day caches.
  * @param props - Component props.
  * @param props.range - The window the page shows.
  * @param props.label - How the window is named on its card ("Today", a date, a week).

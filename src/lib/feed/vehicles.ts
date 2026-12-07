@@ -233,12 +233,9 @@ export interface FleetEntry {
 }
 
 /**
- * Read the vehicle-locations feed once for the realtime ingest. The trip map
- * tags arrival rows so the trip boards can name the vehicle instead of "unknown
- * bus" - the tripupdates feed that ingest reads does not carry vehicle, so this
- * join (by trip_id, the same one the live map uses) is the source. The readings
- * feed the off-route check (see lib/off-route.ts). Uncached: the ingest wants
- * the snapshot at its own moment.
+ * Read the vehicle-locations feed once for the realtime ingest. The trip map tags arrival rows with the
+ * vehicle, since the tripupdates feed carries none, and the readings feed the off-route check
+ * (see lib/off-route.ts). Uncached: the ingest wants the snapshot at its own moment.
  * @returns The trip map and the positioned readings.
  */
 export async function fetchVehicleSnapshot(): Promise<VehicleSnapshot> {
@@ -335,30 +332,12 @@ async function fetchLiveEntry(): Promise<LiveEntry> {
 }
 
 /**
- * Cached snapshot of all live vehicles (120s TTL). The cache is shared across
- * all viewers and requests so the upstream AT feed is hit at most once per
- * 120s window regardless of concurrent viewers - capping page-render vehicle
- * calls at ~10,000/week. Combined with the realtime ingest's own uncached
- * calls (10,080/week fixed) and service-alert calls (2,016/week), total stays
- * comfortably under AT's 35,000 calls/week quota. Filter by route at the call
- * site.
- *
- * The age filter ({@link currentPositions}) runs on every read, after the cache
- * answers, rather than inside {@link queryLiveVehicles}. The Data Cache is
- * file-backed and outlives restarts, so an entry it keeps serving past its
- * window (a revalidation that keeps failing, or a feed that answers with a
- * frozen snapshot) would otherwise pin the map to old positions; filtering
- * against this read's clock empties the map instead.
- *
- * The Data Cache is stale-while-revalidate: the first read after its window
- * gets the old entry back while the refresh runs behind it. At night, with
- * reads minutes apart, that entry is often over the age limit, so the filter
- * would empty it and the CDN would hold the empty answer for every reader.
- * The entry carries the time it was fetched, and once that is past
- * {@link STALE_ENTRY_MS} the feed is read directly instead. The entry's own
- * age is the test rather than its positions', so an entry cached empty or
- * without timestamps is caught too. The direct read is held for 60s in
- * process, so a run of quiet-spell reads costs one extra upstream call.
+ * Cached snapshot of all live vehicles (120s TTL), shared across viewers so the AT feed is hit at most
+ * once per window, within the weekly call quota. Filter by route at the call site. The age filter
+ * ({@link currentPositions}) runs after the cache answers, not inside {@link queryLiveVehicles}, because
+ * the file-backed Data Cache outlives restarts and would otherwise pin the map to old positions. Once the
+ * entry's fetch time is past {@link STALE_ENTRY_MS}, the feed is read directly and held 60s in process,
+ * so stale-while-revalidate cannot make the CDN hold an empty answer.
  * @returns The vehicles whose position is recent, and the newest position
  *   before that filter (epoch seconds, or null), so a reader can say how far
  *   behind the feed is even when every position has aged off.

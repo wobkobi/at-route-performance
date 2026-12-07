@@ -27,20 +27,10 @@ const ALIGN_CLASS = {
 } as const;
 
 /**
- * Text with an explanation a reader can reach on any device: shown on hover, on
- * keyboard focus and on tap, and tied to the text with `aria-describedby` so a
- * screen reader reads it too. A bare `title` does none of that on a phone.
- *
- * The trigger is a real button, so a Hint must never sit inside a link; for
- * text inside a whole-row link, explain it in a key under the list instead.
- * Taps open rather than toggle: on desktop a click lands after the focus that
- * already opened it, so a toggle would shut it straight away.
- *
- * Per WCAG 1.4.13 the tooltip can itself be hovered (a strip under it bridges
- * the gap to the text, so the mouse can cross without closing it), and Escape
- * dismisses it from anywhere while it shows, hover included.
- * The mouse hover is tracked in state rather than a CSS `:hover`, so Escape can
- * hide a hovered tooltip until the mouse leaves and comes back.
+ * Text with an explanation shown on hover, focus and tap, tied by
+ * `aria-describedby`. The trigger is a button, so a Hint must never sit inside
+ * a link. Hover lives in state rather than CSS so Escape can hide a hovered
+ * tooltip (WCAG 1.4.13).
  * @param props - Component props.
  * @param props.hint - The explanation.
  * @param props.children - The text it explains.

@@ -85,23 +85,11 @@ export function flagsDueBefore<T extends Pick<FlagRow, "tripId" | "startTime">>(
 }
 
 /**
- * The aggregation that gathers each trip's real readings at its opening and last stops for
- * one service day. Bounded by the day's scan window (the day plus the run tail) and matched on
- * the stamped service date, so a run crossing the boundary hour is read whole and once. Only
- * trips whose TripMeta carries stop ends survive; the rest are readings at stops in between,
- * dropped on the server so the reply stays small.
- *
- * The read keeps only readings whose time has passed: the window stops at
- * {@link judgingCutoff}, and each reading's `actualAt` must be before `now`. Ingest stores
- * AT's predicted time at every stop the vehicle has not reached yet, including stops whose
- * scheduled time is already behind it, and judging an unfinished window on a prediction would
- * count a guess. This covers today and, until the run tail ends three hours past the
- * boundary, yesterday's tail too; once the scan window has passed, as it has by the nightly
- * run, the clip changes nothing.
- *
- * A day the ghost pass has not reached yet gets the same stand-ins the boards use: the
- * magnitude guard and the per-run level rule (see {@link unclassifiedRunLevelStages}), so a
- * bus filed under another run's trip id does not judge that run's ends.
+ * The aggregation that gathers each trip's real readings at its opening and last stops for one
+ * service day. It matches on the stamped service date so a run crossing the boundary hour is read
+ * once, and drops trips without TripMeta stop ends server-side. Only readings already past count:
+ * the window stops at {@link judgingCutoff} and `actualAt` must precede `now`, since ingest stores
+ * predictions. A day the ghost pass has not reached gets the {@link unclassifiedRunLevelStages}.
  * @param date - Service date (`YYYY-MM-DD`).
  * @param now - The present, injectable for tests.
  * @param classified - Whether the day's ghost pass has run.
@@ -157,12 +145,9 @@ export function tripEndsPipeline(
 }
 
 /**
- * Tally each route's trips. A trip that never ran or was cut short counts once, as a
- * cancellation, whatever it recorded before the flag; a reinstated one is judged like any other.
- * A cancellation counts only when its trip has stop ends, the same test the running trips pass
- * in {@link tripEndsPipeline}: a trip with none could never have been judged had it run, so
- * counting its cancellation would add a failure with no matching success. The trip is still
- * left out of the judged runs either way.
+ * Tally each route's trips. A trip that never ran or was cut short counts once, as a cancellation;
+ * a reinstated one is judged like any other. A cancellation counts only when its trip has stop ends,
+ * the same test as {@link tripEndsPipeline}, so it never adds a failure with no matching success.
  * @param trips - The day's trips with their end readings.
  * @param flags - The day's cancellation flags with their stages.
  * @param judgeable - Ids of the flagged trips whose TripMeta carries stop ends.

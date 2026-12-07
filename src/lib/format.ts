@@ -63,15 +63,9 @@ const NON_UNIT: [number, number][] = [
 ];
 
 /**
- * A share as an everyday fraction ("about 2 in 5", "about 3 in 4"), so a note
- * says how often a rider meets it rather than restating the percentage.
- *
- * Works on the smaller side of the split (the share, or what is left of it past
- * half), picks the fraction nearest by relative error, and turns it back round
- * for a share over half: 75% is 1 in 4 left over, so "3 in 4". Relative error
- * keeps a small share honest (3% is "1 in 30", not "1 in 20"); a tie goes to the
- * smaller denominator, so 45% reads "1 in 2" rather than "2 in 5". A large share
- * takes only the denominators people say, so 92% is "9 in 10", not "11 in 12".
+ * A share as an everyday fraction ("about 2 in 5"). Works on the smaller side of the split and flips
+ * back for a share over half. The nearest fraction is picked by relative error, a tie goes to the
+ * smaller denominator, and a large share takes only the denominators people say (92% is "9 in 10").
  * @param pct - The share, 0-100.
  * @returns The phrase; "nearly all" over 99%, null under 1%, where "1 in 150"
  *   reads as more precise than the share it came from.
@@ -138,14 +132,10 @@ function durationParts(total: number): string[] {
 }
 
 /**
- * Render a signed schedule deviation as a human string with no decimals.
- * Negative is early, positive is late; zero components are dropped.
- *
- * The site-wide rule: a single trip's verdict at one stop (the trip line, a
- * live vehicle) passes `mode`, so inside the mode's on-time window it reads "on
- * time". An average passes `thresholdSec: 0` and always names its distance
- * ("2m late"), coloured by the band it falls in, since "on time" over a mean of
- * late and early arrivals would hide how far off they were.
+ * Render a signed schedule deviation as a human string with no decimals; negative is early, positive
+ * late, zero components dropped. A single trip's verdict passes `mode`, so inside its on-time window it
+ * reads "on time". An average passes `thresholdSec: 0` and always names its distance, since "on time"
+ * would hide how far off a mean of late and early arrivals was.
  * @param sec - Signed deviation in seconds (negative early, positive late).
  * @param options - On-time rule: a `mode` (asymmetric on-time window) or a
  *   symmetric `thresholdSec`; below it the value reads "on time".
@@ -227,24 +217,15 @@ export const OFF_SCHEDULE_BAR_CLASS: Record<OffScheduleTone, string> = {
 };
 
 /**
- * The value a board ranked by average absolute deviation prints for one row.
- * Always a distance: a run 2m late inside the on-time window reads "2m late" in
- * the on-time colour, never the bare words "on time", or a board sorted "Most
- * off" would list rows whose value names no distance at all. The figure is
- * always the absolute average the board ranks by, so the column reads in
- * descending order: a row that ran mostly one way (see
- * {@link isConsistentlyLateOrEarly}) carries that direction ("5m 15s early"),
- * and a mixed one, whose signed average is largely cancelled out, reads "5m 10s off".
+ * The value a board ranked by average absolute deviation prints for one row. Always a distance, never
+ * the bare words "on time". A row that ran mostly one way (see {@link isConsistentlyLateOrEarly}) carries
+ * that direction, a mixed one reads "off".
  * @param signedSec - Signed average deviation in seconds, or null when unknown.
- * @param absSec - Average absolute deviation in seconds, or null to fall back
- *   to the signed value's magnitude.
+ * @param absSec - Average absolute deviation in seconds, or null to use the signed magnitude.
  * @param mode - Route mode, for the on-time window behind the colour.
  * @param options - Formatting options.
- * @param options.toneBy - What the colour reports. "band" (the default) bands
- *   the average against the on-time window, as a map pin does. "direction"
- *   reports only which way the row leaned, for a board ranked "Most
- *   off-schedule": an average inside the window can still hide half its
- *   arrivals running over 5m late, so an on-time colour there misleads.
+ * @param options.toneBy - What the colour reports: "band" (default) bands the average against the
+ *   on-time window; "direction" reports only which way the row leaned, for "Most off-schedule" boards.
  * @returns The text and its tone; the unknown dash when neither figure exists.
  */
 export function offScheduleValue(

@@ -278,12 +278,11 @@ export function feedMarks(
 }
 
 /**
- * The stretches a run left its road over. Each reading is held to
- * `confirmedDetour`'s rule (moved on from the reading before it, after the run's
- * first arrival, and before at least {@link MIN_ARRIVALS_AFTER} more), and readings with no arrival between them
- * form one stretch, which needs {@link MIN_SIGHTINGS} of them. Its ends are the
- * last arrival before its first reading and the first after its last: on the 22
- * Sep detours the stops in between recorded no arrivals at all.
+ * The stretches a run left its road over. Each reading is held to `confirmedDetour`'s rule (moved on
+ * from the reading before it, after the run's first arrival, and before at least
+ * {@link MIN_ARRIVALS_AFTER} more), and readings with no arrival between them form one stretch
+ * needing {@link MIN_SIGHTINGS}. Its ends are the last arrival before its first reading and the
+ * first after its last.
  * @param run - The run.
  * @returns The stretches, in time order.
  */
@@ -495,25 +494,10 @@ function copyRow(row: Closure): Closure {
 /**
  * Fold one poll's evidence into the rows.
  *
- * Alerts: each stint in force opens a row from the stint's start, or keeps its
- * row up to date; a row whose stint is gone ends now. A stint the feed dropped
- * for a poll reopens its row rather than starting another.
- *
- * Skips: the first run AT marks as skipping a stop one way opens a suspected
- * row; {@link TREND_RUNS} runs within {@link TREND_WINDOW_SEC} confirm it;
- * {@link CLEAR_RUNS} runs timed there since end it at the first of them.
- *
- * Detours seen: the same, for runs that left their road over the same stretch
- * one way ({@link excursions}), cleared by runs that drove it on route.
- *
- * Announced detours: a run that left its road on the route counts for the
- * alert, and {@link CLEAR_RUNS} runs since timed on route at its stops mark it
- * disputed. It stays open: the alert ends it, not the runs.
- *
- * A suspected row with no run for {@link TREND_WINDOW_SEC} ends at its last run,
- * and any seen or skipped row with no evidence either way for
- * {@link STALE_SEC} ends at its last. A run already counted by a row that has
- * ended never opens another.
+ * Alerts open, update or end rows with their stints. A skip opens a suspected row, {@link TREND_RUNS}
+ * runs within {@link TREND_WINDOW_SEC} confirm it and {@link CLEAR_RUNS} timed runs end it; seen
+ * detours ({@link excursions}) follow the same rule. Rows with no evidence for {@link STALE_SEC} end
+ * at their last run, and a run counted by an ended row never opens another.
  * @param input - The rows and this poll's evidence.
  * @returns The rows that are new (`id` null) or changed.
  */

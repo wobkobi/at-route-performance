@@ -107,14 +107,9 @@ function VerdictScale(): JSX.Element {
 /**
  * The verdict panel: the word, the count and average it sits on, and the
  * three-band bar the word is read off. A window with no on-time share prints no
- * word, no bar, and says which kind of nothing it was.
- *
- * The panel shares the strip's grid from `lg:` up (four columns, or five with the
- * trip punctuality figure), the word over the first two columns and the sentence
- * over the rest, so the sentence starts on the same line as the third figure below
- * it, with the bar across them all beneath. Stacked, the largest element on the
- * site left two thirds of its own width empty; pushed to the far right, the
- * sentence floated with nothing tying it back to the word it describes.
+ * word or bar and says which kind of nothing it was. From `lg:` up the panel
+ * shares the strip's grid, so the sentence starts on the same line as the third
+ * figure below it.
  * @param props - Component props.
  * @param props.data - Aggregated totals for the window.
  * @param props.breakdown - The on-time split behind the popover.
@@ -225,12 +220,10 @@ function VerdictPanel({
 
 /**
  * Render the fleet KPI strip (arrivals, on-time share, average off-schedule,
- * cancellations, routes, and AT's trip punctuality when given).
- * The on-time and "off by" cards open a punctuality breakdown on click, so a
- * near-zero net average does not look at odds with the on-time share. With
- * `verdict`, the on-time share leads as a word above the other figures (four, or
- * five with trip punctuality), which sit two by two on a phone, the fifth across
- * the full width.
+ * cancellations, routes, and AT's trip punctuality when given). The on-time and
+ * "off by" cards open a punctuality breakdown, so a near-zero net average does
+ * not look at odds with the on-time share. With `verdict`, the on-time share
+ * leads as a word above the other figures.
  * @param props - Component props.
  * @param props.data - Aggregated totals for the window.
  * @param props.verdict - Lead with the verdict panel.

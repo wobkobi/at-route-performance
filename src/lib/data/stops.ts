@@ -28,14 +28,10 @@ import { type DateRange, padScanRange, serviceDatesInRange } from "@/lib/time/se
 import type { RouteRow, RouteSummary, StopStats } from "@/types/api";
 
 /**
- * The other parents AT publishes for the same place as this station, so the page
- * can link them. Auckland's interchanges are several parents - Manukau is a bus
- * station, a station and a train station - and {@link stationId} keeps them
- * apart on purpose, so without a link a reader on one has no way to the others.
- *
- * The whole 144-parent map is derived under one cache key rather than one entry
- * per station: the derivation needs every parent to find any one station's
- * neighbours, so a per-station key would read the same rows 144 times over.
+ * The other parents AT publishes for the same place as this station, so the page can link them.
+ * Auckland's interchanges are several parents that {@link stationId} keeps apart on purpose. The
+ * whole parent map is derived under one cache key, since finding any one station's neighbours needs
+ * every parent.
  * @param id - The canonical stop id from a link.
  * @returns The place and its other parents, or null for a stop with no siblings.
  */
@@ -90,15 +86,10 @@ export async function getStationSiblings(id: string): Promise<StationSiblings | 
 
 /** A canonical stop resolved to its underlying platform ids + display position. */
 /**
- * A stop's name alone, for a caller that needs to say which stop it is without
- * measuring it.
- *
- * `generateMetadata` used {@link getStopStats} for this, which costs a
- * day-scoped aggregation over every arrival at every platform, and a
- * `resolveShownDay` database read before it to settle which day to aggregate -
- * all in front of the document head, for one string. The name does not depend on
- * the day, so this reads only the stop, and the entry it hits is the day-long
- * one the page itself already warms.
+ * A stop's name alone, for a caller that needs to identify the stop without measuring it. The name
+ * does not depend on the day, so this reads only the stop (the day-long entry the page already
+ * warms), where {@link getStopStats} costs a day-scoped aggregation over every platform's arrivals
+ * plus a `resolveShownDay` read.
  * @param id - The canonical stop id from a link (raw stop id or `station:` id).
  * @returns The stop's display name, or null when no such stop exists.
  */
@@ -130,13 +121,10 @@ interface StopGroup {
 }
 
 /**
- * Resolve a (possibly station-collapsed) stop id to its underlying platform ids
- * and a display name/position, the way {@link routeIdsForSlug} resolves a route
- * slug. A `station:` id expands to every platform of that station; a plain id
- * resolves to itself. Returns null when no such stop exists.
- *
- * The platform ids this returns are what let the stop page match AT's service
- * alerts and scheduled departures, both of which key off raw GTFS stop ids.
+ * Resolve a (possibly station-collapsed) stop id to its underlying platform ids and a display
+ * name/position, as {@link routeIdsForSlug} does for a route slug. A `station:` id expands to every
+ * platform; a plain id resolves to itself. The platform ids let the stop page match AT's alerts and
+ * departures, which key off raw GTFS stop ids.
  * @param id - The canonical stop id from a link (raw stop id or `station:` id).
  * @returns The resolved group, or null when unknown.
  */

@@ -57,13 +57,10 @@ import Link from "next/link";
 import { type JSX, Suspense } from "react";
 
 /**
- * LIVE badge for one row, resolved from the shared live-vehicle set.
- *
- * The set is passed in unresolved and awaited here, one small boundary per row,
- * so the board itself renders from rows that are already in hand. Awaited a
- * level up it would put the sort chips and the page links behind AT's realtime
- * call: every sort or page click is a server navigation, so the controls that
- * triggered it would vanish into a skeleton until AT answered.
+ * LIVE badge for one row, resolved from the shared live-vehicle set. The set is
+ * passed in unresolved and awaited here, one boundary per row: awaited a level
+ * up, every sort or page click would swap the controls for a skeleton until
+ * AT's realtime call answered.
  * @param props - Component props.
  * @param props.tripId - The row's trip id.
  * @param props.liveTripIds - Trip ids currently broadcasting a position.
