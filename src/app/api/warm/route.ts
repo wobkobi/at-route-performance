@@ -31,12 +31,26 @@ import { after, NextResponse } from "next/server";
 const PAGE_CONCURRENCY = 3;
 
 /**
+ * Where this server reaches itself. The scheduler runs in another TrueNAS app
+ * and calls through the NAS's published port, so the request's own origin
+ * would send every page render out through the host and back; the container's
+ * loopback on `PORT` (set in the image) stays inside it. Without `PORT`, as
+ * under `next dev`, the request's origin is used.
+ * @param request - The cron request.
+ * @returns The origin to fetch warmed pages from.
+ */
+function selfOrigin(request: Request): string {
+  const port = process.env.PORT;
+  return port ? `http://127.0.0.1:${port}` : new URL(request.url).origin;
+}
+
+/**
  * Render each warmed page once, so its data reads land in the Data Cache under
  * the keys a reader's request will look up. Invoked via `after` so the 202 is
  * sent first: the scheduler stops waiting at 150s, and a cold run of every
  * page can take longer. A failed page is logged and skipped, never retried,
  * since the next reader fills it anyway.
- * @param origin - The site's own origin, taken from the cron request.
+ * @param origin - This server's own origin, from {@link selfOrigin}.
  * @param yesterday - The most recently completed service date (`YYYY-MM-DD`).
  */
 async function warmPages(origin: string, yesterday: string): Promise<void> {
@@ -92,7 +106,7 @@ export async function POST(request: Request): Promise<NextResponse> {
           // Both directions: that is what every card and the board's own default read.
           cachedStopBoardOfDay(yesterday, null, "exclude", null, PERIOD_REVALIDATE),
         ]);
-    after(() => warmPages(new URL(request.url).origin, yesterday));
+    after(() => warmPages(selfOrigin(request), yesterday));
     return NextResponse.json(
       {
         date: yesterday,

@@ -1,6 +1,6 @@
 {
   "name": "at-route-performance",
-  "version": "2.64.6",
+  "version": "2.65.0",
   "private": true,
   "type": "module",
   "scripts": {

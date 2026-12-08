@@ -1,8 +1,16 @@
 // tests/scripts/scheduler.test.ts
 // The self-hosted scheduler's clock: Auckland wall time to instants, the two
-// daylight-saving days, which jobs a tick fires, and the warning a held poll logs.
+// daylight-saving days, which jobs a tick fires, where each is sent, and the
+// warning a held poll logs.
 import { describe, expect, it } from "vitest";
-import { dailyDue, dueJobs, heldWarning, localClock, wallToInstant } from "../../scripts/scheduler";
+import {
+  dailyDue,
+  dueJobs,
+  heldWarning,
+  jobOrigin,
+  localClock,
+  wallToInstant,
+} from "../../scripts/scheduler";
 
 const MIN = 60_000;
 /**
@@ -174,5 +182,23 @@ describe("heldWarning", () => {
     expect(heldWarning(AT, JSON.stringify({ started: true }))).toBeNull();
     expect(heldWarning(AT, "not json")).toBeNull();
     expect(heldWarning(AT, "null")).toBeNull();
+  });
+});
+
+describe("jobOrigin", () => {
+  const origins = { collector: "http://collector:3000", site: "http://10.0.0.53:3010" };
+
+  it("sends the cache warm to the public site", () => {
+    expect(jobOrigin(WARM, origins)).toBe(origins.site);
+  });
+
+  it("sends every ingest job to the collector", () => {
+    for (const path of ["/api/ingest/at", SYNC, SHAPES, AGGREGATE, CLEANUP]) {
+      expect(jobOrigin(path, origins)).toBe(origins.collector);
+    }
+  });
+
+  it("sends an unknown path to the collector", () => {
+    expect(jobOrigin("/api/other", origins)).toBe(origins.collector);
   });
 });
