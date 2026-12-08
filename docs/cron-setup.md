@@ -1,8 +1,18 @@
 # Scheduled ingest
 
-The ingest endpoints are triggered by the `scheduler` service in `docker/compose.yaml`, which runs
-`scripts/scheduler.ts` from the same image as the site. It POSTs each endpoint over the compose
-network (`APP_URL`, default `http://website:3000`), so the scheduled traffic never leaves the host.
+The ingest endpoints are triggered by the `scheduler` service in `docker/collector.yaml`, which runs
+`scripts/scheduler.ts` from the same image as the site. `docker/collector.yaml` is its own TrueNAS
+app, separate from the website's `docker/compose.yaml`, so stopping, updating or crashing the
+website never stops collection. Scheduled traffic never leaves the host:
+
+- Every ingest job goes to the `collector` service in the same app (`APP_URL`, default
+  `http://collector:3000`), a copy of the app with no published port. The nightly jobs' memory peaks
+  stay out of the site.
+- The cache warm (`/api/warm`) goes to the website through its host port on the NAS (`WARM_URL`,
+  `http://10.0.0.53:3010`), because it fills the cache of whichever server answers it.
+
+Both apps run the same image, and each pulls it only when that app is updated, so a release that
+changes the ingest needs the collector app updated as well.
 
 ## Auth
 

@@ -2,6 +2,10 @@
 # Apps > Discover Apps > Custom App (Install via YAML) as app "at-route-performance".
 # Secrets live in the site's .env, not here; the Cloudflare Tunnel is its own
 # TrueNAS app (cloudflared-at-route-performance) pointed at host port 3010.
+#
+# The public site only. Data collection is a separate TrueNAS app
+# (docker/collector.yaml), so stopping, updating or crashing this one never
+# stops collection.
 
 services:
   website:
@@ -38,15 +42,12 @@ services:
     volumes:
       # Next's data cache, and the build the CDN was last purged for.
       - /mnt/ssd/ssd/apps/at-route-performance/cache:/app/.next/cache
-      # Realtime batches held while the database is down (SPOOL_DIR).
-      - /mnt/ssd/ssd/apps/at-route-performance/spool:/data/spool
     deploy:
       resources:
         limits:
-          # Pages run in ~140 MB under a 256 MB cap, but the nightly shapes job
-          # (02:10) unzips AT's GTFS feed in memory and peaks at 400-850 MB. It
-          # runs inside this container, so an OOM kill there takes the site down.
-          memory: 1G
+          # Pages run in ~140 MB; the nightly jobs that peak far higher run in
+          # the collector.
+          memory: 512M
     # The image has no wget, so node does the probe. robots.txt rather than
     # /api/health: it is static, so a database outage or a stalled feed (both
     # answer 503 there) does not restart the site, which would fix neither.
@@ -62,26 +63,3 @@ services:
       timeout: 10s
       start_period: 15s
       retries: 3
-
-  # The ingest scheduler: POSTs the ingest endpoints on schedule, in Auckland
-  # time, over this app's own network. Reads CRON_SECRET from the same .env.
-  scheduler:
-    image: ghcr.io/wobkobi/at-route-performance:latest
-    pull_policy: always
-    restart: unless-stopped
-    command: ["node", "--disable-warning=ExperimentalWarning", "scheduler.ts"]
-    env_file: /mnt/ssd/ssd/apps/at-route-performance/.env
-    environment:
-      APP_URL: http://website:3000
-    read_only: true
-    security_opt: [no-new-privileges:true]
-    cap_drop: [ALL]
-    deploy:
-      resources:
-        limits:
-          memory: 128M
-    healthcheck:
-      disable: true
-    depends_on:
-      website:
-        condition: service_healthy

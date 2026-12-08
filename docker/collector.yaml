@@ -1,0 +1,84 @@
+# AT Route Performance's data collection on TrueNAS SCALE: paste into Apps >
+# Discover Apps > Custom App (Install via YAML) as app "at-route-collector".
+# A separate app from the website (docker/compose.yaml), so stopping, updating
+# or crashing the website never stops collection, and the nightly jobs' memory
+# peaks stay away from the pages. Reads the same .env as the website.
+#
+# Both apps run the same image. An app only pulls a new image when it is
+# updated itself, so after a release that changes the ingest, update this app
+# as well as the website.
+
+services:
+  # The app itself, serving only the scheduler's ingest POSTs. No ports, so the
+  # tunnel cannot reach it.
+  collector:
+    image: ghcr.io/wobkobi/at-route-performance:latest
+    pull_policy: always
+    restart: unless-stopped
+    env_file: /mnt/ssd/ssd/apps/at-route-performance/.env
+    environment:
+      # Only the website purges the CDN on a new build; without the token the
+      # purge is skipped here.
+      CF_API_TOKEN: ""
+    read_only: true
+    # Nothing reads this container's Data Cache, so it needs no volume.
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000,gid=1000
+      - /app/.next/server/route-cache:uid=1000,gid=1000
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    # The LAN route to the database: on the NAS, db.wobkobi.com resolves to the
+    # public IP, and 10.0.0.53 is where at-mongodb publishes 27019. See the
+    # longer note in docker/compose.yaml.
+    extra_hosts:
+      - "db.wobkobi.com:10.0.0.53"
+    volumes:
+      # Realtime batches held while the database is down (SPOOL_DIR).
+      - /mnt/ssd/ssd/apps/at-route-performance/spool:/data/spool
+    deploy:
+      resources:
+        limits:
+          # The nightly shapes job (02:10) unzips AT's GTFS feed in memory and
+          # peaks at 400-850 MB.
+          memory: 1G
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/robots.txt').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
+
+  # The ingest scheduler: POSTs the ingest endpoints to the collector over this
+  # app's network, and the 04:10 cache warm to the website through its host
+  # port on the NAS, on schedule in Auckland time. Reads CRON_SECRET from the
+  # same .env.
+  scheduler:
+    image: ghcr.io/wobkobi/at-route-performance:latest
+    pull_policy: always
+    restart: unless-stopped
+    command: ["node", "--disable-warning=ExperimentalWarning", "scheduler.ts"]
+    env_file: /mnt/ssd/ssd/apps/at-route-performance/.env
+    environment:
+      APP_URL: http://collector:3000
+      # The website is another app, so it is reached by the NAS's LAN address
+      # and published port. A down website fails only the warm.
+      WARM_URL: http://10.0.0.53:3010
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    healthcheck:
+      disable: true
+    depends_on:
+      collector:
+        condition: service_healthy

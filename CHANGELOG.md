@@ -32,6 +32,23 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.65.0] - 2026-12-09
+
+### Added
+
+- Data collection now runs as a separate app on the server, apart from the public website. When the
+  site went down on 8 December it took collection with it and about 13 hours of readings were lost;
+  now the site can be stopped, updated or crash without losing any data. The nightly map-shapes job,
+  the one that uses the most memory, also moves out of the website, so it can no longer crash the
+  site.
+
+## [2.64.6] - 2026-12-09
+
+### Changed
+
+- Updated Next.js (16.4.6 to 16.5.1), Puppeteer (25 to 26, used only by the deploy checks) and the
+  lint, formatting and build tools to their latest releases. Nothing changes on the site.
+
 ## [2.64.5] - 2026-12-08
 
 ### Changed

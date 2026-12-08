@@ -1,11 +1,16 @@
 // scripts/scheduler.ts
 // The ingest scheduler: POSTs each ingest endpoint on its schedule, in Auckland
 // local time, with the CRON_SECRET bearer. Runs as its own container from the
-// app image (`node scheduler.ts`, Node strips the types) and talks to the app
-// over the compose network, so the ingest never leaves the NAS.
+// app image (`node scheduler.ts`, Node strips the types), and its requests
+// never leave the NAS. Ingest jobs go to the collector, a copy of the app in a
+// separate TrueNAS app from the website that the tunnel cannot reach, so the
+// public site going down never stops collection. Only the cache warm goes to
+// the site, through its host port.
 // Node builtins only: the runtime image has no node_modules for it to import.
 //
-// Env: APP_URL (default http://website:3000), CRON_SECRET (required).
+// Env: APP_URL (collector, default http://collector:3000), WARM_URL (public
+// site, default http://10.0.0.53:3010, the NAS's LAN address and the site's
+// published port), CRON_SECRET (required).
 
 import { pathToFileURL } from "node:url";
 
@@ -22,6 +27,11 @@ export interface Job {
   every?: number;
   /** Fires once a day at this Auckland wall-clock time, "HH:MM". */
   at?: string;
+  /**
+   * Sent to the public site instead of the collector. Only the cache warm: it
+   * fills the Data Cache of whichever server answers, and readers hit the site.
+   */
+  site?: true;
 }
 
 /**
@@ -35,7 +45,7 @@ export const JOBS: readonly Job[] = [
   { path: "/api/ingest/gtfs/shapes", at: "02:10" },
   { path: "/api/ingest/aggregate", at: "02:30" },
   { path: "/api/ingest/cleanup", at: "03:00" },
-  { path: "/api/warm", at: "04:10" },
+  { path: "/api/warm", at: "04:10", site: true },
 ];
 
 /**
@@ -194,6 +204,34 @@ export function dueJobs(now: number, fired: Map<string, number>): string[] {
   return out;
 }
 
+/** Where the scheduler sends jobs: the collector, and the public site. */
+export interface Origins {
+  collector: string;
+  site: string;
+}
+
+/**
+ * The origin a job is POSTed to: the site for a job marked `site`, the collector
+ * for everything else, including a path not in {@link JOBS}.
+ * @param path - The endpoint path.
+ * @param origins - The collector and site origins.
+ * @returns The origin, without a trailing slash.
+ */
+export function jobOrigin(path: string, origins: Origins): string {
+  return JOBS.find((j) => j.path === path)?.site ? origins.site : origins.collector;
+}
+
+/**
+ * Read an origin from the environment, falling back to `fallback`, with any
+ * trailing slashes stripped so the path joins cleanly.
+ * @param value - The environment value, if set.
+ * @param fallback - The compose-network default.
+ * @returns The origin.
+ */
+function origin(value: string | undefined, fallback: string): string {
+  return (value || fallback).replace(/\/+$/, "");
+}
+
 /**
  * The warning line for a 200 that still held writes back. A poll that finds the
  * database down spools its rows and answers 200, so the status line alone reads
@@ -220,7 +258,7 @@ export function heldWarning(path: string, body: string): string | null {
 /**
  * POST one endpoint and log how it went. Never throws: a failed job is a log
  * line, and the loop carries on.
- * @param appUrl - The app's origin.
+ * @param appUrl - The origin of the server that runs the job.
  * @param secret - The CRON_SECRET bearer.
  * @param path - The endpoint path.
  */
@@ -251,7 +289,10 @@ async function fire(appUrl: string, secret: string, path: string): Promise<void>
  * poll never delays the next tick.
  */
 function main(): void {
-  const appUrl = (process.env.APP_URL ?? "http://website:3000").replace(/\/+$/, "");
+  const origins: Origins = {
+    collector: origin(process.env.APP_URL, "http://collector:3000"),
+    site: origin(process.env.WARM_URL, "http://10.0.0.53:3010"),
+  };
   const secret = process.env.CRON_SECRET;
   if (!secret) {
     console.error("CRON_SECRET is not set; refusing to start.");
@@ -266,10 +307,13 @@ function main(): void {
   const untilNextMinute = (): number => MINUTE_MS - (Date.now() % MINUTE_MS) + 500;
   /** Fire what is due, then schedule the next tick. */
   const tick = (): void => {
-    for (const path of dueJobs(Date.now(), fired)) void fire(appUrl, secret, path);
+    for (const path of dueJobs(Date.now(), fired))
+      void fire(jobOrigin(path, origins), secret, path);
     setTimeout(tick, untilNextMinute());
   };
-  console.log(`Scheduler up: ${JOBS.length} jobs against ${appUrl}, ${TZ} time.`);
+  console.log(
+    `Scheduler up: ${JOBS.length} jobs, ingest to ${origins.collector}, warm to ${origins.site}, ${TZ} time.`,
+  );
   setTimeout(tick, untilNextMinute());
   process.on("SIGTERM", () => process.exit(0));
 }
