@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.64.6] - 2026-12-09
+
+### Changed
+
+- Updated Next.js (16.4.6 to 16.5.1), Puppeteer (25 to 26, used only by the deploy checks) and the
+  lint, formatting and build tools to their latest releases. Nothing changes on the site.
+
 ## [2.64.5] - 2026-12-08
 
 ### Changed
