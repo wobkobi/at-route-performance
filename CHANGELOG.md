@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.66.1] - 2026-12-09
+
+### Fixed
+
+- The live map showed no vehicles after the data was wiped: it hides any vehicle whose trip has no
+  collected history (its trip page would be empty), and with nothing collected that was every
+  vehicle. While nothing at all has been collected, the map now draws them all.
+
 ## [2.66.0] - 2026-12-09
 
 ### Added
