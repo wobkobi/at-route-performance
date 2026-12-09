@@ -17,9 +17,11 @@ import {
   type ShameRowContext,
 } from "@/components/shame/ShameBoard";
 import { ShameHeader } from "@/components/shame/ShameHeader";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { cn } from "@/lib/cn";
 import { countBy } from "@/lib/collections";
 import {
+  archiveIsEmpty,
   getEarliestDataDay,
   getFilterUsage,
   getLatestEventDate,
@@ -428,6 +430,7 @@ export default async function TripShamePage({
   searchParams?: Promise<ShameSearchParams>;
 }): Promise<JSX.Element> {
   const sp = (await searchParams) ?? {};
+  if (await archiveIsEmpty()) return <NoDataYet />;
   // One request-time clock read for the whole render, taken before the day-param redirects below
   // so none of them reads the clock during the static prerender (see lib/time/request-now.ts).
   const today = await requestServiceDay();

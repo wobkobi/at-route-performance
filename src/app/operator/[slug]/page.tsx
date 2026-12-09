@@ -14,11 +14,13 @@ import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { NoRecords } from "@/components/ui/EmptyState";
 import { Figure, FigureStrip } from "@/components/ui/FigureStrip";
 import { MoreLink } from "@/components/ui/MoreLink";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { VehicleLiveBadge } from "@/components/VehicleLiveBadge";
 import { MEASURED_ARRIVALS_COPY, missedStopsNote } from "@/lib/copy";
 import {
+  archiveIsEmpty,
   getCancelledRoutes,
   getEarliestDataDay,
   getLatestEventDate,
@@ -160,6 +162,7 @@ export default async function OperatorPage({
   searchParams?: Promise<OperatorSearchParams>;
 }): Promise<JSX.Element> {
   const { slug } = await params;
+  if (await archiveIsEmpty()) return <NoDataYet />;
   const op = await resolveOperator(slug);
   if (!op) notFound();
   const basePath = operatorHref(op);

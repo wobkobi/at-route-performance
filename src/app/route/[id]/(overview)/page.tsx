@@ -25,6 +25,7 @@ import { WorstTripsBoard } from "@/components/trip/WorstTripsBoard";
 import { TripPunctualityStatStreamed } from "@/components/TripPunctualityStat";
 import { CELL_CLASS, DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { NoRecords } from "@/components/ui/EmptyState";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { OffScheduleValue } from "@/components/ui/OffScheduleValue";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -32,6 +33,7 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
 import { MEASURED_AGAINST, missedStopsNote, smallSampleNote } from "@/lib/copy";
 import {
+  archiveIsEmpty,
   findCanonicalRouteSlug,
   findSuccessorRouteSlug,
   getBusiestRouteSlugs,
@@ -313,6 +315,7 @@ export default async function RoutePage({
 }): Promise<JSX.Element> {
   const { id: slug } = await params;
   const sp = (await searchParams) ?? {};
+  if (await archiveIsEmpty()) return <NoDataYet />;
   // The page has a day view and a week or month view; any other window reads as the day.
   const periodWindow: PeriodWindow | null =
     sp.window === "week" || sp.window === "month" ? sp.window : null;

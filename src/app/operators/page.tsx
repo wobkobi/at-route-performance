@@ -12,10 +12,12 @@ import { SchoolAdded } from "@/components/SchoolAdded";
 import { SortHeader } from "@/components/SortHeader";
 import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { NoRecords } from "@/components/ui/EmptyState";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { cn } from "@/lib/cn";
 import { MEASURED_ARRIVALS_COPY } from "@/lib/copy";
 import {
+  archiveIsEmpty,
   getCancelledByRoute,
   getEarliestDataDay,
   getLatestEventDate,
@@ -107,6 +109,7 @@ export default async function OperatorsPage({
   searchParams?: Promise<OperatorsSearchParams>;
 }): Promise<JSX.Element> {
   const sp = (await searchParams) ?? {};
+  if (await archiveIsEmpty()) return <NoDataYet />;
   const window = parseRangeWindow(sp.window);
   // One request-time clock read for the whole render, taken before the day-param redirects below
   // so none of them reads the clock during the static prerender (see lib/time/request-now.ts).
