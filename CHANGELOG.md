@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.67.1] - 2026-12-09
+
+### Changed
+
+- On the Live now page the Mode filter sits beside the page title, as it does on other pages,
+  instead of alone on its own row above the figures.
+
 ## [2.67.0] - 2026-12-09
 
 ### Added
