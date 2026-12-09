@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.65.1] - 2026-12-09
+
+### Changed
+
+- Records now start on 10 December 2026. The site was down for about 13 hours on 8 December, so the
+  earlier days were cleared and collection restarted on a fresh day.
+
 ## [2.65.0] - 2026-12-09
 
 ### Added
