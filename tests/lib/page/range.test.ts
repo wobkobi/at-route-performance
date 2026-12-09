@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
 
 const TODAY = "2026-09-14";
 /** A day after the archive floor, for the tests that bound a stepper by the first day with data. */
-const FLOOR_TODAY = "2026-12-07";
+const FLOOR_TODAY = "2026-12-14";
 
 describe("parseRangeWindow", () => {
   it("defaults anything but week or month to the day view", () => {
@@ -33,22 +33,22 @@ describe("parseRangeWindow", () => {
 
 describe("dayRangeNav calendar", () => {
   it("bounds the picker by the first day with data and today", () => {
-    const earliest = nzServiceDayRange("2026-12-04").start;
+    const earliest = nzServiceDayRange("2026-12-11").start;
     expect(
-      dayRangeNav({ serviceDate: "2026-12-05", nextPending: false }, earliest, FLOOR_TODAY)
+      dayRangeNav({ serviceDate: "2026-12-12", nextPending: false }, earliest, FLOOR_TODAY)
         .calendar,
     ).toEqual({
       today: FLOOR_TODAY,
-      minDay: "2026-12-04",
+      minDay: "2026-12-11",
       maxDay: FLOOR_TODAY,
-      from: "2026-12-05",
-      to: "2026-12-05",
+      from: "2026-12-12",
+      to: "2026-12-12",
     });
   });
 
   it("stops at the day before while today has not opened", () => {
-    const nav = dayRangeNav({ serviceDate: "2026-12-06", nextPending: true }, null, FLOOR_TODAY);
-    expect(nav.calendar.maxDay).toBe("2026-12-06");
+    const nav = dayRangeNav({ serviceDate: "2026-12-13", nextPending: true }, null, FLOOR_TODAY);
+    expect(nav.calendar.maxDay).toBe("2026-12-13");
     expect(nav.calendar.minDay).toBe(DATA_START_DAY);
   });
 });
@@ -56,7 +56,7 @@ describe("dayRangeNav calendar", () => {
 describe("dayRangeNav", () => {
   // After the archive floor, so the live earliest day is what bounds the
   // stepper here rather than DATA_START_DAY standing in for it.
-  const earliest = nzServiceDayRange("2026-12-04").start;
+  const earliest = nzServiceDayRange("2026-12-11").start;
 
   /**
    * A shown day that was asked for, as `resolveShownDay` returns it.
@@ -74,7 +74,7 @@ describe("dayRangeNav", () => {
       hasPrev: true,
       hasNext: false,
     });
-    expect(dayRangeNav(asked("2026-12-04"), earliest, FLOOR_TODAY)).toMatchObject({
+    expect(dayRangeNav(asked("2026-12-11"), earliest, FLOOR_TODAY)).toMatchObject({
       isToday: false,
       hasPrev: false,
       hasNext: true,
@@ -83,20 +83,20 @@ describe("dayRangeNav", () => {
   });
 
   it("marks yesterday's next link as today", () => {
-    expect(dayRangeNav(asked("2026-12-06"), earliest, FLOOR_TODAY)).toMatchObject({
+    expect(dayRangeNav(asked("2026-12-13"), earliest, FLOOR_TODAY)).toMatchObject({
       nextIsToday: true,
     });
   });
 
   it("offers no next day while today is pending, since its bare URL falls back here", () => {
     expect(
-      dayRangeNav({ serviceDate: "2026-12-06", nextPending: true }, earliest, FLOOR_TODAY),
+      dayRangeNav({ serviceDate: "2026-12-13", nextPending: true }, earliest, FLOOR_TODAY),
     ).toMatchObject({ hasNext: false, nextPending: true, isToday: false });
   });
 
   it("falls back to the archive floor when the earliest day is unknown", () => {
     expect(dayRangeNav(asked(DATA_START_DAY), null, FLOOR_TODAY).hasPrev).toBe(false);
-    expect(dayRangeNav(asked("2026-12-04"), null, FLOOR_TODAY).hasPrev).toBe(true);
+    expect(dayRangeNav(asked("2026-12-11"), null, FLOOR_TODAY).hasPrev).toBe(true);
   });
 });
 
@@ -298,11 +298,11 @@ describe("windowPhrase", () => {
 describe("hasEarlierDay", () => {
   it("stops at the constant when no live floor is known", () => {
     expect(hasEarlierDay(DATA_START_DAY, null)).toBe(false);
-    expect(hasEarlierDay("2026-12-04", null)).toBe(true);
+    expect(hasEarlierDay("2026-12-11", null)).toBe(true);
   });
   it("lets the live floor win once it passes the constant", () => {
-    expect(hasEarlierDay("2026-12-04", nzServiceDayRange("2026-12-10").start)).toBe(false);
-    expect(hasEarlierDay("2026-12-11", nzServiceDayRange("2026-12-10").start)).toBe(true);
+    expect(hasEarlierDay("2026-12-11", nzServiceDayRange("2026-12-17").start)).toBe(false);
+    expect(hasEarlierDay("2026-12-18", nzServiceDayRange("2026-12-17").start)).toBe(true);
   });
   it("ignores a live floor that sits before the constant", () => {
     // The 10 September remnant must never re-open the stepper.

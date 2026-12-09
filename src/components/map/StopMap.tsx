@@ -9,9 +9,10 @@ import { delayColour } from "@/lib/delay-colour";
 import type { LiveVehicle } from "@/lib/feed/vehicles";
 import { UNKNOWN_VALUE, formatDelay, formatDuration } from "@/lib/format";
 import { arrowPlacements, dropRepeatArrows, type ArrowPlacement } from "@/lib/map/line-arrows";
-import { bandColours, cssVar, escapeHtml } from "@/lib/map/style";
+import { trackReaderMoves, type ReaderMoves } from "@/lib/map/reader-moved";
+import { MAP_BUTTON, bandColours, cssVar, escapeHtml } from "@/lib/map/style";
 import { AUCKLAND_CENTRE, MAP_POLL_MS, createBaseMap, reducedMotion } from "@/lib/map/tiles";
-import { usePopupLinkRouting } from "@/lib/map/use-popup-links";
+import { usePopupLinkRouting, viewOf } from "@/lib/map/use-popup-links";
 import {
   readGlyphs,
   vehicleIcon,
@@ -31,7 +32,7 @@ import { vehicleStatus, vehiclesOnMap } from "@/lib/vehicle/status";
 import { startVisiblePoll } from "@/lib/visible-poll";
 import type * as Leaflet from "leaflet";
 import type { JSX } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** A route variant's path: stop coordinates in schedule order. */
 type RouteLine = Array<[number, number]>;
@@ -82,10 +83,6 @@ const STOP_FOCUS_ZOOM = 14;
 
 /** Zoom for a map with nothing to frame: the city around its centre. */
 const OVERVIEW_ZOOM = 12;
-
-/** The buttons over the map's corner. */
-const MAP_BUTTON =
-  "flex min-h-11 items-center border border-at-border bg-at-surface px-3 py-2 text-sm font-semibold text-at-ink shadow-sm hover:bg-at-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-at-shore disabled:opacity-60";
 
 /** The vehicle a map is about, where the page saw it at render. */
 export interface FocusVehicle {
@@ -578,6 +575,18 @@ export default function StopMap({
   // The last successful poll had the focused vehicle on this map. True until a
   // poll says otherwise, so the button works before the first one returns.
   const [focusFound, setFocusFound] = useState(true);
+  // Whether the view is off the one Re-centre frames, which is when it shows.
+  const [moved, setMoved] = useState(false);
+  const movesRef = useRef<ReaderMoves | null>(null);
+  // The map opened where the reader left it, so the first poll must not centre.
+  const restoredRef = useRef(false);
+
+  const getView = useCallback(() => viewOf(stateRef.current?.map), []);
+  const takeSavedView = usePopupLinkRouting(divRef, getView);
+  const takeRef = useRef(takeSavedView);
+  useEffect(() => {
+    takeRef.current = takeSavedView;
+  }, [takeSavedView]);
 
   // Always-current prop values read by the async vehicle polling callback so it
   // never uses stale closures from the effect that set it up.
@@ -620,11 +629,14 @@ export default function StopMap({
     };
   });
 
-  // --- Effect 1: initialise map once -------------------------------------------
+  // --- Effect 1: initialise the map ---------------------------------------------
   // Creates the Leaflet instance and layer groups, draws the initial content and
-  // sets up the viewport. Tears down on unmount only.
+  // sets up the viewport. Tears down on unmount, and when Next hides the page to
+  // keep it for Back, which runs this again when the page is shown.
   useEffect(() => {
     let dead = false;
+    // Back to this page from a popup link: open where the reader left it.
+    const back = takeRef.current();
 
     void (async () => {
       const L = (await import("leaflet")) as typeof import("leaflet");
@@ -663,13 +675,13 @@ export default function StopMap({
         latestRef.current.stopPeriod,
       );
 
-      // No saved view: every visit frames the route afresh, so a zoom left on one
-      // visit never carries into the next.
+      // Only a return from a popup link keeps a view: any other visit frames the
+      // route afresh, so a zoom left on one visit never carries into the next.
       setInitialViewport(state, s0, rl0);
       // A vehicle's page opens on the vehicle rather than on everywhere it went.
       // Not animated: an animated zoom starts a frame later, after the vehicle
       // poll listens for moves, and would read as the reader taking over the view.
-      const fv0 = latestRef.current.focusVehicle;
+      const fv0 = back ? undefined : latestRef.current.focusVehicle;
       if (fv0) map.setView([fv0.lat, fv0.lon], STOP_FOCUS_ZOOM, { animate: false });
       // Arrows were placed at the zoom before the fit; place them again for this
       // one, and after every zoom, so they stay evenly spaced on screen.
@@ -682,22 +694,35 @@ export default function StopMap({
         does the same job once the map is live; this covers a stop selected before
         the map finished loading.
       */
-      const sel0 = latestRef.current.selectedStopId;
-      if (sel0) {
-        const m = state.markerById.get(sel0);
-        if (m) {
-          map.setView(m.getLatLng(), Math.max(map.getZoom(), STOP_FOCUS_ZOOM), { animate: false });
-          m.openPopup();
-        }
+      const sel0 = back ? undefined : latestRef.current.selectedStopId;
+      const selMarker = sel0 ? state.markerById.get(sel0) : undefined;
+      if (selMarker) {
+        map.setView(selMarker.getLatLng(), Math.max(map.getZoom(), STOP_FOCUS_ZOOM), {
+          animate: false,
+        });
+        selMarker.openPopup();
       }
+      if (back) map.setView([back.lat, back.lng], back.zoom, { animate: false });
+      restoredRef.current = back !== null;
+
+      // Re-centre frames the whole route, so a map opened on its vehicle, its
+      // stop or the reader's last view starts off that frame.
+      const offFrame = back !== null || fv0 !== undefined || selMarker !== undefined;
+      setMoved(offFrame);
+      movesRef.current = trackReaderMoves(map, setMoved, offFrame);
 
       setReady(true);
     })();
 
     return () => {
       dead = true;
+      movesRef.current?.stop();
+      movesRef.current = null;
       stateRef.current?.map.remove();
       stateRef.current = null;
+      // So the vehicle poll starts again once the page is shown and the map is
+      // rebuilt, rather than finding no map when it re-runs on the show.
+      setReady(false);
     };
   }, []);
 
@@ -713,8 +738,6 @@ export default function StopMap({
     drawStopLayer(state, stops, mode, stopLinks, stopDay, stopWindow, stopPeriod);
   }, [stops, routeLines, mode, offRoute, stopLinks, stopDay, stopWindow, stopPeriod]);
 
-  usePopupLinkRouting(divRef);
-
   // --- Effect 3: smooth-pan to the selected stop (no map rebuild) ---------------
   // A flyTo with a short duration keeps the context visible while centring.
   useEffect(() => {
@@ -727,6 +750,7 @@ export default function StopMap({
       duration: 0.4,
     });
     marker.openPopup();
+    movesRef.current?.markMoved();
   }, [selectedStopId]);
 
   // --- Effect 4: poll live vehicles while the view covers now ------------------
@@ -739,7 +763,7 @@ export default function StopMap({
     if (!ready || !state || !live || !routeId) return;
     // Whether the one-time centre on the focused vehicle is used up: by the first
     // poll that settles, or by the reader moving the map before it does.
-    let centred = false;
+    let centred = restoredRef.current;
     /** Use up the one-time centre, once the reader has moved the map themselves. */
     const claim = (): void => {
       centred = true;
@@ -835,6 +859,9 @@ export default function StopMap({
     const state = stateRef.current;
     if (!state) return;
     setInitialViewport(state, latestRef.current.stops, latestRef.current.routeLines);
+    movesRef.current?.reset();
+    // The pressed button leaves with the reset, so focus goes to the map.
+    state.map.getContainer().focus({ preventScroll: true });
   };
 
   /**
@@ -853,6 +880,7 @@ export default function StopMap({
       animate: !reducedMotion(),
       duration: 0.4,
     });
+    movesRef.current?.markMoved();
   };
 
   // `isolate` keeps Leaflet's high pane z-indexes (200-700) in their own stacking
@@ -873,9 +901,11 @@ export default function StopMap({
             Show the {glyphFor(mode, school).label.toLowerCase()}
           </button>
         )}
-        <button type="button" onClick={recentre} disabled={!ready} className={MAP_BUTTON}>
-          Re-centre
-        </button>
+        {ready && moved && (
+          <button type="button" onClick={recentre} className={MAP_BUTTON}>
+            Re-centre
+          </button>
+        )}
       </div>
       {vehiclesFailed && (
         <p

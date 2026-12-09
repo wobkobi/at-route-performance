@@ -117,12 +117,12 @@ describe("getShameStreaks", () => {
   });
 
   it("stops the walk at the archive's first day", async () => {
-    const start = nzServiceDayRange("2026-12-05");
-    for (const date of ["2026-12-04", "2026-12-03", "2026-12-02"]) days.set(date, [hour("A", 600)]);
+    const start = nzServiceDayRange("2026-12-12");
+    for (const date of ["2026-12-11", "2026-12-10", "2026-12-09"]) days.set(date, [hour("A", 600)]);
     const streaks = await getShameStreaks("route", ["A"], start, filter);
     expect(streaks.get("A")).toEqual({ days: 3, prevHours: 2, prevCrownedDays: 2 });
     expect(routeBoard.mock.calls.map(([range]) => dayOf(range))).toEqual([
-      "2026-12-04",
+      "2026-12-11",
       DATA_START_DAY,
     ]);
   });

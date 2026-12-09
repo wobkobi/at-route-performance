@@ -14,6 +14,7 @@ import { tripPunctualityShown } from "@/components/TripPunctualityStat";
 import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { cn } from "@/lib/cn";
 import {
   archiveIsEmpty,
   getCancelledByRoute,
@@ -501,7 +502,10 @@ async function DaysBody({
               {s.kind === "day" ? (
                 <>
                   <td
-                    className={`px-2 py-3 font-semibold sm:p-3 ${s.verdict?.toneClass ?? "text-at-muted"}`}
+                    className={cn(
+                      "px-2 py-3 font-semibold sm:p-3",
+                      s.verdict?.toneClass ?? "text-at-muted",
+                    )}
                   >
                     {s.verdict?.label ?? UNKNOWN_VALUE}
                   </td>

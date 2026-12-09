@@ -117,28 +117,29 @@ export default async function LivePage({
   );
   const routeOptions = await mapRouteOptions(mode);
 
-  // On a phone the map comes straight after the heading (order 1), with the
-  // mode box and the figures after it (2) and the table last (3): a screen of
-  // figures and toggles above it put the map ~760px down. From sm up the
+  // On a phone the map comes straight after the heading and its mode box
+  // (order 1), with the figures after it (2) and the table last (3): a screen
+  // of figures and toggles above it put the map ~760px down. From sm up the
   // page reads in source order.
   return (
     <main className="flex flex-col gap-4">
       <PageHeader
         title="Live now"
         subtitle="Every bus, train and ferry on a trip right now. Refreshes every two minutes."
+        actions={
+          <ModeFilter
+            active={mode}
+            basePath="/live"
+            preservedParams={stripUnset({
+              ...keep,
+              all: all ? "1" : undefined,
+              route: route ?? undefined,
+            })}
+          />
+        }
       />
 
-      <div className="space-y-4 max-sm:order-2">
-        <ModeFilter
-          active={mode}
-          basePath="/live"
-          preservedParams={stripUnset({
-            ...keep,
-            all: all ? "1" : undefined,
-            route: route ?? undefined,
-          })}
-        />
-
+      <div className="max-sm:order-2">
         <Suspense fallback={<LoadingBlock label="Loading the live figures" />}>
           <LiveFigures mode={mode} />
         </Suspense>

@@ -7,17 +7,17 @@
 import { M_PER_DEG, metresBetween } from "@/lib/geo/distance";
 
 /** How many of the nearest vehicles the frame reaches out to take in. */
-const NEAREST = 5;
+const NEAREST = 8;
 
-/** Smallest half-width of the frame, in metres: a few blocks, so the reader's street reads. */
-const MIN_RADIUS_M = 250;
+/** Smallest half-width of the frame, in metres: the surrounding blocks, not just the reader's street. */
+const MIN_RADIUS_M = 600;
 
 /**
  * Furthest the frame reaches for vehicles, in metres. A reader with nothing
  * near would otherwise be framed out to the suburb next door, which is no
  * longer "near me".
  */
-const MAX_REACH_M = 1_500;
+const MAX_REACH_M = 2_500;
 
 /**
  * An accuracy worse than this, in metres, is a network or IP guess rather than a

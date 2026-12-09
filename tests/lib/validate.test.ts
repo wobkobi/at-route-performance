@@ -78,9 +78,9 @@ describe("routeStatsQuery", () => {
   });
 
   it("clamps both ends into the archive before resolving the range", () => {
-    // A from long before the archive reads as 3 Dec, and a to next year as today.
+    // A from long before the archive reads as 10 Dec, and a to next year as today.
     const clamped = routeStatsQuery.parse({ from: "2020-01-01", to: "2027-01-02" }).range;
-    expect(clamped).toEqual(routeStatsQuery.parse({ from: "2026-12-03", to: "2027-01-02" }).range);
+    expect(clamped).toEqual(routeStatsQuery.parse({ from: "2026-12-10", to: "2027-01-02" }).range);
     const future = routeStatsQuery.parse({ from: "2027-01-15", to: "2028-01-01" }).range;
     expect(future).toEqual(routeStatsQuery.parse({ from: "2027-01-15", to: "2027-01-20" }).range);
   });
@@ -93,12 +93,12 @@ describe("routeStatsQuery", () => {
 describe("clampStatsWindow", () => {
   it("raises an early from to the archive start and lowers a late to to today", () => {
     expect(clampStatsWindow("2026-01-01", "2027-06-01", "2027-01-20")).toEqual({
-      from: "2026-12-03",
+      from: "2026-12-10",
       to: "2027-01-20",
     });
-    expect(clampStatsWindow("2026-12-05", "2026-12-06", "2027-01-20")).toEqual({
-      from: "2026-12-05",
-      to: "2026-12-06",
+    expect(clampStatsWindow("2026-12-12", "2026-12-13", "2027-01-20")).toEqual({
+      from: "2026-12-12",
+      to: "2026-12-13",
     });
   });
 });

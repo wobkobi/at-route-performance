@@ -12,24 +12,24 @@ vi.mock("@/lib/data/cache", () => ({ cachedForDay: vi.fn() }));
 
 describe("geographyDates", () => {
   it("reads today alone on the archive's first day", () => {
-    expect(geographyDates("2026-12-03")).toEqual(["2026-12-03"]);
+    expect(geographyDates("2026-12-10")).toEqual(["2026-12-10"]);
   });
 
   it("adds the running day while fewer than seven completed days exist", () => {
-    expect(geographyDates("2026-12-05")).toEqual(["2026-12-05", "2026-12-04", "2026-12-03"]);
-    expect(geographyDates("2026-12-09")).toHaveLength(7);
-    expect(geographyDates("2026-12-09")[0]).toBe("2026-12-09");
+    expect(geographyDates("2026-12-12")).toEqual(["2026-12-12", "2026-12-11", "2026-12-10"]);
+    expect(geographyDates("2026-12-16")).toHaveLength(7);
+    expect(geographyDates("2026-12-16")[0]).toBe("2026-12-16");
   });
 
   it("reads the seven completed days ending yesterday once they exist", () => {
-    expect(geographyDates("2026-12-10")).toEqual([
-      "2026-12-09",
-      "2026-12-08",
-      "2026-12-07",
-      "2026-12-06",
-      "2026-12-05",
-      "2026-12-04",
-      "2026-12-03",
+    expect(geographyDates("2026-12-17")).toEqual([
+      "2026-12-16",
+      "2026-12-15",
+      "2026-12-14",
+      "2026-12-13",
+      "2026-12-12",
+      "2026-12-11",
+      "2026-12-10",
     ]);
   });
 });
