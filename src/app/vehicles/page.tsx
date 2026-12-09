@@ -11,11 +11,13 @@ import { ModeIcon } from "@/components/ModeIcon";
 import { SortHeader } from "@/components/SortHeader";
 import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { EmptyState, NoRecords } from "@/components/ui/EmptyState";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ShowMore } from "@/components/ui/ShowMore";
 import { VehicleLiveBadge } from "@/components/VehicleLiveBadge";
 import { TRAIN_COUNT_NOTE } from "@/components/VehiclesSection";
 import {
+  archiveIsEmpty,
   getEarliestDataDay,
   getLatestEventDate,
   getOperatorDirectory,
@@ -121,6 +123,7 @@ export default async function VehiclesPage({
   searchParams?: Promise<VehiclesSearchParams>;
 }): Promise<JSX.Element> {
   const sp = (await searchParams) ?? {};
+  if (await archiveIsEmpty()) return <NoDataYet />;
   const window = parseRangeWindow(sp.window);
   // One request-time clock read for the whole render, taken before the day-param redirects below
   // so none of them reads the clock during the static prerender (see lib/time/request-now.ts).

@@ -12,6 +12,7 @@ import { ModeIcon } from "@/components/ModeIcon";
 import { Badge } from "@/components/ui/Badge";
 import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { cn } from "@/lib/cn";
@@ -28,6 +29,7 @@ import {
   type CompareKind,
 } from "@/lib/compare";
 import {
+  archiveIsEmpty,
   getBusiestRouteSlugs,
   getCancelledByRoute,
   getDirectoryRoutes,
@@ -218,6 +220,7 @@ export default async function ComparePage({
   searchParams?: Promise<CompareSearchParams>;
 }): Promise<JSX.Element> {
   const sp = (await searchParams) ?? {};
+  if (await archiveIsEmpty()) return <NoDataYet />;
   const kind = parseCompareKind(sp.kind);
   const ids = parseCompareIds(sp.ids);
   const q = (sp.q ?? "").trim();

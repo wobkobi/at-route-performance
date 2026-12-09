@@ -12,8 +12,10 @@ import { LoadingBlock } from "@/components/Loading";
 import { SortHeader } from "@/components/SortHeader";
 import { tripPunctualityShown } from "@/components/TripPunctualityStat";
 import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
 import {
+  archiveIsEmpty,
   getCancelledByRoute,
   getCancelledCount,
   getEarliestDataDay,
@@ -134,6 +136,7 @@ export default async function DaysPage({
   searchParams?: Promise<DaysSearchParams>;
 }): Promise<JSX.Element> {
   const sp = (await searchParams) ?? {};
+  if (await archiveIsEmpty()) return <NoDataYet />;
   // An explicit window is read the way every range page reads it, so this page
   // cannot disagree with the rest about what a value means; only an absent one
   // takes the week default. A bare `/days` stays bare rather

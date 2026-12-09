@@ -70,6 +70,16 @@ async function findQualifyingDataDay(direction: 1 | -1, minEvents: number): Prom
 }
 
 /**
+ * Whether nothing has been collected at all: no arrival on record. Reuses the cached
+ * {@link getLatestEventDate} read, so the answer can trail the first readings by up
+ * to its ten-minute revalidate before the pages open up.
+ * @returns True when the archive holds no arrivals.
+ */
+export async function archiveIsEmpty(): Promise<boolean> {
+  return (await getLatestEventDate()) === null;
+}
+
+/**
  * The most recent event's scheduled time, no later than now. Ingest writes predicted arrivals ahead
  * of time, so the newest `scheduledAt` can already be the next service day; clamping to now keeps the
  * anchor on a day that has begun.

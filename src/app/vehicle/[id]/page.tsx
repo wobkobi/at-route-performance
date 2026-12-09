@@ -12,6 +12,7 @@ import { LiveBadge } from "@/components/ui/Badge";
 import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Figure, FigureStrip } from "@/components/ui/FigureStrip";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { OffScheduleValue } from "@/components/ui/OffScheduleValue";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -19,6 +20,7 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { TRAIN_COUNT_NOTE } from "@/components/VehiclesSection";
 import { cn } from "@/lib/cn";
 import {
+  archiveIsEmpty,
   getEarliestDataDay,
   getLatestEventDate,
   getOperatorDirectory,
@@ -194,6 +196,7 @@ export default async function VehiclePage({
   searchParams?: Promise<VehicleSearchParams>;
 }): Promise<JSX.Element> {
   const { id } = await params;
+  if (await archiveIsEmpty()) return <NoDataYet />;
   if (!VEHICLE_ID.test(id)) notFound();
   const basePath = vehicleHref(id);
   const sp = (await searchParams) ?? {};

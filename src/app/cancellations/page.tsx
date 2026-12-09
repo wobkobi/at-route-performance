@@ -17,8 +17,10 @@ import { RangeControls } from "@/components/date/RangeControls";
 import { ModeFilter } from "@/components/filter/ModeFilter";
 import { SchoolBusToggle } from "@/components/filter/SchoolBusToggle";
 import { MoreLink } from "@/components/ui/MoreLink";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
 import {
+  archiveIsEmpty,
   getEarliestDataDay,
   getLatestEventDate,
   getNetworkCancelledTrips,
@@ -108,6 +110,7 @@ export default async function CancellationsPage({
   searchParams?: Promise<CancellationsSearchParams>;
 }): Promise<JSX.Element> {
   const sp = (await searchParams) ?? {};
+  if (await archiveIsEmpty()) return <NoDataYet />;
   const window = parseRangeWindow(sp.window);
   // One request-time clock read for the whole render, taken before the day-param redirects below
   // so none of them reads the clock during the static prerender (see lib/time/request-now.ts).
