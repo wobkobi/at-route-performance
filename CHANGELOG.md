@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.67.2] - 2026-12-09
+
+### Changed
+
+- Automatic dependency updates no longer offer Prisma 7 (it drops support for the database this site
+  uses) or ESLint 10 (the code checker's React rules do not support it yet). Smaller updates to both
+  still come through.
+
 ## [2.67.1] - 2026-12-09
 
 ### Changed

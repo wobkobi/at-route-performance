@@ -9,6 +9,16 @@ updates:
     directory: "/" # Location of package manifests
     schedule:
       interval: "daily"
+    # Majors that cannot be taken: Prisma 7 drops MongoDB support, and
+    # ESLint 10 is past the peer range eslint-plugin-react accepts (pinned by
+    # eslint-config-next). Minor and patch updates still come through.
+    ignore:
+      - dependency-name: "prisma"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/client"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
 
   # Keeps the `uses:` tags in .github/workflows current. Without this, pinned
   # actions silently fall behind and the runner warns about their declared
