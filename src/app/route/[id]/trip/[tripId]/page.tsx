@@ -11,12 +11,14 @@ import { TripLine } from "@/components/trip/TripLine";
 import { BackLink } from "@/components/ui/BackLink";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Hint } from "@/components/ui/Hint";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
 import { MEASURED_AGAINST } from "@/lib/copy";
 import {
+  archiveIsEmpty,
   getGhostRun,
   getGhostRunFor,
   getLatestTripDay,
@@ -122,6 +124,7 @@ export default async function TripPage({
   const { id, tripId } = await params;
   const slug = routeSlug(id);
   const sp = (await searchParams) ?? {};
+  if (await archiveIsEmpty()) return <NoDataYet />;
   const d = typeof sp.d === "string" ? sp.d : undefined;
   // One request-time clock read for the whole render (see lib/time/request-now.ts).
   // The reads below need it before they run, not just the live tests further

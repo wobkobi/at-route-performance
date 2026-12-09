@@ -21,6 +21,7 @@ import { NextDepartures } from "@/components/stop/NextDepartures";
 import { StopSchedule } from "@/components/StopSchedule";
 import { CELL_CLASS, DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { NoRecords } from "@/components/ui/EmptyState";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { OffScheduleValue } from "@/components/ui/OffScheduleValue";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Panel } from "@/components/ui/Panel";
@@ -28,6 +29,7 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
 import { MEASURED_AGAINST, OFF_SCHEDULE_CAPTION } from "@/lib/copy";
 import {
+  archiveIsEmpty,
   getEarliestDataDay,
   getLatestEventDate,
   getRouteModeMap,
@@ -174,6 +176,7 @@ export default async function StopPage({
 }): Promise<JSX.Element> {
   const id = decodeSegment((await params).id);
   const sp = (await searchParams) ?? {};
+  if (await archiveIsEmpty()) return <NoDataYet />;
   const station = await stationIdForParent(id);
   if (station) permanentRedirect(buildHref(stopHref(station), { ...sp }));
   const window = parseRangeWindow(sp.window);

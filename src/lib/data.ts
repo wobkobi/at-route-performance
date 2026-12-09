@@ -17,6 +17,7 @@ export type {
   TripCancellation,
 } from "@/lib/data/cancelled";
 export {
+  archiveIsEmpty,
   currentDayIsOpen,
   getEarliestDataDay,
   getLatestEventDate,

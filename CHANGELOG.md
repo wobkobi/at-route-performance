@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.66.0] - 2026-12-09
+
+### Added
+
+- When no data has been collected at all, every data page now shows one clear 'No data yet' screen
+  instead of a page of empty boards. The live map still works.
+
 ## [2.65.1] - 2026-12-09
 
 ### Changed

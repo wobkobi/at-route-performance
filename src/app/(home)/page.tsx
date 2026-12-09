@@ -37,11 +37,13 @@ import { WorstRouteCard } from "@/components/ranking/WorstRouteCard";
 import { WorstStopCard } from "@/components/ranking/WorstStopCard";
 import { SectionLink } from "@/components/SectionLink";
 import { ShameOfDay } from "@/components/shame/ShameOfDay";
+import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { startVehicleCounts, VehicleCards, VehiclesHeading } from "@/components/VehiclesSection";
 import { labelOf, labelsOf } from "@/lib/collections";
 import { OFF_SCHEDULE_CAPTION, ON_TIME_SHARE_CAPTION, SITE_DESCRIPTION } from "@/lib/copy";
 import {
+  archiveIsEmpty,
   getCancelledByRoute,
   getCancelledCount,
   getEarliestDataDay,
@@ -409,6 +411,7 @@ export default async function Home({
   searchParams?: Promise<HomeSearchParams>;
 }): Promise<JSX.Element> {
   const sp = (await searchParams) ?? {};
+  if (await archiveIsEmpty()) return <NoDataYet />;
   const window = parseRangeWindow(sp.window);
   if (window !== "day") return <PeriodHome window={window} sp={sp} />;
   // One request-time clock read for the whole render, taken before the day-param redirects below
