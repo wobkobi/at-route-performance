@@ -32,6 +32,31 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.67.0] - 2026-12-09
+
+### Added
+
+- The live map has a Show all button that brings back the view of every vehicle after you have moved
+  the map. It only appears once you have moved away, and the Re-centre button on stop, route and
+  vehicle maps now works the same way.
+- Following a link in a map popup and then pressing your browser's Back button returns the map to
+  where you left it. Opening the map from the menu still starts on the usual view.
+
+### Changed
+
+- Near me lands on a wider area around you, so more of the nearby streets and vehicles are in view.
+  It now jumps straight there instead of flying, so the route lines stay on screen.
+- Near me is hidden while the map already shows where you are, and on browsers that cannot share a
+  location.
+
+### Fixed
+
+- Zooming the maps with a mouse wheel or trackpad no longer leaves the route lines trailing behind
+  the map: lines and the map now move together on every step, and a long scroll no longer zooms in
+  fits and starts.
+- The map no longer flashes grey while it zooms; the old map stays in place until the sharper one
+  has loaded.
+
 ## [2.66.2] - 2026-12-09
 
 ### Changed
