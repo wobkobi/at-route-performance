@@ -5,6 +5,10 @@
 import type { ReadingBand } from "@/lib/on-time";
 import { PALETTE } from "@/lib/palette";
 
+/** The buttons over a map's corner. */
+export const MAP_BUTTON =
+  "flex min-h-11 items-center border border-at-border bg-at-surface px-3 py-2 text-sm font-semibold text-at-ink shadow-sm hover:bg-at-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-at-shore disabled:opacity-60";
+
 /**
  * Resolve a CSS custom property on the document root to its concrete value,
  * since canvas and SVG marks take a colour value rather than a class.

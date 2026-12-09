@@ -14,18 +14,21 @@ import { glyphFor } from "@/components/ModeIcon";
 import { cn } from "@/lib/cn";
 import type { LiveMapVehicle } from "@/lib/live-routes";
 import { coreBounds } from "@/lib/map/frame";
+import { lanePolylineClass, laneRings, type LanePolylineClass } from "@/lib/map/lane-polyline";
 import { currentPositions, newestSeenAt, stalenessNote } from "@/lib/map/live-staleness";
 import { nearbyFrame } from "@/lib/map/near-frame";
+import { trackReaderMoves, type ReaderMoves } from "@/lib/map/reader-moved";
 import { shiftPixels } from "@/lib/map/shared-roads";
-import { bandColours, bandTextColours, cssVar, escapeHtml } from "@/lib/map/style";
-import { AUCKLAND_CENTRE, MAP_POLL_MS, createBaseMap, reducedMotion } from "@/lib/map/tiles";
-import { usePopupLinkRouting } from "@/lib/map/use-popup-links";
+import { MAP_BUTTON, bandColours, bandTextColours, cssVar, escapeHtml } from "@/lib/map/style";
+import { AUCKLAND_CENTRE, MAP_POLL_MS, createBaseMap } from "@/lib/map/tiles";
+import { usePopupLinkRouting, viewOf } from "@/lib/map/use-popup-links";
 import {
   readGlyphs,
   vehicleDotIcon,
   vehicleIcon,
   vehiclePopupHtml,
 } from "@/lib/map/vehicle-marker";
+import { instantWheelZoom } from "@/lib/map/wheel";
 import type { Mode } from "@/lib/mode";
 import type { ReadingBand } from "@/lib/on-time";
 import { operatorOf, type Operator } from "@/lib/operators";
@@ -35,7 +38,7 @@ import { vehicleStatus } from "@/lib/vehicle/status";
 import { startVisiblePoll } from "@/lib/visible-poll";
 import type { NetworkLine } from "@/types/api";
 import type * as Leaflet from "leaflet";
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 
 /**
  * Roughly the region AT serves, Wellsford to Pukekohe and out to Great Barrier.
@@ -58,7 +61,7 @@ const POLL_TIMEOUT_MS = 20_000;
 const AGE_TICK_MS = 60_000;
 
 /** Closest a located reader is framed, so a dot beside them does not fill the screen. */
-const NEAR_MAX_ZOOM = 17;
+const NEAR_MAX_ZOOM = 16;
 
 /** The zoom the map opens at, where road paths draw at their base weight. */
 const BASE_ZOOM = 11;
@@ -78,13 +81,6 @@ const ICON_ZOOM = 15;
  * region's thousand stay on the canvas as plain dots.
  */
 const DOT_ICON_ZOOM = 13;
-
-/**
- * Quiet time after a zoomend before the road lanes are re-laid. A wheel step or
- * a pinch fires zoomend every few frames; this outlasts that gap, so a run of
- * steps is laid once, and is short enough to read as part of the zoom.
- */
-const PLACE_SETTLE_MS = 150;
 
 /**
  * A road path's stroke at a zoom. Rail and ferry lines are few and long, so they
@@ -182,8 +178,10 @@ export default function LiveMap({
     map: Leaflet.Map;
     layer: Leaflet.LayerGroup;
     renderer: Leaflet.Canvas;
+    Lane: LanePolylineClass;
     lineLayer: Leaflet.LayerGroup;
     hereLayer: Leaflet.LayerGroup;
+    moves: ReaderMoves;
   } | null>(null);
   // The last good poll's vehicles whose positions are still current, so a mode
   // change redraws without refetching. The poll's full list stays in polledRef,
@@ -217,15 +215,63 @@ export default function LiveMap({
   const framedRoute = useRef<string | null>(null);
   // On a touch screen one finger scrolls the page and two move the map.
   const [twoFinger, setTwoFinger] = useState(false);
+  // Whether the reader has moved the map off the view the page framed, which is
+  // when Show all has something to do.
+  const [moved, setMoved] = useState(false);
+  // Whether this browser can share a location at all; Near me is left out if not.
+  const [canLocate, setCanLocate] = useState(false);
+  // The map already shows the reader's own position, so Near me has nothing to do.
+  const [nearHere, setNearHere] = useState(false);
+  // The last fix Near me moved to, and the zoom it landed at.
+  const hereRef = useRef<{ at: Leaflet.LatLng; zoom: number } | null>(null);
+  // Frame the map as the page opens it, on the shown vehicles; set by the redraw.
+  const frameRef = useRef<(() => void) | null>(null);
+  // The route prop, for the build to read without rebuilding on a change.
+  const routeRef = useRef(route);
+  useEffect(() => {
+    routeRef.current = route;
+  }, [route]);
 
-  // Build the map once.
+  const getView = useCallback(() => viewOf(mapRef.current?.map), []);
+  const takeSavedView = usePopupLinkRouting(divRef, getView);
+  const takeRef = useRef(takeSavedView);
+  useEffect(() => {
+    takeRef.current = takeSavedView;
+  }, [takeSavedView]);
+
+  // Build the map, and again whenever the page is shown after Next kept it
+  // hidden: hiding runs the cleanup, which removes the map.
   useEffect(() => {
     let dead = false;
+    // Back to this page from a popup link: open where the reader left it.
+    const back = takeRef.current();
     void (async () => {
       const L = (await import("leaflet")) as typeof import("leaflet");
       if (dead || !divRef.current) return;
       const map = createBaseMap(L, divRef.current);
-      map.setView(AUCKLAND_CENTRE, BASE_ZOOM);
+      if (back) {
+        map.setView([back.lat, back.lng], back.zoom);
+        framed.current = true;
+        framedRoute.current = routeRef.current;
+      } else {
+        map.setView(AUCKLAND_CENTRE, BASE_ZOOM);
+        // Framed afresh on the first poll, as a first visit is.
+        framed.current = false;
+        framedRoute.current = null;
+      }
+      instantWheelZoom(map);
+      setMoved(back !== null);
+      setCanLocate("geolocation" in navigator);
+      setNearHere(false);
+      hereRef.current = null;
+      const moves = trackReaderMoves(map, setMoved, back !== null);
+      // Near me hides while the reader's dot is in view at about the zoom it
+      // landed at, and comes back once they move away from it.
+      map.on("moveend", () => {
+        const here = hereRef.current;
+        if (here === null) return;
+        setNearHere(map.getBounds().contains(here.at) && map.getZoom() >= here.zoom - 1);
+      });
       // The map is most of a phone's screen, so a one-finger drag over it would
       // pan the map and trap the page's scroll. With dragging off, Leaflet drops
       // its touch-action: none class and the browser scrolls the page; a pinch
@@ -239,26 +285,31 @@ export default function LiveMap({
       // could never be tapped; here the paths are sent to the back of the draw
       // order instead, and a tap where a dot sits on its road opens the dot.
       // The hit tolerance lets a tap near a 5px dot or a hairline road land, and
-      // the padding keeps a pan from tearing the lines at the drawn edge.
-      const renderer = L.canvas({ tolerance: 6, padding: 0.3 });
+      // the padding keeps a pan, or a zoom button's glide a level out, from
+      // showing the canvas's edge.
+      const renderer = L.canvas({ tolerance: 6, padding: 0.5 });
       mapRef.current = {
         L,
         map,
         layer: L.layerGroup().addTo(map),
         renderer,
+        Lane: lanePolylineClass(L),
         lineLayer: L.layerGroup().addTo(map),
         hereLayer: L.layerGroup().addTo(map),
+        moves,
       };
       setReady(true);
     })();
     return () => {
       dead = true;
+      mapRef.current?.moves.stop();
       mapRef.current?.map.remove();
       mapRef.current = null;
+      // So the drawing effects run again once the page is shown and the map is
+      // rebuilt, rather than finding no map when they re-run on the show.
+      setReady(false);
     };
   }, []);
-
-  usePopupLinkRouting(divRef);
 
   // Poll while the tab is visible.
   useEffect(() => {
@@ -358,56 +409,22 @@ export default function LiveMap({
   useEffect(() => {
     const m = mapRef.current;
     if (!m || !lines) return;
-    const { L, map, lineLayer, renderer } = m;
+    const { L, map, lineLayer, renderer, Lane } = m;
     lineLayer.clearLayers();
     if (!showLines) return;
     // One polyline per stretch, keyed back to its route so a hover lights the
     // whole route and a tap can name it.
-    const drawn: {
-      path: Leaflet.Polyline;
-      line: NetworkLine;
-      slot: number;
-      /**
-       * For a lane off the road's centre: its points at zoom 0 and the unit
-       *  direction each moves to the left of travel (see place).
-       */
-      lane: { px: [number, number][]; dir: [number, number][] } | null;
-    }[] = [];
-    // The routes drawn bold, so a move only restyles the ones that change.
+    const drawn: { path: Leaflet.Polyline; line: NetworkLine }[] = [];
+    // The routes drawn bold, read by each path's stroke at every redraw so a zoom
+    // keeps them bold, and by a move so it only restyles the ones that change.
     let lit = new Set<string>();
     /**
-     * Set every stretch at its lane for the current zoom. Lanes are counted in
-     * line widths, so they are placed in pixels: spaced a bus line's width plus a
-     * pixel apart, they stay side by side however far in the reader is.
+     * Pixels between neighbouring lanes at a zoom: a bus line's width plus a
+     * pixel, so lanes stay side by side however far in the reader is.
+     * @param zoom - The map's zoom.
+     * @returns The spacing in pixels.
      */
-    const place = (): void => {
-      const zoom = map.getZoom();
-      const spacing = lineStyle("BUS", zoom).weight + 1;
-      // A lane's offset is fixed in screen pixels, so at zoom 0 it is that many
-      // pixels over 2^zoom along the same directions; no point is projected here.
-      const scale = 2 ** zoom;
-      for (const d of drawn) {
-        d.path.setStyle(lineStyle(d.line.mode, zoom, lit.has(d.line.slug)));
-        if (d.lane === null) continue;
-        const { px, dir } = d.lane;
-        const off = (d.slot * spacing) / scale;
-        d.path.setLatLngs(
-          px.map(([x, y], i) => {
-            const [nx, ny] = dir[i] as [number, number];
-            return map.unproject([x + nx * off, y + ny * off], 0);
-          }),
-        );
-      }
-    };
-    // A wheel or pinch zoom lands as a run of zoomends a few frames apart, and
-    // place() restyles and re-lays every stretch (about 1,800). Wait for the run
-    // to settle so it is done once; meanwhile the canvas scales with the map.
-    let settle = 0;
-    /** Place the lanes once the zoom has stopped changing. */
-    const placeSoon = (): void => {
-      window.clearTimeout(settle);
-      settle = window.setTimeout(place, PLACE_SETTLE_MS);
-    };
+    const spacingAt = (zoom: number): number => lineStyle("BUS", zoom).weight + 1;
     /**
      * Light every stretch of the given routes and put the rest back.
      * @param slugs - The routes under the pointer.
@@ -429,18 +446,17 @@ export default function LiveMap({
      */
     const within = (at: Leaflet.Point): [string, number][] => {
       const reach = 6 + lineStyle("BUS", map.getZoom()).weight;
-      const box = L.latLngBounds(
-        map.layerPointToLatLng(at.subtract([reach, reach])),
-        map.layerPointToLatLng(at.add([reach, reach])),
-      );
+      const near = L.bounds(at.subtract([reach, reach]), at.add([reach, reach]));
       const nearest = new Map<string, number>();
       for (const d of drawn) {
-        if (!d.path.getBounds().intersects(box)) continue;
-        const pts = d.path.getLatLngs() as Leaflet.LatLng[];
+        // Measured on the projected points, which already sit in their lane.
+        const drawnAt = laneRings(d.path);
+        if (!drawnAt?.box.intersects(near)) continue;
+        const pts = drawnAt.ring;
         let best = Infinity;
         for (let i = 0; i + 1 < pts.length; i++) {
-          const a = map.latLngToLayerPoint(pts[i] as Leaflet.LatLng);
-          const b = map.latLngToLayerPoint(pts[i + 1] as Leaflet.LatLng);
+          const a = pts[i] as Leaflet.Point;
+          const b = pts[i + 1] as Leaflet.Point;
           best = Math.min(best, L.LineUtil.pointToSegmentDistance(at, a, b));
         }
         if (best <= reach && best < (nearest.get(d.line.slug) ?? Infinity)) {
@@ -499,31 +515,40 @@ export default function LiveMap({
           at.push(L.latLng(lat, lon));
         }
         if (at.length < 2) continue;
-        const path = L.polyline(at, { renderer, color: line.colour });
-        path.on("click", pick);
-        path.addTo(lineLayer).bringToBack();
-        // The left-of-travel directions do not change with zoom, so they are
-        // found once here: shiftPixels at distance 1 moves each point by its own.
         // A route shown alone keeps to the road's centre: its slots make room for
         // routes that are not drawn, and stepped between them at every junction.
         const slot = route === null ? run.slot : 0;
-        let lane: (typeof drawn)[number]["lane"] = null;
+        // The left-of-travel directions do not change with zoom, so they are
+        // found once here: shiftPixels at distance 1 moves each point by its own.
+        let dir: [number, number][] | null = null;
         if (slot !== 0) {
           const px = at.map((ll): [number, number] => {
             const p = map.project(ll, 0);
             return [p.x, p.y];
           });
-          const dir = shiftPixels(px, 1).map(([x, y], i): [number, number] => {
+          dir = shiftPixels(px, 1).map(([x, y], i): [number, number] => {
             const [bx, by] = px[i] as [number, number];
             return [x - bx, y - by];
           });
-          lane = { px, dir };
         }
-        drawn.push({ path, line, slot, lane });
+        const path = new Lane(at, {
+          renderer,
+          color: line.colour,
+          dir,
+          slot,
+          /**
+           * The route's stroke, bold while it is lit.
+           * @param zoom - The map's zoom.
+           * @returns Stroke weight and opacity.
+           */
+          strokeAt: (zoom) => lineStyle(line.mode, zoom, lit.has(line.slug)),
+          spacingAt,
+        });
+        path.on("click", pick);
+        path.addTo(lineLayer).bringToBack();
+        drawn.push({ path, line });
       }
     }
-    place();
-    map.on("zoomend", placeSoon);
     map.on("mousemove", hover);
     // The container's own leave, not the map's mouseout: Leaflet also fires
     // mouseout on the map whenever the pointer leaves a canvas path.
@@ -531,8 +556,6 @@ export default function LiveMap({
     box.addEventListener("mouseleave", leave);
     return () => {
       cancelAnimationFrame(frame);
-      window.clearTimeout(settle);
-      map.off("zoomend", placeSoon);
       map.off("mousemove", hover);
       box.removeEventListener("mouseleave", leave);
     };
@@ -620,16 +643,29 @@ export default function LiveMap({
     // counts, so a toggle never decides where the map opens.
     // A newly picked route is framed the same way, once, on its own vehicles.
     const core = coreBounds(shown.map((v) => [v.lat, v.lon] as const));
+    /** Frame the shown vehicles' core, or the region before any are shown. */
+    frameRef.current = () => {
+      if (core) {
+        map.fitBounds(L.latLngBounds(core), {
+          padding: [16, 16],
+          maxZoom: NEAR_MAX_ZOOM - 2,
+          animate: false,
+        });
+      } else {
+        map.setView(AUCKLAND_CENTRE, BASE_ZOOM, { animate: false });
+      }
+    };
     if (core && (!framed.current || (route !== null && framedRoute.current !== route))) {
       framed.current = true;
       framedRoute.current = route;
-      map.fitBounds(L.latLngBounds(core), { padding: [16, 16], maxZoom: NEAR_MAX_ZOOM - 2 });
+      frameRef.current();
+      m.moves.reset();
     }
     if (route === null) framedRoute.current = null;
     return () => {
       map.off("moveend", draw);
     };
-  }, [vehicles, modes, bands, route]);
+  }, [vehicles, modes, bands, route, ready]);
 
   /**
    * Ask for the reader's position and fly to it, marking it with a dot and a
@@ -643,10 +679,8 @@ export default function LiveMap({
   const locate = (): void => {
     const m = mapRef.current;
     if (!m) return;
-    if (!("geolocation" in navigator)) {
-      setLocateNote("This browser cannot share a location.");
-      return;
-    }
+    // The button is not shown without geolocation.
+    if (!("geolocation" in navigator)) return;
     setLocating(true);
     setLocateNote(null);
     const { L, map, hereLayer } = m;
@@ -696,13 +730,17 @@ export default function LiveMap({
         interactive: false,
         keyboard: false,
       }).addTo(hereLayer);
-      if (flown) return;
+      // A surer fix moves the dot, so Near me's hide follows it.
+      if (flown) {
+        if (hereRef.current) hereRef.current.at = here;
+        return;
+      }
       flown = true;
       setLocating(false);
       // The reader chose this view, so the first poll must not frame it away.
       framed.current = true;
       // Centred on the reader and wide enough for the nearest few vehicles (see
-      // nearbyFrame). Short, so the zoom reads as a move rather than a flight.
+      // nearbyFrame).
       const shown = (vehiclesRef.current ?? []).filter(
         (v) => modes.has(v.mode) && (route === null || v.slug === route),
       );
@@ -711,23 +749,15 @@ export default function LiveMap({
         pos.coords.accuracy,
         shown.map((v) => [v.lat, v.lon] as const),
       );
-      // Leaflet stretches the overlay pane (vehicle dots, road lines, accuracy
-      // ring) as one picture through a flight, so four zoom levels blow 8px dots
-      // up into blurred blobs. Hide it until the flight ends; the renderers
-      // redraw on moveend in handlers added before this one, so it shows sharp.
-      const overlay = map.getPane("overlayPane");
-      if (overlay) {
-        overlay.style.opacity = "0";
-        map.once("moveend", () => {
-          overlay.style.opacity = "";
-        });
-      }
-      map.flyToBounds(frame, {
-        padding: [24, 24],
-        maxZoom: NEAR_MAX_ZOOM,
-        duration: 0.8,
-        animate: !reducedMotion(),
-      });
+      // A jump, not a flight: Leaflet stretches the lines and dots as one picture
+      // through a flight, and over four zoom levels 8px dots blow up into blurred
+      // blobs. A jump redraws them sharp in the same frame as the basemap.
+      map.fitBounds(frame, { padding: [24, 24], maxZoom: NEAR_MAX_ZOOM, animate: false });
+      hereRef.current = { at: here, zoom: map.getZoom() };
+      setNearHere(true);
+      m.moves.markMoved();
+      // Near me hides now, so focus goes to the map rather than the page.
+      map.getContainer().focus();
     };
 
     /**
@@ -759,31 +789,54 @@ export default function LiveMap({
     });
   };
 
+  /** Frame the map as the page opened it, after the reader has moved it away. */
+  const recentre = (): void => {
+    const m = mapRef.current;
+    if (!m) return;
+    frameRef.current?.();
+    m.moves.reset();
+    // The pressed button leaves with the reset, so focus goes to the map.
+    m.map.getContainer().focus({ preventScroll: true });
+  };
+
   const staleNote = stalenessNote({ failed, lastOkAt, newestAt, nowMs: now });
   return (
     <div className={cn("relative w-full", className)}>
       <div ref={divRef} className="isolate h-full w-full bg-at-bg" />
       <MapGlyphs ref={glyphRef} />
-      {/* Clear of Leaflet's attribution in the corner below it. */}
-      <button
-        type="button"
-        onClick={locate}
-        disabled={!ready || locating}
-        className="absolute right-2.5 bottom-7 z-10 flex min-h-11 items-center gap-1.5 border border-at-border bg-at-surface px-3 py-2 text-sm font-semibold text-at-ink shadow-sm hover:bg-at-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-at-shore disabled:opacity-60"
-      >
-        <LocateArrow className="text-at-shore" />
-        {locating ? "Finding you…" : "Near me"}
-      </button>
-      {locateNote && (
-        <p
-          role="status"
-          className="absolute right-2.5 bottom-19 z-10 max-w-64 border border-at-border bg-at-surface px-2 py-1 text-xs text-at-ink"
-        >
-          {locateNote}
-        </p>
-      )}
-      {/* Capped short of Near me beside it, so on a 360px phone the hint wraps
-          onto two lines instead of running under the button. */}
+      {/* Clear of Leaflet's attribution in the corner below. Each button shows
+          only when it would change the view. On a phone they stack, so the pair
+          stays one button wide beside the two-finger hint. */}
+      <div className="absolute right-2.5 bottom-7 z-10 flex flex-col items-end gap-2">
+        {locateNote && (
+          <p
+            role="status"
+            className="max-w-64 border border-at-border bg-at-surface px-2 py-1 text-xs text-at-ink"
+          >
+            {locateNote}
+          </p>
+        )}
+        <div className="flex flex-col items-end gap-2 sm:flex-row">
+          {ready && moved && (
+            <button type="button" onClick={recentre} className={MAP_BUTTON}>
+              Show all
+            </button>
+          )}
+          {canLocate && (locating || !nearHere) && (
+            <button
+              type="button"
+              onClick={locate}
+              disabled={!ready || locating}
+              className={cn(MAP_BUTTON, "gap-1.5")}
+            >
+              <LocateArrow className="text-at-shore" />
+              {locating ? "Finding you…" : "Near me"}
+            </button>
+          )}
+        </div>
+      </div>
+      {/* Capped short of the buttons beside it, so on a 360px phone the hint
+          wraps onto two lines instead of running under them. */}
       {twoFinger && (
         <p className="pointer-events-none absolute bottom-7 left-2 z-10 max-w-[calc(100%-8rem)] border border-at-border bg-at-surface/90 px-2 py-1 text-xs text-at-muted">
           Use two fingers to move the map
