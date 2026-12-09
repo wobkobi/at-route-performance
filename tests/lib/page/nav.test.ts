@@ -285,7 +285,7 @@ describe("partial periods at the archive floor", () => {
 
   it("marks the first week partial and refuses to step before it", () => {
     const nav = resolveWeekNav({
-      periodParam: "2026-11-30",
+      periodParam: "2026-12-07",
       earliestDay: dataStartDate(),
       makeHref,
       now,
@@ -296,12 +296,12 @@ describe("partial periods at the archive floor", () => {
 
   it("marks the second week whole and offers a step back", () => {
     const nav = resolveWeekNav({
-      periodParam: "2026-12-07",
+      periodParam: "2026-12-14",
       earliestDay: dataStartDate(),
       makeHref,
       now,
     });
-    expect(nav.prevHref).toBe("week:2026-11-30");
+    expect(nav.prevHref).toBe("week:2026-12-07");
     expect(nav.partial).toBe(false);
   });
 

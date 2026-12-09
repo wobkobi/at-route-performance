@@ -21,10 +21,10 @@ describe("pageWarmPaths", () => {
   });
 
   it("stops at the archive's first day", () => {
-    const paths = pageWarmPaths("2026-12-04");
+    const paths = pageWarmPaths("2026-12-11");
     expect(paths).toHaveLength(PERIOD_PATHS.length + 2 * DAY_PAGES.length);
-    expect(paths.some((p) => p.endsWith("2026-12-02"))).toBe(false);
-    expect(paths).toContain("/routes?day=2026-12-03");
+    expect(paths.some((p) => p.endsWith("2026-12-09"))).toBe(false);
+    expect(paths).toContain("/routes?day=2026-12-10");
   });
 });
 

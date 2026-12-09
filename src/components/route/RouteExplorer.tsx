@@ -493,49 +493,49 @@ export function RouteExplorer({
               <SortHeader
                 onClick={() => sortBy("ontime")}
                 dir={dirOf("ontime")}
-                className={PHONE_FIGURE + " w-20 sm:w-32 lg:w-36"}
+                className={cn(PHONE_FIGURE, "w-20 sm:w-32 lg:w-36")}
               >
                 On time
               </SortHeader>
               <SortHeader
                 onClick={() => sortBy("late")}
                 dir={dirOf("late")}
-                className={WIDE_FIGURE + " hidden w-22 lg:table-cell"}
+                className={cn(WIDE_FIGURE, "hidden w-22 lg:table-cell")}
               >
                 Late
               </SortHeader>
               <SortHeader
                 onClick={() => sortBy("early")}
                 dir={dirOf("early")}
-                className={WIDE_FIGURE + " hidden w-22 lg:table-cell"}
+                className={cn(WIDE_FIGURE, "hidden w-22 lg:table-cell")}
               >
                 Early
               </SortHeader>
               <SortHeader
                 onClick={() => sortBy("off")}
                 dir={dirOf("off")}
-                className={PHONE_FIGURE + " w-26 sm:w-28"}
+                className={cn(PHONE_FIGURE, "w-26 sm:w-28")}
               >
                 Avg off by
               </SortHeader>
               <SortHeader
                 onClick={() => sortBy("delay")}
                 dir={dirOf("delay")}
-                className={WIDE_FIGURE + " hidden w-32 sm:table-cell"}
+                className={cn(WIDE_FIGURE, "hidden w-32 sm:table-cell")}
               >
                 Early or late
               </SortHeader>
               <SortHeader
                 onClick={() => sortBy("arrivals")}
                 dir={dirOf("arrivals")}
-                className={WIDE_FIGURE + " hidden w-26 md:table-cell"}
+                className={cn(WIDE_FIGURE, "hidden w-26 md:table-cell")}
               >
                 Arrivals
               </SortHeader>
               <SortHeader
                 onClick={() => sortBy("cancelled")}
                 dir={dirOf("cancelled")}
-                className={WIDE_FIGURE + " hidden w-26 md:table-cell"}
+                className={cn(WIDE_FIGURE, "hidden w-26 md:table-cell")}
               >
                 Cancelled
               </SortHeader>

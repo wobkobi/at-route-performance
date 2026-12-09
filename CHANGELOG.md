@@ -32,6 +32,20 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.67.3] - 2026-12-09
+
+### Changed
+
+- Tidied how two tables build their styles. Nothing changes on screen.
+
+## [2.67.2] - 2026-12-09
+
+### Changed
+
+- Automatic dependency updates no longer offer Prisma 7 (it drops support for the database this site
+  uses) or ESLint 10 (the code checker's React rules do not support it yet). Smaller updates to both
+  still come through.
+
 ## [2.67.1] - 2026-12-09
 
 ### Changed
@@ -63,6 +77,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
   fits and starts.
 - The map no longer flashes grey while it zooms; the old map stays in place until the sharper one
   has loaded.
+
+## [2.66.2] - 2026-12-09
+
+### Changed
+
+- Records now start on 10 December 2026. The site was down for about 13 hours on 8 December, so the
+  earlier days were cleared and collection restarted on a fresh day.
 
 ## [2.66.1] - 2026-12-09
 

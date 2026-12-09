@@ -17,11 +17,11 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const TODAY = "2026-12-10";
+const TODAY = "2026-12-17";
 
 describe("clampDayParam", () => {
   it("redirects a day before the archive onto the first day, keeping other params", () => {
-    const sp: { day?: string; mode?: string } = { day: "2026-11-20", mode: "BUS" };
+    const sp: { day?: string; mode?: string } = { day: "2026-11-27", mode: "BUS" };
     expect(() => {
       clampDayParam("/shame/stop", sp, TODAY);
     }).toThrow(`REDIRECT /shame/stop?mode=BUS&day=${DATA_START_DAY}`);
@@ -35,7 +35,7 @@ describe("clampDayParam", () => {
 
   it("leaves a day inside the archive, an absent day and an unreal date alone", () => {
     expect(() => {
-      clampDayParam("/shame", { day: "2026-12-04" }, TODAY);
+      clampDayParam("/shame", { day: "2026-12-11" }, TODAY);
     }).not.toThrow();
     expect(() => {
       clampDayParam("/shame", {}, TODAY);
@@ -55,7 +55,7 @@ describe("dropTodayParam", () => {
 
   it("leaves any other day and an absent day alone", () => {
     expect(() => {
-      dropTodayParam("/stop/7021", { day: "2026-12-04" }, TODAY);
+      dropTodayParam("/stop/7021", { day: "2026-12-11" }, TODAY);
     }).not.toThrow();
     expect(() => {
       dropTodayParam("/stop/7021", {}, TODAY);
@@ -69,7 +69,7 @@ describe("dayLinkParam", () => {
   });
 
   it("keeps any other day", () => {
-    expect(dayLinkParam("2026-12-04", TODAY)).toBe("2026-12-04");
+    expect(dayLinkParam("2026-12-11", TODAY)).toBe("2026-12-11");
   });
 
   it("treats a missing day as today's view", () => {
@@ -130,8 +130,8 @@ describe("the clock these helpers read", () => {
   it("goes unread when the page hands today in", () => {
     expect(
       clockReads(() => {
-        clampDayParam("/shame", { day: "2026-12-04" }, TODAY);
-        dropTodayParam("/shame", { day: "2026-12-04" }, TODAY);
+        clampDayParam("/shame", { day: "2026-12-11" }, TODAY);
+        dropTodayParam("/shame", { day: "2026-12-11" }, TODAY);
       }),
     ).toBe(0);
   });
@@ -139,14 +139,14 @@ describe("the clock these helpers read", () => {
   it("is read once when a day has to be placed against today", () => {
     // Pin the clock after the floor so the day below is inside the archive.
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-12-10T00:00:00Z"));
+    vi.setSystemTime(new Date("2026-12-17T00:00:00Z"));
     try {
       expect(
         clockReads(() => {
-          clampDayParam("/shame", { day: "2026-12-04" });
+          clampDayParam("/shame", { day: "2026-12-11" });
         }),
       ).toBe(1);
-      expect(clockReads(() => dayLinkParam("2026-12-04"))).toBe(1);
+      expect(clockReads(() => dayLinkParam("2026-12-11"))).toBe(1);
     } finally {
       vi.useRealTimers();
     }
