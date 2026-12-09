@@ -3,6 +3,7 @@
 
 import { readFailed } from "@/lib/api-error";
 import {
+  archiveIsEmpty,
   getDirectoryRoutes,
   getOperatorDirectory,
   getRouteModeMap,
@@ -32,9 +33,14 @@ export async function GET(): Promise<NextResponse> {
       // The popup's operator line is a nicety; the dots draw without it.
       getOperatorDirectory(),
       // So is the recorded-trip flag, checked on this read's own trips: without
-      // it every trip counts as recorded and none is hidden.
-      live
-        .then((list) => getUnrecordedLiveTrips(onARun(list).map((v) => v.tripId as string)))
+      // it every trip counts as recorded and none is hidden. With nothing
+      // collected at all every trip would be hidden, so skip the check then.
+      archiveIsEmpty()
+        .then(async (empty) =>
+          empty
+            ? new Set<string>()
+            : getUnrecordedLiveTrips(onARun(await live).map((v) => v.tripId as string)),
+        )
         .catch(readFallback("api-live-unrecorded-trips", new Set<string>())),
       // And the school glyph: without the names a school bus draws as any other bus.
       getDirectoryRoutes().catch(readFallback("api-live-school-routes", [])),
