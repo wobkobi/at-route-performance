@@ -19,8 +19,8 @@ import { execSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import puppeteer, { type Browser } from "puppeteer";
-import { DATA_START_DAY } from "../src/lib/time/data-start";
-import { nzServiceDayString } from "../src/lib/time/service-day";
+import { DATA_START_DAY, DATA_START_LABEL, DATA_START_SHORT } from "../src/lib/time/data-start";
+import { nzServiceDayString, shiftDays } from "../src/lib/time/service-day";
 
 /* ------------------------------------------------------------------ types */
 
@@ -49,7 +49,7 @@ interface PageSpec {
   expectFinalPath?: string;
   /** The status the document itself is expected to answer (a 404 page); under 400 by default. */
   expectStatus?: number;
-  /** Only meaningful once the archive's first day is in the past (skipped on that day itself). */
+  /** Only meaningful once the archive's first day is in the past (skipped until then). */
   pastFirstDay?: boolean;
 }
 
@@ -87,21 +87,25 @@ const DYNAMIC_SAMPLES: ReadonlyArray<PageSpec> = [
   { path: "/shame/route?window=week", name: "Shame routes (week)" },
   { path: "/shame/stop?window=week", name: "Shame stops (week)" },
   {
-    path: "/shame/stop?day=2026-12-01",
+    path: `/shame/stop?day=${shiftDays(DATA_START_DAY, -2)}`,
     name: "Shame stops (day before the archive)",
     pastFirstDay: true,
-    expectFinalPath: "/shame/stop?day=2026-12-03",
+    expectFinalPath: `/shame/stop?day=${DATA_START_DAY}`,
   },
   {
-    path: "/?day=2026-12-03",
+    path: `/?day=${DATA_START_DAY}`,
     name: "Home (first day on record)",
     pastFirstDay: true,
-    mustContain: ["Records start 3 December 2026", "first day", "This is the first day on record"],
+    mustContain: [
+      `Records start ${DATA_START_LABEL}`,
+      "first day",
+      "This is the first day on record",
+    ],
   },
   {
-    path: "/?window=month&period=2026-12",
+    path: `/?window=month&period=${DATA_START_DAY.slice(0, 7)}`,
     name: "Home (first month, partial)",
-    mustContain: ["December 2026 (from 3 Dec)"],
+    mustContain: [`(from ${DATA_START_SHORT})`],
   },
   {
     path: "/?window=month&period=2026-09",
@@ -115,6 +119,50 @@ const DYNAMIC_SAMPLES: ReadonlyArray<PageSpec> = [
     mustContain: ["Page not found", "All routes"],
   },
 ];
+
+/**
+ * The attribute the "No data yet" screen (src/components/ui/NoDataYet.tsx) puts on
+ * its root, shown by every data page while nothing has been collected at all.
+ */
+const NO_DATA_MARKER = "data-no-data";
+
+/** The screen's own line, which an empty-archive run expects on every data page. */
+const NO_DATA_TEXT = "No data has been collected yet";
+
+/**
+ * Page paths that never show the "No data yet" screen: they read AT's feeds or the
+ * timetable rather than the archive, or are not data pages at all.
+ */
+const NOT_ARCHIVE_PATHS = ["/live", "/alerts", "/shame", "/nonexistent"];
+
+/**
+ * Whether the server has nothing collected at all, read from whether its home page
+ * shows the "No data yet" screen. Fails open: an unreadable home page runs the
+ * normal checks, which then report it.
+ * @param baseUrl - The running server's base URL.
+ * @returns True when the archive is empty.
+ */
+async function archiveIsEmpty(baseUrl: string): Promise<boolean> {
+  try {
+    const res = await fetch(baseUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    return (await res.text()).includes(NO_DATA_MARKER);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A page's spec for an empty archive. A data page shows the "No data yet" screen
+ * before it reads anything, so it answers its own URL with that line instead of
+ * its usual content or redirect.
+ * @param spec - The page's normal spec.
+ * @returns The spec to check against an empty archive.
+ */
+function emptyArchiveSpec(spec: PageSpec): PageSpec {
+  const pathname = spec.path.split("?")[0] ?? spec.path;
+  if (NOT_ARCHIVE_PATHS.includes(pathname)) return spec;
+  return { ...spec, mustContain: [NO_DATA_TEXT], expectFinalPath: undefined };
+}
 
 /**
  * Text that must never appear in a rendered page: a formatter or a template
@@ -302,10 +350,11 @@ async function firstLink(baseUrl: string, path: string, pattern: RegExp): Promis
  * @returns Dynamic page specs to visit.
  */
 async function dynamicPages(baseUrl: string): Promise<PageSpec[]> {
-  // On the archive's first day `?day=` names today, which the site drops, so the
-  // first-day samples only hold from the next service day on.
-  const firstDayIsToday = nzServiceDayString() === DATA_START_DAY;
-  const pages = DYNAMIC_SAMPLES.filter((s) => !(s.pastFirstDay && firstDayIsToday));
+  // On the archive's first day `?day=` names today, which the site drops, and
+  // before it the day does not exist yet, so the first-day samples only hold
+  // from the next service day on.
+  const firstDayNotPast = nzServiceDayString() <= DATA_START_DAY;
+  const pages = DYNAMIC_SAMPLES.filter((s) => !(s.pastFirstDay && firstDayNotPast));
   const stop = await firstLink(baseUrl, "/", /\/stop\/[^"'?\\]+/);
   if (stop) pages.push({ path: stop, name: "Stop detail" });
   else warnMissingSample("stop link on the home page");
@@ -761,7 +810,14 @@ async function main(): Promise<void> {
       args: ["--no-sandbox", "--disable-setuid-sandbox"],
     });
 
-    const pages = [...discoverPages(), ...(await dynamicPages(baseUrl))];
+    const empty = await archiveIsEmpty(baseUrl);
+    // With nothing collected there are no stop or trip links to follow, and every
+    // data page shows the same screen, so only the static list and fixed samples run.
+    const found = empty
+      ? [...discoverPages(), ...DYNAMIC_SAMPLES.filter((s) => !s.pastFirstDay)]
+      : [...discoverPages(), ...(await dynamicPages(baseUrl))];
+    const pages = empty ? found.map(emptyArchiveSpec) : found;
+    if (empty) console.log("Archive is empty: data pages must show the No data yet screen.");
     console.log(`Checking ${pages.length} pages...\n`);
 
     const results: PageResult[] = [];
