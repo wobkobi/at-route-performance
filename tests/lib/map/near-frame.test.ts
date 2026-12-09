@@ -30,17 +30,17 @@ describe("nearbyFrame", () => {
     expect((box[0][1] + box[1][1]) / 2).toBeCloseTo(HERE[1], 9);
   });
 
-  it("reaches out to the fifth-nearest vehicle", () => {
-    const vehicles = [100, 200, 300, 400, 700, 900].map(north);
-    expect(halfHeight(nearbyFrame(HERE, 20, vehicles))).toBeCloseTo(700, 0);
+  it("reaches out to the eighth-nearest vehicle", () => {
+    const vehicles = [100, 200, 300, 400, 500, 600, 700, 1_100, 1_400].map(north);
+    expect(halfHeight(nearbyFrame(HERE, 20, vehicles))).toBeCloseTo(1_100, 0);
   });
 
   it("keeps a few blocks in view when a vehicle is right beside the reader", () => {
-    expect(halfHeight(nearbyFrame(HERE, 10, [north(20)]))).toBeCloseTo(250, 0);
+    expect(halfHeight(nearbyFrame(HERE, 10, [north(20)]))).toBeCloseTo(600, 0);
   });
 
-  it("does not reach past 1.5 km for vehicles", () => {
-    expect(halfHeight(nearbyFrame(HERE, 20, [north(5_000)]))).toBeCloseTo(250, 0);
+  it("does not reach past 2.5 km for vehicles", () => {
+    expect(halfHeight(nearbyFrame(HERE, 20, [north(5_000)]))).toBeCloseTo(600, 0);
   });
 
   it("never frames tighter than the fix's own accuracy", () => {

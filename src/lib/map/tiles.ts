@@ -60,6 +60,35 @@ export function reducedMotion(): boolean {
 }
 
 /**
+ * A tile layer that keeps its tiles on screen through a zoom or jump made
+ * without a glide (the instant wheel zoom, Near me, reduced motion). Such a move
+ * goes through the map's view reset, whose `viewprereset` event makes Leaflet's
+ * tile layer throw every tile away, so the map shows bare grey until the new
+ * zoom's tiles download. Without that handler the old tiles stay: the reset's
+ * `viewreset` still rescales every tile level to the new zoom, as a glide does,
+ * and the layer's usual pruning keeps the loaded tiles a few levels up or down
+ * as stand-ins until the new ones load, then removes them.
+ * @param L - The Leaflet module.
+ * @returns The tile layer class.
+ */
+function keptTileLayerClass(
+  L: typeof Leaflet,
+): new (url: string, options?: Leaflet.TileLayerOptions) => Leaflet.TileLayer {
+  const base = L.TileLayer.prototype;
+  return L.TileLayer.extend({
+    /**
+     * Leaflet's tile layer events, less the reset that clears every tile.
+     * @returns The map events the layer listens to.
+     */
+    getEvents(this: Leaflet.TileLayer) {
+      const events = base.getEvents?.call(this) ?? {};
+      delete events.viewprereset;
+      return events;
+    },
+  });
+}
+
+/**
  * A Leaflet map with the site's basemap, before any view or layers. The wheel
  * zooms only on a settled mouse ({@link wheelZoomOnHover}), zoom snaps to
  * quarter steps, and {@link reducedMotion} turns animation off. Tiles send the
@@ -87,11 +116,14 @@ export function createBaseMap(L: typeof Leaflet, el: HTMLElement, label?: string
   });
   wheelZoomOnHover(map);
   const retina = !window.matchMedia(NARROW_QUERY).matches;
-  L.tileLayer(cartoTileUrl(window.location.host, process.env.CARTO_API_KEY, retina), {
-    maxZoom: 19,
-    subdomains: TILE_SUBDOMAINS,
-    attribution: "© OpenStreetMap contributors © CARTO",
-    referrerPolicy: "strict-origin-when-cross-origin",
-  }).addTo(map);
+  new (keptTileLayerClass(L))(
+    cartoTileUrl(window.location.host, process.env.CARTO_API_KEY, retina),
+    {
+      maxZoom: 19,
+      subdomains: TILE_SUBDOMAINS,
+      attribution: "© OpenStreetMap contributors © CARTO",
+      referrerPolicy: "strict-origin-when-cross-origin",
+    },
+  ).addTo(map);
   return map;
 }
