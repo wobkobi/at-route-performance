@@ -28,6 +28,8 @@ export interface TripEndsRow {
   routeId: string;
   starts: string[];
   last: string;
+  /** The trip calls at its last stop partway through too and is not a loop (see TripEnds). */
+  revisitsLast?: boolean;
   /** Each reading's stop, scheduled time, deviation and, when ingest set it, last-stop flag. */
   r: { s: string; t: BsonDate; d: number; l?: boolean | null }[];
 }
@@ -129,6 +131,14 @@ export function tripEndsPipeline(
         routeId: 1,
         starts: "$m.startStopIds",
         last: "$m.lastStopId",
+        // An earlier call at the last stop on a trip that isn't a loop (a loop's start lands in
+        // lastStopEarlierSec too, and its first stop is its last).
+        revisitsLast: {
+          $and: [
+            { $isNumber: "$m.lastStopEarlierSec" },
+            { $ne: [{ $arrayElemAt: ["$m.startStopIds", 0] }, "$m.lastStopId"] },
+          ],
+        },
         r: {
           $filter: {
             input: "$r",
@@ -186,7 +196,11 @@ export function routePunctuality(
     }));
     addVerdict(
       countsFor(t.routeId),
-      judgeTrip(readings, { startStopIds: t.starts, lastStopId: t.last }),
+      judgeTrip(readings, {
+        startStopIds: t.starts,
+        lastStopId: t.last,
+        revisitsLast: t.revisitsLast === true,
+      }),
     );
   }
   return out;

@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.68.4] - 2026-12-10
+
+### Fixed
+
+- When a route 128 trip's final stop at Helensville was not recorded, the trip's arrival was judged
+  from its stop at Helensville partway through instead. Those trips now count as having left but
+  with no arrival judged, rather than being judged on the wrong stop.
+
 ## [2.68.3] - 2026-12-10
 
 ### Fixed

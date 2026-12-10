@@ -105,6 +105,16 @@ describe("judgeTrip", () => {
     expect(judgeTrip([at("a", 0, 0), at("z", 40, 0), lateFinal], ENDS).punctual).toBe(false);
   });
 
+  it("gives no arrival on a trip that revisits its last stop when the final call went unread", () => {
+    const revisits: TripEnds = { ...ENDS, revisitsLast: true };
+    expect(judgeTrip([at("a", 0, 0), at("z", 40, 0)], revisits)).toEqual({
+      reliable: true,
+      punctual: null,
+    });
+    const final = { ...at("z", 56, 400), lastStop: true };
+    expect(judgeTrip([at("a", 0, 0), at("z", 40, 0), final], revisits).punctual).toBe(false);
+  });
+
   it("takes the latest last-stop reading when none is marked", () => {
     expect(judgeTrip([at("a", 0, 0), at("z", 40, 0), at("z", 56, 400)], ENDS).punctual).toBe(false);
     expect(judgeTrip([at("a", 0, 0), at("z", 40, 400), at("z", 56, 0)], ENDS).punctual).toBe(true);

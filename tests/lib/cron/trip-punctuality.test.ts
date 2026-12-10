@@ -71,6 +71,17 @@ describe("routePunctuality", () => {
     expect(routePunctuality([row], [], JUDGEABLE).get("70-203")?.punctual).toBe(1);
   });
 
+  it("leaves a trip that revisits its last stop untimed when no reading is marked", () => {
+    const row = { ...trip("t1", 0, 0), revisitsLast: true };
+    row.r = [
+      { s: "a", t: "2026-10-02T19:00:00.000Z", d: 0 },
+      { s: "z", t: "2026-10-02T19:40:00.000Z", d: 0, l: null },
+    ];
+    const counts = routePunctuality([row], [], JUDGEABLE).get("70-203");
+    expect(counts?.departed).toBe(1);
+    expect(counts?.timed).toBe(0);
+  });
+
   it("judges each trip and files it under its route", () => {
     const counts = routePunctuality([trip("t1", 0, 0), trip("t2", 400, 0)], [], JUDGEABLE);
     expect(counts.get("70-203")).toEqual({
