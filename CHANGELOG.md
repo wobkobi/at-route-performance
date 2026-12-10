@@ -32,6 +32,17 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.68.3] - 2026-12-10
+
+### Fixed
+
+- Route 128 stops at Helensville partway through its trip, loops out to Parakai, and finishes back
+  at Helensville. The first Helensville stop was being treated as the end of the trip, so an early
+  arrival there counted as on time. Routes 984 and HOBS stop at their first stop again partway
+  through, and that later stop was being treated as the trip leaving and left out of the figures.
+  The site now uses AT's timetable to tell which visit is the real end or start, so those stops are
+  scored like any other. Arrivals already stored for these three routes are corrected separately.
+
 ## [2.68.2] - 2026-12-10
 
 ### Fixed

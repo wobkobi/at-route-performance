@@ -60,6 +60,17 @@ function firstMatch(now: Date): Record<string, unknown> {
 }
 
 describe("routePunctuality", () => {
+  it("judges the arrival on the reading ingest marked as the last-stop arrival", () => {
+    const row = trip("t1", 0, 0);
+    // The marked on-time reading wins over a late unmarked one at the same stop, even a later one.
+    row.r = [
+      { s: "a", t: "2026-10-02T19:00:00.000Z", d: 0 },
+      { s: "z", t: "2026-10-02T19:40:00.000Z", d: 0, l: true },
+      { s: "z", t: "2026-10-02T19:55:00.000Z", d: 900, l: null },
+    ];
+    expect(routePunctuality([row], [], JUDGEABLE).get("70-203")?.punctual).toBe(1);
+  });
+
   it("judges each trip and files it under its route", () => {
     const counts = routePunctuality([trip("t1", 0, 0), trip("t2", 400, 0)], [], JUDGEABLE);
     expect(counts.get("70-203")).toEqual({
@@ -132,6 +143,13 @@ describe("tripEndsPipeline", () => {
     });
     expect(match.actualAt).toEqual({ $lt: { $date: PAST_NOW.toISOString() } });
     expect(match.ghost).toEqual({ $ne: true });
+  });
+
+  it("carries each reading's last-stop flag", () => {
+    const group = tripEndsPipeline("2026-10-02", PAST_NOW).find(
+      (s): s is { $group: { r: { $push: Record<string, string> } } } => "$group" in s,
+    );
+    expect(group?.$group.r.$push.l).toBe("$lastStop");
   });
 
   it("clips the live day's window and its readings at now, so no prediction is judged", () => {

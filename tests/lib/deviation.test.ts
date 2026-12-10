@@ -26,6 +26,7 @@ import {
   UNCLASSIFIED_LIMIT_SEC,
   unclassifiedRunLevelStages,
 } from "@/lib/deviation";
+import { nzServiceDayRange, serviceDayClockInstant } from "@/lib/time/service-day";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -191,15 +192,60 @@ describe("isOriginDeparture", () => {
   const T = Date.UTC(2026, 11, 5, 20, 0, 0);
 
   it("marks a reading at the first stop and no other", () => {
-    expect(isOriginDeparture("a", T + 5 * 60_000, ends, T)).toBe(true);
-    expect(isOriginDeparture("b", T, ends, T)).toBe(false);
-    expect(isOriginDeparture("a", T, undefined, T)).toBe(false);
+    expect(isOriginDeparture("a", T + 5 * 60_000, ends, T, null)).toBe(true);
+    expect(isOriginDeparture("b", T, ends, T, null)).toBe(false);
+    expect(isOriginDeparture("a", T, undefined, T, null)).toBe(false);
   });
 
   it("on a loop, marks only the visit due at the trip's start", () => {
-    expect(isOriginDeparture("a", T + 30_000, loop, T)).toBe(true);
-    expect(isOriginDeparture("a", T + 45 * 60_000, loop, T)).toBe(false);
-    expect(isOriginDeparture("a", T, loop, null)).toBe(false);
+    expect(isOriginDeparture("a", T + 30_000, loop, T, null)).toBe(true);
+    expect(isOriginDeparture("a", T + 45 * 60_000, loop, T, null)).toBe(false);
+    expect(isOriginDeparture("a", T, loop, null, null)).toBe(false);
+  });
+
+  describe("with the later call's time", () => {
+    const day = nzServiceDayRange("2026-12-07").start;
+    const dayMs = day.getTime();
+    /**
+     * The instant of a GTFS time on the test's service day.
+     * @param sec - GTFS seconds.
+     * @returns Epoch ms.
+     */
+    const at = (sec: number): number => serviceDayClockInstant(day, sec).getTime();
+    const start = at(7 * 3600);
+    // A 984-style trip: leaves "a" at 07:00, comes back past it at 07:40, ends at "z".
+    const back = { firstStopId: "a", lastStopId: "z", firstStopLaterSec: 7 * 3600 + 40 * 60 };
+
+    it("marks the call at the start and not the one back past the first stop", () => {
+      expect(isOriginDeparture("a", start, back, start, dayMs)).toBe(true);
+      expect(isOriginDeparture("a", start + 5 * 60_000, back, start, dayMs)).toBe(true);
+      expect(isOriginDeparture("a", at(7 * 3600 + 40 * 60), back, start, dayMs)).toBe(false);
+      // Past the 07:20 midpoint, even a late departure counts as the later call.
+      expect(isOriginDeparture("a", at(7 * 3600 + 21 * 60), back, start, dayMs)).toBe(false);
+    });
+
+    it("on a loop, marks the start and not the end", () => {
+      const loopTimed = {
+        ...loop,
+        lastStopSec: 7 * 3600 + 45 * 60,
+        firstStopLaterSec: 7 * 3600 + 45 * 60,
+      };
+      expect(isOriginDeparture("a", start + 2 * 60_000, loopTimed, start, dayMs)).toBe(true);
+      expect(isOriginDeparture("a", at(7 * 3600 + 45 * 60), loopTimed, start, dayMs)).toBe(false);
+    });
+
+    it("places a post-midnight call on the run's own service day", () => {
+      const late = { firstStopId: "a", lastStopId: "z", firstStopLaterSec: 24 * 3600 + 20 * 60 };
+      const lateStart = at(23 * 3600 + 50 * 60);
+      expect(isOriginDeparture("a", lateStart, late, lateStart, dayMs)).toBe(true);
+      expect(isOriginDeparture("a", at(24 * 3600 + 20 * 60), late, lateStart, dayMs)).toBe(false);
+    });
+
+    it("falls back to the stop id when the trip start or service day is unknown", () => {
+      const later = at(7 * 3600 + 40 * 60);
+      expect(isOriginDeparture("a", later, back, null, dayMs)).toBe(true);
+      expect(isOriginDeparture("a", later, back, start, null)).toBe(true);
+    });
   });
 });
 
@@ -209,15 +255,60 @@ describe("last-stop arrivals", () => {
   const T = Date.UTC(2026, 11, 6, 20, 0, 0);
 
   it("marks a reading at the last stop and no other", () => {
-    expect(isLastStopArrival("z", T + 40 * 60_000, ends, T)).toBe(true);
-    expect(isLastStopArrival("a", T, ends, T)).toBe(false);
-    expect(isLastStopArrival("z", T, undefined, T)).toBe(false);
+    expect(isLastStopArrival("z", T + 40 * 60_000, ends, T, null)).toBe(true);
+    expect(isLastStopArrival("a", T, ends, T, null)).toBe(false);
+    expect(isLastStopArrival("z", T, undefined, T, null)).toBe(false);
   });
 
   it("on a loop, marks only the visit at the end, not the departure", () => {
-    expect(isLastStopArrival("a", T + 45 * 60_000, loop, T)).toBe(true);
-    expect(isLastStopArrival("a", T + 30_000, loop, T)).toBe(false);
-    expect(isLastStopArrival("a", T + 45 * 60_000, loop, null)).toBe(false);
+    expect(isLastStopArrival("a", T + 45 * 60_000, loop, T, null)).toBe(true);
+    expect(isLastStopArrival("a", T + 30_000, loop, T, null)).toBe(false);
+    expect(isLastStopArrival("a", T + 45 * 60_000, loop, null, null)).toBe(false);
+  });
+
+  describe("with the earlier call's time", () => {
+    const day = nzServiceDayRange("2026-12-07").start;
+    const dayMs = day.getTime();
+    /**
+     * The instant of a GTFS time on the test's service day.
+     * @param sec - GTFS seconds.
+     * @returns Epoch ms.
+     */
+    const at = (sec: number): number => serviceDayClockInstant(day, sec).getTime();
+    // A 128-style trip: calls at Helensville at 07:40, loops out to Parakai, ends there at 07:56.
+    const helensville = {
+      firstStopId: "orewa",
+      lastStopId: "helensville",
+      lastStopSec: 7 * 3600 + 56 * 60,
+      lastStopEarlierSec: 7 * 3600 + 40 * 60,
+    };
+
+    it("marks the final call and not the one partway through", () => {
+      const start = at(7 * 3600);
+      expect(
+        isLastStopArrival("helensville", at(7 * 3600 + 56 * 60), helensville, start, dayMs),
+      ).toBe(true);
+      expect(
+        isLastStopArrival("helensville", at(7 * 3600 + 40 * 60), helensville, start, dayMs),
+      ).toBe(false);
+      // The 07:48 midpoint splits them: an early final arrival still counts.
+      expect(
+        isLastStopArrival("helensville", at(7 * 3600 + 49 * 60), helensville, start, dayMs),
+      ).toBe(true);
+    });
+
+    it("on a loop, marks the end even with the trip start unknown", () => {
+      const loopTimed = { ...loop, lastStopSec: 7 * 3600 + 45 * 60, lastStopEarlierSec: 7 * 3600 };
+      expect(isLastStopArrival("a", at(7 * 3600 + 45 * 60), loopTimed, null, dayMs)).toBe(true);
+      expect(isLastStopArrival("a", at(7 * 3600), loopTimed, null, dayMs)).toBe(false);
+    });
+
+    it("falls back to the stop id when the service day or final time is unknown", () => {
+      const midway = at(7 * 3600 + 40 * 60);
+      expect(isLastStopArrival("helensville", midway, helensville, null, null)).toBe(true);
+      const noFinal = { ...helensville, lastStopSec: undefined };
+      expect(isLastStopArrival("helensville", midway, noFinal, null, dayMs)).toBe(true);
+    });
   });
 
   it("scores an early arrival there as on time and a late one as stored", () => {

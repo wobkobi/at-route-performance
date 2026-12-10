@@ -60,6 +60,11 @@ export interface EndReading {
   scheduledMs: number;
   /** Signed deviation, seconds (negative early). */
   deviationSec: number;
+  /**
+   * Ingest marked it the trip's arrival at its last stop, telling the real arrival from a call
+   * at the same stop partway through (route 128 at Helensville).
+   */
+  lastStop?: boolean;
 }
 
 /** A trip's opening stops (in order, last stop excluded) and its last stop. */
@@ -100,8 +105,11 @@ export function departureReading(
 }
 
 /**
- * The reading that stands for the trip's arrival: the latest visit to the last stop scheduled
- * after the departure, which keeps a loop's departure from also serving as its arrival.
+ * The reading that stands for the trip's arrival: of the visits to the last stop scheduled after
+ * the departure (which keeps a loop's departure from also serving as its arrival), the latest
+ * that ingest marked as the last-stop arrival, else the latest of them all. A trip that calls at
+ * its last stop partway through has that call left unmarked, so it is passed over while the
+ * marked final call was read.
  * @param readings - The trip's readings at its ends.
  * @param ends - The trip's opening and last stops.
  * @param departure - The departure reading.
@@ -112,9 +120,11 @@ export function arrivalReading(
   ends: TripEnds,
   departure: EndReading,
 ): EndReading | null {
-  const at = readings.filter(
+  const after = readings.filter(
     (r) => r.stopId === ends.lastStopId && r.scheduledMs > departure.scheduledMs,
   );
+  const marked = after.filter((r) => r.lastStop === true);
+  const at = marked.length > 0 ? marked : after;
   return at.length > 0 ? at.reduce((a, b) => (b.scheduledMs > a.scheduledMs ? b : a)) : null;
 }
 

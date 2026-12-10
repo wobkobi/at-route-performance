@@ -16,6 +16,7 @@
 // A wide bound still guards the reads that cannot wait for classification: the
 // current service day, and a completed day whose nightly pass has not run yet.
 // Once every day in a window is classified the bound comes off.
+import { serviceDayClockInstant } from "@/lib/time/service-day";
 import type { Prisma } from "@prisma/client";
 
 /**
@@ -142,24 +143,63 @@ export const DEPARTURE_FIELD = "departure";
 const LOOP_DEPARTURE_SLACK_MS = 60_000;
 
 /**
- * Whether a reading is its trip's departure from its first stop. On a loop the
- * first stop is also the last, so a reading there is the departure only when
- * it was due at the trip's start; the visit at the end of the loop is an arrival.
+ * A trip's first and last stop, with the GTFS times of the calls that tell its
+ * real departure and arrival from another call at the same stop (see
+ * src/lib/feed/gtfs-stop-ends.ts). The times are absent until the nightly
+ * tripMeta sync has stored them.
+ */
+export interface StopEndsForMarking {
+  firstStopId: string;
+  lastStopId: string;
+  /** Scheduled arrival of the final call, GTFS seconds. */
+  lastStopSec?: number;
+  /** Scheduled arrival of the latest earlier call at the last stop, GTFS seconds. */
+  lastStopEarlierSec?: number;
+  /** Scheduled departure of the earliest later call at the first stop, GTFS seconds. */
+  firstStopLaterSec?: number;
+}
+
+/**
+ * The instant a GTFS time falls at on the run's service day.
+ * @param dayStartMs - The run's service-day start, epoch ms.
+ * @param sec - GTFS seconds.
+ * @returns Epoch ms.
+ */
+function clockMs(dayStartMs: number, sec: number): number {
+  return serviceDayClockInstant(new Date(dayStartMs), sec).getTime();
+}
+
+/**
+ * Whether a reading is its trip's departure from its first stop.
+ *
+ * When the trip calls at its first stop again (routes 984 and HOBS partway
+ * through, any loop at its end), the reading is the departure only when it was
+ * due before the midpoint between the trip's start and that later call. A
+ * midpoint rather than a fixed slack, so a reading stored at its actual time
+ * still lands on the right side.
+ *
+ * Without that time, or without the trip start or service day to place it, the
+ * stop id decides: any reading at the first stop of a trip that is not a loop,
+ * and on a loop only one due within a minute of the trip's start.
  * @param stopId - The reading's stop.
  * @param scheduledMs - The reading's scheduled time, epoch ms.
- * @param ends - The trip's first and last stops, or undefined when unknown.
- * @param ends.firstStopId - The trip's first stop.
- * @param ends.lastStopId - The trip's last stop.
+ * @param ends - The trip's stop ends, or undefined when unknown.
  * @param tripStartMs - The trip's scheduled start, epoch ms, or null when unknown.
+ * @param dayStartMs - The run's service-day start, epoch ms, or null when unknown.
  * @returns True when the reading is the departure.
  */
 export function isOriginDeparture(
   stopId: string,
   scheduledMs: number,
-  ends: { firstStopId: string; lastStopId: string } | undefined,
+  ends: StopEndsForMarking | undefined,
   tripStartMs: number | null,
+  dayStartMs: number | null,
 ): boolean {
   if (!ends || stopId !== ends.firstStopId) return false;
+  if (ends.firstStopLaterSec !== undefined && tripStartMs !== null && dayStartMs !== null) {
+    const laterMs = clockMs(dayStartMs, ends.firstStopLaterSec);
+    return scheduledMs < (tripStartMs + laterMs) / 2;
+  }
   if (ends.firstStopId !== ends.lastStopId) return true;
   return tripStartMs !== null && Math.abs(scheduledMs - tripStartMs) <= LOOP_DEPARTURE_SLACK_MS;
 }
@@ -174,25 +214,41 @@ export function isOriginDeparture(
 export const LAST_STOP_FIELD = "lastStop";
 
 /**
- * Whether a reading is its trip's arrival at its last stop. On a loop the last
- * stop is also the first, so a reading there is the arrival only when it was
- * not due at the trip's start; with the start unknown it cannot be told from
- * the departure, and is left unmarked.
+ * Whether a reading is its trip's arrival at its last stop.
+ *
+ * When the trip calls at its last stop earlier on (route 128 at Helensville
+ * before its Parakai loop, any loop at its start), the reading is the arrival
+ * only when it was due after the midpoint between the latest earlier call and
+ * the final one.
+ *
+ * Without those times, or without the service day to place them, the stop id
+ * decides: any reading at the last stop of a trip that is not a loop, and on a
+ * loop only one not due at the trip's start. With the start unknown too, a loop
+ * reading cannot be told from the departure and is left unmarked.
  * @param stopId - The reading's stop.
  * @param scheduledMs - The reading's scheduled time, epoch ms.
- * @param ends - The trip's first and last stops, or undefined when unknown.
- * @param ends.firstStopId - The trip's first stop.
- * @param ends.lastStopId - The trip's last stop.
+ * @param ends - The trip's stop ends, or undefined when unknown.
  * @param tripStartMs - The trip's scheduled start, epoch ms, or null when unknown.
+ * @param dayStartMs - The run's service-day start, epoch ms, or null when unknown.
  * @returns True when the reading is the last-stop arrival.
  */
 export function isLastStopArrival(
   stopId: string,
   scheduledMs: number,
-  ends: { firstStopId: string; lastStopId: string } | undefined,
+  ends: StopEndsForMarking | undefined,
   tripStartMs: number | null,
+  dayStartMs: number | null,
 ): boolean {
   if (!ends || stopId !== ends.lastStopId) return false;
+  if (
+    ends.lastStopEarlierSec !== undefined &&
+    ends.lastStopSec !== undefined &&
+    dayStartMs !== null
+  ) {
+    const earlierMs = clockMs(dayStartMs, ends.lastStopEarlierSec);
+    const finalMs = clockMs(dayStartMs, ends.lastStopSec);
+    return scheduledMs > (earlierMs + finalMs) / 2;
+  }
   if (ends.firstStopId !== ends.lastStopId) return true;
   return tripStartMs !== null && Math.abs(scheduledMs - tripStartMs) > LOOP_DEPARTURE_SLACK_MS;
 }

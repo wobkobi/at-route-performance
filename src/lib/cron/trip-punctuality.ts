@@ -28,7 +28,8 @@ export interface TripEndsRow {
   routeId: string;
   starts: string[];
   last: string;
-  r: { s: string; t: BsonDate; d: number }[];
+  /** Each reading's stop, scheduled time, deviation and, when ingest set it, last-stop flag. */
+  r: { s: string; t: BsonDate; d: number; l?: boolean | null }[];
 }
 
 /** A cancellation flag with the stage its trip reached. */
@@ -117,7 +118,7 @@ export function tripEndsPipeline(
       $group: {
         _id: "$tripId",
         routeId: { $first: "$routeId" },
-        r: { $push: { s: "$stopId", t: "$scheduledAt", d: "$deviationSec" } },
+        r: { $push: { s: "$stopId", t: "$scheduledAt", d: "$deviationSec", l: "$lastStop" } },
       },
     },
     { $lookup: { from: "tripMeta", localField: "_id", foreignField: "_id", as: "m" } },
@@ -181,6 +182,7 @@ export function routePunctuality(
       stopId: r.s,
       scheduledMs: Date.parse(toIso(r.t)),
       deviationSec: r.d,
+      lastStop: r.l === true,
     }));
     addVerdict(
       countsFor(t.routeId),
