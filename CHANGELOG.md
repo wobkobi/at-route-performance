@@ -32,6 +32,15 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.68.6] - 2026-12-10
+
+### Fixed
+
+- Searching the alerts for a route code such as O-W no longer lists nearly every alert. The search
+  was ignoring spaces and hyphens in the alert text, so "ow" was found inside "following" and across
+  "to Wednesday". A code now has to be one of the alert's routes or a whole word, and any other
+  search has to match from the start of a word.
+
 ## [2.68.5] - 2026-12-10
 
 ### Fixed
