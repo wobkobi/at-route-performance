@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.69.0] - 2026-12-10
+
+### Added
+
+- The alerts search now suggests the routes and stops on the alerts in view as you type, each with
+  how many alerts name it. Picking one runs the search. The live map's route box uses the same
+  suggestion list.
+
 ## [2.68.6] - 2026-12-10
 
 ### Fixed
