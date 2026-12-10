@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.69.2] - 2026-12-10
+
+### Fixed
+
+- Picking a route such as OUT or WEST from the alerts search no longer also lists every alert that
+  mentions "outbound" or "Westgate". A search for a code such as K-Rd finds an alert that writes it
+  "K Rd" again.
+
 ## [2.69.1] - 2026-12-10
 
 ### Fixed

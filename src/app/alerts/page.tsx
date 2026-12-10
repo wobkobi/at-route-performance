@@ -11,6 +11,7 @@ import { ModeFilter } from "@/components/filter/ModeFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ShowMore } from "@/components/ui/ShowMore";
+import { foldQuery } from "@/lib/feed/alert-search";
 import { alertType, parseAlertType } from "@/lib/feed/alert-type";
 import {
   alertMatches,
@@ -94,6 +95,13 @@ export default async function AlertsPage({
   }
 
   const [running, next] = feed;
+  // Every route code on either tab, so a letters-only code such as OUT is
+  // searched as a code rather than as the start of "outbound".
+  const codes = new Set(
+    alertSuggestionCandidates([...running, ...next])
+      .filter((c) => c.kind === "route")
+      .map((c) => foldQuery(c.text)),
+  );
   /**
    * The alerts a list keeps under the mode, kind and search.
    * @param alerts - The list.
@@ -101,7 +109,7 @@ export default async function AlertsPage({
    */
   const narrow = (alerts: ServiceAlert[]): ServiceAlert[] =>
     alertsForMode(alerts, mode).filter(
-      (a) => (!type || alertType(a) === type) && alertMatches(a, q),
+      (a) => (!type || alertType(a) === type) && alertMatches(a, q, codes),
     );
   // Running now leads with what is stopping; coming up stays soonest first.
   const runningKept = narrow(rankAlerts(running));

@@ -327,6 +327,24 @@ describe("alertMatches", () => {
     expect(alertMatches(closure, "77")).toBe(false);
   });
 
+  it("treats a known letters-only route code as a code", () => {
+    const outbound: ServiceAlert = {
+      ...alert("ob", []),
+      header_text: { translation: [{ text: "Outbound delays on K Rd", language: "en" }] },
+    };
+    expect(alertMatches(outbound, "OUT")).toBe(true);
+    expect(alertMatches(outbound, "OUT", new Set(["out"]))).toBe(false);
+    expect(
+      alertMatches(
+        { ...outbound, informed_entity: alert("o", ["OUT-3"]).informed_entity },
+        "OUT",
+        new Set(["out"]),
+      ),
+    ).toBe(true);
+    expect(alertMatches(outbound, "K-Rd")).toBe(true);
+    expect(alertMatches(outbound, "K-R")).toBe(false);
+  });
+
   it("matches words from their start only", () => {
     expect(alertMatches(closure, "ow")).toBe(false);
     expect(alertMatches(closure, "kelly tarltons")).toBe(true);

@@ -63,26 +63,26 @@ export function isCodeQuery(q: string): boolean {
  * partway through a word, so "ow" does not find "following".
  * @param words - The text's words, from {@link searchWords}.
  * @param query - The query, folded by {@link foldQuery}.
+ * @param whole - Also require the match to end where a word ends, for a code:
+ *   "7320" finds "Stop 7320" and "K-Rd" finds "K Rd", but "OUT" does not find
+ *   "outbound".
  * @returns True on a match.
  */
-export function wordsMatch(words: readonly string[], query: string): boolean {
+export function wordsMatch(words: readonly string[], query: string, whole = false): boolean {
   const joined = words.join("");
+  // Where each word ends in the joined text, for the whole-word check.
+  const ends = new Set<number>();
   let at = 0;
   for (const w of words) {
-    if (joined.startsWith(query, at)) return true;
+    at += w.length;
+    ends.add(at);
+  }
+  at = 0;
+  for (const w of words) {
+    if (joined.startsWith(query, at) && (!whole || ends.has(at + query.length))) return true;
     at += w.length;
   }
   return false;
-}
-
-/**
- * Whether text holds a code as one whole word, so "7320" finds "Stop 7320".
- * @param words - The text's words, from {@link searchWords}.
- * @param code - The code, folded by {@link foldQuery}.
- * @returns True on a match.
- */
-export function hasWord(words: readonly string[], code: string): boolean {
-  return words.includes(code);
 }
 
 /**

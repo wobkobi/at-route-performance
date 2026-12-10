@@ -9,7 +9,6 @@ import { FIVE_MINUTE_REVALIDATE } from "@/lib/data/revalidate";
 import { prisma } from "@/lib/db";
 import {
   foldQuery,
-  hasWord,
   isCodeQuery,
   searchWords,
   wordsMatch,
@@ -908,17 +907,24 @@ export function rankAlerts(alerts: readonly ServiceAlert[]): ServiceAlert[] {
 /**
  * Whether an alert matches a search over its header, description, route codes
  * and stop names, each field on its own so a query never runs across two.
- * - A code ("O-W", "25B", "7320"; see {@link isCodeQuery}) has to be one of the
- *   alert's route codes or a whole word in its text, since a short code like
- *   "ow" sits inside many words ("following", "now").
+ * - A code ("O-W", "25B", "7320"; see {@link isCodeQuery}), or any route code
+ *   in `codes` ("OUT", "WEST"), has to be one of the alert's route codes or
+ *   whole words in its text, since a short code like "ow" sits inside many
+ *   words ("following", "now") and "out" starts "outbound".
  * - Anything else matches from the start of a word and may run on across the
  *   words after it ({@link wordsMatch}), so "victoria st" finds "Victoria
  *   Street", "tamaki" finds "Tāmaki" and "city link" finds "CityLink".
  * @param alert - The alert.
  * @param q - The search text; blank matches every alert.
+ * @param codes - Route codes known to the page, folded by {@link foldQuery}, so
+ *   a code of letters alone still counts as a code.
  * @returns True when the alert matches.
  */
-export function alertMatches(alert: ServiceAlert, q: string): boolean {
+export function alertMatches(
+  alert: ServiceAlert,
+  q: string,
+  codes: ReadonlySet<string> = new Set(),
+): boolean {
   const query = foldQuery(q);
   if (!query) return true;
   const routes = alertRouteIds(alert).map(routeSlug);
@@ -928,10 +934,9 @@ export function alertMatches(alert: ServiceAlert, q: string): boolean {
     ...routes,
     ...(alert.stops ?? []).map((s) => s.name),
   ].map(searchWords);
-  if (isCodeQuery(q)) {
-    return routes.some((r) => foldQuery(r) === query) || fields.some((w) => hasWord(w, query));
-  }
-  return fields.some((w) => wordsMatch(w, query));
+  if (routes.some((r) => foldQuery(r) === query)) return true;
+  const code = isCodeQuery(q) || codes.has(query);
+  return fields.some((w) => wordsMatch(w, query, code));
 }
 
 /**
