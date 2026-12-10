@@ -5,6 +5,7 @@
 // Cached briefly so map polling does not hammer the AT API.
 
 import { INGEST_INTERVAL_SEC } from "@/lib/data/revalidate";
+import { prisma } from "@/lib/db";
 import { fetchATTripUpdates, type TripUpdate } from "@/lib/feed/at";
 import { plausibleDelay } from "@/lib/feed/delay-sanity";
 import { feedEpochSec } from "@/lib/feed/freshness";
@@ -96,9 +97,62 @@ function tripDelay(tu: TripUpdate): number | null {
 }
 
 /**
+ * How far back a trip's recorded last-stop arrival counts as this run's. A trip
+ * id repeats every day, so the window has to stop well short of yesterday's run
+ * of the same trip, while still catching a bus still tagged with a trip it
+ * finished hours ago.
+ */
+const ENDED_LOOKBACK_MS = 6 * 3600 * 1000;
+
+/**
+ * The vehicles in the feed whose trip is already over. AT's feed keeps a bus
+ * tagged with its last trip while it lays over or heads back to the depot, so
+ * about a fifth of the vehicles it lists are on a finished trip. A vehicle counts
+ * as finished only when it made its trip's last-stop arrival itself, since AT can
+ * hand a finished trip's id to a second vehicle running a later service.
+ * Best-effort: a failed lookup ends none, leaving the feed as AT sent it.
+ * @param vehicles - The feed's vehicles.
+ * @returns The ids of the vehicles whose trip is over.
+ */
+async function finishedVehicles(vehicles: LiveVehicle[]): Promise<Set<string>> {
+  const tripIds = [...new Set(vehicles.flatMap((v) => (v.tripId ? [v.tripId] : [])))];
+  if (tripIds.length === 0) return new Set();
+  try {
+    const rows = await prisma.arrivalEvent.findMany({
+      where: {
+        scheduledAt: { gte: new Date(Date.now() - ENDED_LOOKBACK_MS) },
+        tripId: { in: tripIds },
+        lastStop: true,
+      },
+      select: { tripId: true, vehicleId: true },
+    });
+    // Trip id > the vehicles that made its last-stop arrival.
+    const arrivedBy = new Map<string, Set<string>>();
+    for (const r of rows) {
+      if (!r.vehicleId) continue;
+      const set = arrivedBy.get(r.tripId) ?? new Set<string>();
+      set.add(r.vehicleId);
+      arrivedBy.set(r.tripId, set);
+    }
+    return new Set(
+      vehicles
+        .filter((v) => v.tripId !== null && arrivedBy.get(v.tripId)?.has(v.vehicleId) === true)
+        .map((v) => v.vehicleId),
+    );
+  } catch (err) {
+    console.warn(
+      "[VEHICLES] Finished-trip lookup failed",
+      err instanceof Error ? err.message : err,
+    );
+    return new Set();
+  }
+}
+
+/**
  * Fetch AT's GTFS-RT vehicle-locations feed and join each vehicle to its trip's
- * current delay. Cached briefly so many viewers share one upstream call.
- * @returns Every live vehicle with a position.
+ * current delay, leaving out any vehicle whose trip is already over
+ * ({@link finishedVehicles}). Cached briefly so many viewers share one upstream call.
+ * @returns Every live vehicle with a position on a trip still running.
  */
 async function queryLiveVehicles(): Promise<LiveVehicle[]> {
   const [vehRes, tripUpdates] = await Promise.all([
@@ -163,7 +217,8 @@ async function queryLiveVehicles(): Promise<LiveVehicle[]> {
       seenAt: feedEpochSec(v?.timestamp),
     });
   }
-  return out;
+  const finished = await finishedVehicles(out);
+  return finished.size > 0 ? out.filter((v) => !finished.has(v.vehicleId)) : out;
 }
 
 /** AT's electric train units carry fleet labels starting "AM" (the AM class). */
@@ -343,7 +398,7 @@ async function fetchLiveEntry(): Promise<LiveEntry> {
  *   behind the feed is even when every position has aged off.
  */
 export async function getLiveFeed(): Promise<LiveFeed> {
-  let entry = await unstable_cache(fetchLiveEntry, ["live-vehicles-v4"], {
+  let entry = await unstable_cache(fetchLiveEntry, ["live-vehicles-v5"], {
     revalidate: INGEST_INTERVAL_SEC,
   })();
   if (Date.now() - entry.at > STALE_ENTRY_MS) {

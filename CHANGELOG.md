@@ -32,6 +32,19 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.68.2] - 2026-12-10
+
+### Fixed
+
+- Buses that have finished their trip no longer show on the maps and live counts as if they were
+  still running it. AT's feed keeps a bus tagged with its last trip while it waits or heads back to
+  the depot, which was about one vehicle in five. A bus is left off only when it made its trip's
+  last-stop arrival itself, so a second bus AT tags with the same trip still shows.
+- The key under a trip's map only explains the live vehicle marker when that trip's vehicle is
+  actually on the road, so a direction arrow on the route is no longer mistaken for the bus.
+- The "Show the bus" button on a map now appears only when the bus is out of view, the same way
+  Re-centre appears only once the map has moved.
+
 ## [2.68.1] - 2026-12-10
 
 ### Fixed
