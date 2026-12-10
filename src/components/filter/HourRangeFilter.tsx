@@ -87,6 +87,10 @@ function HourGrid({
  * @param props.hours - The active part of the day, or null for all of it.
  * @param props.nowHour - The Auckland hour now when the window is the day still
  *   under way, or null for a finished day, a week or a month.
+ * @param props.onHours - Hand a pick to a parent that owns the navigation, so
+ *   its other filters build on the pick while it loads; the box then shows
+ *   `pending` and `hours` as the parent gives them.
+ * @param props.pending - With `onHours`, whether the parent's pick is loading.
  * @returns The filter box.
  */
 export function HourRangeFilter({
@@ -94,13 +98,18 @@ export function HourRangeFilter({
   params,
   hours: hoursProp,
   nowHour,
+  onHours,
+  pending: parentPending = false,
 }: {
   basePath: string;
   params: Record<string, string | undefined>;
   hours: HourRange | null;
   nowHour: number | null;
+  onHours?: (next: HourRange | null) => void;
+  pending?: boolean;
 }): JSX.Element {
-  const { pending, push } = useUrlNavigate();
+  const nav = useUrlNavigate();
+  const pending = onHours ? parentPending : nav.pending;
   // The grids move to a pick at once; the page catches up when the server answers.
   const [hours, setHours] = useOptimistic(hoursProp);
   const live = nowHour !== null;
@@ -122,7 +131,11 @@ export function HourRangeFilter({
   const pick = (start: number, end: number): void => {
     const whole = start === SERVICE_START_HOUR && end === SERVICE_START_HOUR;
     const next = whole ? null : { from: start, to: end };
-    push(buildHref(basePath, { ...params, [HOURS_PARAM]: hourRangeParam(next) }), () =>
+    if (onHours) {
+      onHours(next);
+      return;
+    }
+    nav.push(buildHref(basePath, { ...params, [HOURS_PARAM]: hourRangeParam(next) }), () =>
       setHours(next),
     );
   };

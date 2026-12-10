@@ -33,7 +33,7 @@ import { useId, useOptimistic, type JSX } from "react";
 export function RankingFilterMenus({
   basePath,
   preservedParams,
-  hours,
+  hours: hoursProp,
   days: daysProp,
   areas: areasProp,
   showDays,
@@ -48,9 +48,13 @@ export function RankingFilterMenus({
   nowHour: number | null;
 }): JSX.Element {
   // One navigation each, so only the box that changed pulses.
+  const hoursNav = useUrlNavigate();
   const daysNav = useUrlNavigate();
   const areasNav = useUrlNavigate();
   // Days and areas tick at once; the box pulses until the re-ranked page lands.
+  // Held here rather than in the Time box, so a Days or Area change made while
+  // a time pick loads builds on that pick instead of dropping it.
+  const [hours, setHours] = useOptimistic(hoursProp);
   const [days, setDays] = useOptimistic(daysProp);
   const [areas, setAreas] = useOptimistic(areasProp);
   const daysName = useId();
@@ -107,7 +111,16 @@ export function RankingFilterMenus({
 
   return (
     <>
-      <HourRangeFilter basePath={basePath} params={current} hours={hours} nowHour={nowHour} />
+      <HourRangeFilter
+        basePath={basePath}
+        params={current}
+        hours={hours}
+        nowHour={nowHour}
+        pending={hoursNav.pending}
+        onHours={(next) =>
+          go(hoursNav, { [HOURS_PARAM]: hourRangeParam(next) }, () => setHours(next))
+        }
+      />
 
       {showDays && (
         <FilterMenu
