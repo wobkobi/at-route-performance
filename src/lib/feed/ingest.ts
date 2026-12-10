@@ -188,9 +188,17 @@ export async function syncTripMeta(): Promise<{
         headsign: t.headsign,
         directionId: t.directionId,
         shapeId: t.shapeId,
-        // API-filled trips carry no stop times, so they leave any stored ends alone.
+        // API-filled trips carry no stop times, so they leave any stored ends alone. A zip trip
+        // writes all three end times, null where it has none, so a time a trip no longer has
+        // does not linger.
         ...(t.startStopIds && t.lastStopId
-          ? { startStopIds: t.startStopIds, lastStopId: t.lastStopId }
+          ? {
+              startStopIds: t.startStopIds,
+              lastStopId: t.lastStopId,
+              lastStopSec: t.lastStopSec ?? null,
+              lastStopEarlierSec: t.lastStopEarlierSec ?? null,
+              firstStopLaterSec: t.firstStopLaterSec ?? null,
+            }
           : {}),
       },
     },

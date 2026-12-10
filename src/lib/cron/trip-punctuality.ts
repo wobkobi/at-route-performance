@@ -28,7 +28,10 @@ export interface TripEndsRow {
   routeId: string;
   starts: string[];
   last: string;
-  r: { s: string; t: BsonDate; d: number }[];
+  /** The trip calls at its last stop partway through too and is not a loop (see TripEnds). */
+  revisitsLast?: boolean;
+  /** Each reading's stop, scheduled time, deviation and, when ingest set it, last-stop flag. */
+  r: { s: string; t: BsonDate; d: number; l?: boolean | null }[];
 }
 
 /** A cancellation flag with the stage its trip reached. */
@@ -117,7 +120,7 @@ export function tripEndsPipeline(
       $group: {
         _id: "$tripId",
         routeId: { $first: "$routeId" },
-        r: { $push: { s: "$stopId", t: "$scheduledAt", d: "$deviationSec" } },
+        r: { $push: { s: "$stopId", t: "$scheduledAt", d: "$deviationSec", l: "$lastStop" } },
       },
     },
     { $lookup: { from: "tripMeta", localField: "_id", foreignField: "_id", as: "m" } },
@@ -128,6 +131,14 @@ export function tripEndsPipeline(
         routeId: 1,
         starts: "$m.startStopIds",
         last: "$m.lastStopId",
+        // An earlier call at the last stop on a trip that isn't a loop (a loop's start lands in
+        // lastStopEarlierSec too, and its first stop is its last).
+        revisitsLast: {
+          $and: [
+            { $isNumber: "$m.lastStopEarlierSec" },
+            { $ne: [{ $arrayElemAt: ["$m.startStopIds", 0] }, "$m.lastStopId"] },
+          ],
+        },
         r: {
           $filter: {
             input: "$r",
@@ -181,10 +192,15 @@ export function routePunctuality(
       stopId: r.s,
       scheduledMs: Date.parse(toIso(r.t)),
       deviationSec: r.d,
+      lastStop: r.l === true,
     }));
     addVerdict(
       countsFor(t.routeId),
-      judgeTrip(readings, { startStopIds: t.starts, lastStopId: t.last }),
+      judgeTrip(readings, {
+        startStopIds: t.starts,
+        lastStopId: t.last,
+        revisitsLast: t.revisitsLast === true,
+      }),
     );
   }
   return out;

@@ -14,6 +14,7 @@ import {
   alertsForTrip,
   type AlertStopRow,
   extractText,
+  foldTripAlerts,
   hasSevereAlert,
   isAlertUpcoming,
   networkWideAlerts,
@@ -23,6 +24,7 @@ import {
   resolveAlertStops,
   routeIdsInText,
   type ServiceAlert,
+  servingModes,
   toServiceAlerts,
 } from "@/lib/feed/at-alerts";
 import type { Mode } from "@/lib/mode";
@@ -212,6 +214,30 @@ describe("alertModes and alertsForMode", () => {
     expect(alertModes(stopAlert("c", ["2885-a4c2ec2f"]), routeModes)).toEqual([]);
   });
 
+  it("reads a stop-only alert's mode from the routes serving its stops", () => {
+    const stopModes = servingModes(
+      ["7320-aaa", "station-1", "school-only", "school-platform"],
+      new Map([["station-1", ["9312-plat"]]]),
+      new Set(["school-only"]),
+      [
+        { id: "392-203", variants: [{ stopIds: ["7320-aaa", "7321-bbb"] }] },
+        { id: "STH-201", variants: [{ stopIds: ["9312-plat"] }] },
+      ],
+      routeModes,
+    );
+    expect(alertModes(stopAlert("bus", ["7320-aaa"]), routeModes, stopModes)).toEqual(["BUS"]);
+    expect(alertModes(stopAlert("stn", ["station-1"]), routeModes, stopModes)).toEqual(["TRAIN"]);
+    // A lone pole only school routes serve reads as a bus stop; any other
+    // unmatched stop stays modeless, so every mode filter keeps it.
+    expect(alertModes(stopAlert("sch", ["school-only"]), routeModes, stopModes)).toEqual(["BUS"]);
+    expect(alertModes(stopAlert("plt", ["school-platform"]), routeModes, stopModes)).toEqual([]);
+    const bus: ServiceAlert = {
+      ...stopAlert("bus", ["7320-aaa"]),
+      modes: alertModes(stopAlert("bus", ["7320-aaa"]), routeModes, stopModes),
+    };
+    expect(alertsForMode([bus], "TRAIN")).toEqual([]);
+  });
+
   it("keeps an alert touching no mode under every mode", () => {
     const train: ServiceAlert = { ...alert("t", []), modes: ["TRAIN"] };
     const everywhere: ServiceAlert = { ...alert("n", []), modes: [] };
@@ -342,6 +368,15 @@ describe("routeIdsInText", () => {
     expect(routeIdsInText(tripAlert("c1", "t1"))).toEqual(["195-203"]);
     expect(routeIdsInText(tripAlert("d1", "t1", "Detour: Route 781 - Cenotaph Road"))).toEqual([]);
   });
+
+  it("finds a train line whose short name has its own hyphen", () => {
+    expect(routeIdsInText(tripAlert("c1", "t1", "Service Cancellation for Route E-W-201"))).toEqual(
+      ["E-W-201"],
+    );
+    expect(routeIdsInText(tripAlert("c2", "t1", "Route NX1-202409 is late"))).toEqual([
+      "NX1-202409",
+    ]);
+  });
 });
 
 describe("resolveAlertRoutes", () => {
@@ -382,6 +417,46 @@ describe("resolveAlertRoutes", () => {
     expect(resolveAlertRoutes(a, new Map(), shortNames).informed_entity).toEqual([
       { route_id: "NX1-202409" },
     ]);
+  });
+});
+
+describe("foldTripAlerts", () => {
+  /**
+   * A routed E-W trip cancellation starting at the given second.
+   * @param id - Alert id.
+   * @param start - Period start, Unix seconds.
+   * @param route - Versioned route id.
+   * @returns The alert.
+   */
+  const cancel = (id: string, start: number, route = "E-W-201"): ServiceAlert => ({
+    ...tripAlert(id, `trip-${id}`, `Service Cancellation for Route ${route}`),
+    informed_entity: [{ trip_id: `trip-${id}`, route_id: route }],
+    active_period: [{ start, end: start + 3600 }],
+  });
+  const now = new Date(0);
+
+  it("folds one route's trip cancellations into one alert with each run, earliest first", () => {
+    const line = alert("r", ["E-W-201"]);
+    const folded = foldTripAlerts(
+      [cancel("b", 200), line, cancel("a", 100), cancel("c", 300)],
+      now,
+    );
+    expect(folded.map((a) => a.id)).toEqual(["b", "r"]);
+    expect(folded[0]?.runs?.map((r) => r.start)).toEqual([100, 200, 300]);
+    expect(folded[0]?.informed_entity.map((e) => e.trip_id)).toEqual([
+      "trip-b",
+      "trip-a",
+      "trip-c",
+    ]);
+    expect(folded[0]?.active_period).toHaveLength(3);
+  });
+
+  it("keeps different routes and effects apart, and a lone cancellation as sent", () => {
+    const other = cancel("x", 100, "S-C-201");
+    const changed = { ...cancel("y", 100), effect: "MODIFIED_SERVICE" };
+    const lone = cancel("z", 100);
+    const folded = foldTripAlerts([other, changed, lone], now);
+    expect(folded).toEqual([other, changed, lone]);
   });
 });
 

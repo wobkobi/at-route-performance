@@ -640,15 +640,16 @@ export async function POST(request: Request): Promise<NextResponse> {
           });
     for (const r of stopRows) {
       const sec = tripIdStartSeconds(r.tripId);
+      const dayStart = r.serviceDate ? nzServiceDayRange(r.serviceDate).start : null;
+      const dayStartMs = dayStart?.getTime() ?? null;
       const startMs =
-        sec === null || !r.serviceDate
-          ? null
-          : serviceDayClockInstant(nzServiceDayRange(r.serviceDate).start, sec).getTime();
+        sec === null || !dayStart ? null : serviceDayClockInstant(dayStart, sec).getTime();
       const scheduledMs = new Date(r.scheduledAt).getTime();
-      if (isOriginDeparture(r.stopId, scheduledMs, ends.get(r.tripId), startMs)) {
+      const tripEnds = ends.get(r.tripId);
+      if (isOriginDeparture(r.stopId, scheduledMs, tripEnds, startMs, dayStartMs)) {
         r.departure = true;
       }
-      if (isLastStopArrival(r.stopId, scheduledMs, ends.get(r.tripId), startMs)) {
+      if (isLastStopArrival(r.stopId, scheduledMs, tripEnds, startMs, dayStartMs)) {
         r.lastStop = true;
       }
     }

@@ -120,13 +120,15 @@ export default async function LivePage({
   // On a phone the map comes straight after the heading and its mode box
   // (order 1), with the figures after it (2) and the table last (3): a screen
   // of figures and toggles above it put the map ~760px down. From sm up the
-  // page reads in source order.
+  // page reads in source order. The mode box sits under the subtitle rather
+  // than in the header's right slot, which other pages keep for the date.
   return (
     <main className="flex flex-col gap-4">
       <PageHeader
         title="Live now"
         subtitle="Every bus, train and ferry on a trip right now. Refreshes every two minutes."
-        actions={
+      >
+        <div className="mt-3">
           <ModeFilter
             active={mode}
             basePath="/live"
@@ -136,8 +138,8 @@ export default async function LivePage({
               route: route ?? undefined,
             })}
           />
-        }
-      />
+        </div>
+      </PageHeader>
 
       <div className="max-sm:order-2">
         <Suspense fallback={<LoadingBlock label="Loading the live figures" />}>

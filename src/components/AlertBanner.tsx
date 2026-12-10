@@ -25,7 +25,7 @@ import { routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
 import { routeSlug } from "@/lib/route/slug";
 import { NZ_DATE, nzClockWithDate } from "@/lib/time/format";
 import Link from "next/link";
-import type { JSX, ReactNode } from "react";
+import type { JSX } from "react";
 
 /** Props for {@link AlertBanner}. */
 export interface AlertBannerProps {
@@ -248,26 +248,82 @@ export function AlertsLine({
   );
 }
 
+/** A description longer than this many characters starts clamped to two lines on a phone. */
+const LONG_DESC = 160;
+
 /**
- * A row of linked chips under an alert, labelled with what they are.
- * @param props - Component props.
- * @param props.label - What the chips are ("Routes", "Stops").
- * @param props.children - The chips.
- * @returns The labelled row.
+ * The same on a wider screen, where two lines hold about this much: below it
+ * the clamp would cut nothing, and a "More" that opens nothing is noise.
  */
-function ChipRow({ label, children }: { label: string; children: ReactNode }): JSX.Element {
+const LONG_DESC_WIDE = 400;
+
+/** AT's whole description on a single-trip cancellation, which a fold's trip list already says. */
+const TRIP_CANCELLED = /^trip cancell?ed\.?$/i;
+
+/**
+ * The start times of a folded alert's trips, as one line.
+ * @param runs - Each trip's period, earliest first.
+ * @param alwaysDate - Date every time whatever day it falls on.
+ * @returns "8 trips: 2:48 pm, 3:31 pm, ...".
+ */
+function runsLabel(runs: readonly { start?: number }[], alwaysDate: boolean): string {
+  const starts = runs.flatMap((r) => (r.start === undefined ? [] : [r.start]));
+  const dated = alwaysDate || starts.some((s) => !isToday(s));
+  const times = starts.map((s) => nzClockWithDate(new Date(s * 1000), dated)).join(", ");
+  return `${formatCount(runs.length)} trips${times ? `: ${times}` : ""}`;
+}
+
+/**
+ * An alert's description: whole when short, else clamped to two lines with a
+ * native toggle that opens the rest, so a long roadworks notice doesn't push
+ * the next alert off the screen.
+ * @param props - Component props.
+ * @param props.text - The cleaned description.
+ * @returns The description block.
+ */
+function AlertDescription({ text }: { text: string }): JSX.Element {
+  const className = "text-sm leading-snug text-at-muted";
+  if (text.length <= LONG_DESC) return <p className={className}>{text}</p>;
+  // Between the two lengths, only a phone clamps; a wider screen shows it whole.
+  const phoneOnly = text.length <= LONG_DESC_WIDE;
   return (
-    <div className="flex flex-wrap items-center gap-1 pt-0.5">
-      <span className="mr-1 text-xs text-at-muted">{label}</span>
-      {children}
-    </div>
+    <details className="group/desc">
+      <summary className={cn(className, "cursor-pointer list-none", phoneOnly && "sm:cursor-auto")}>
+        <span
+          className={cn(
+            "line-clamp-2 group-open/desc:line-clamp-none",
+            phoneOnly && "sm:line-clamp-none",
+          )}
+        >
+          {text}
+        </span>
+        <span
+          className={cn(
+            "text-xs font-semibold text-at-shore group-open/desc:hidden",
+            phoneOnly && "sm:hidden",
+          )}
+        >
+          More
+        </span>
+        <span
+          className={cn(
+            "hidden text-xs font-semibold text-at-shore group-open/desc:inline",
+            phoneOnly && "sm:group-open/desc:hidden",
+          )}
+        >
+          Less
+        </span>
+      </summary>
+    </details>
   );
 }
 
 /**
- * One service alert: its cleaned header (AT's schedule-time bracket stripped,
- * linked to AT's page when it gives one), the period to show, an effect badge,
- * the description, then links to every route and stop page it names. Stops are
+ * One service alert, laid out to scan down a list: a stripe on the left edge
+ * coloured by severity, then a top row of the effect badge, the route chips and
+ * the period (for a fold of single-trip alerts, the span of its trips), then the
+ * cleaned header (AT's schedule-time bracket stripped, linked to AT's page when
+ * it gives one), a fold's trip times, the description and the stops. Stops are
  * shown whole, however many: AT names at most a dozen, and a closure's stops are
  * what a rider scans for their own.
  * @param props - Component props.
@@ -275,7 +331,7 @@ function ChipRow({ label, children }: { label: string; children: ReactNode }): J
  * @param props.routeNames - Display name by route id; falls back to the route's slug.
  * @param props.alwaysDate - Date the period whatever day it falls on (a past window's view).
  * @param props.linkQuery - Params the route and stop chips carry, such as the window being read.
- * @param props.className - Extra classes (padding).
+ * @param props.className - Extra classes (padding, a card's border).
  * @returns The alert's block.
  */
 export function AlertItem({
@@ -294,16 +350,50 @@ export function AlertItem({
   const rawHeader = extractText(alert.header_text);
   const headerText = rawHeader ? cleanAlertHeader(rawHeader) : null;
   const rawDesc = extractText(alert.description_text);
+  const runs = alert.runs && alert.runs.length > 1 ? alert.runs : null;
   const cleanDesc = rawDesc ? cleanAlertHeader(rawDesc) : null;
+  const desc = runs && cleanDesc && TRIP_CANCELLED.test(cleanDesc) ? null : cleanDesc;
   const urlText = extractText(alert.url);
   const routeIds = alertRouteIds(alert);
   const stops = alert.stops ?? [];
   const period = alertPeriodToShow(alert);
-  const periodText = periodLabel(period?.start, period?.end, alwaysDate);
+  // A fold spans its first trip's start to its last trip's end; its trips line lists each start.
+  const periodText = runs
+    ? periodLabel(runs[0]?.start, Math.max(...runs.map((r) => r.end ?? 0)) || undefined, alwaysDate)
+    : periodLabel(period?.start, period?.end, alwaysDate);
   const effectLabel = alertEffectLabel(alert.effect);
+  const severe = alertSeverity(alert) === "severe";
 
   return (
-    <div className={cn("space-y-1.5", className)}>
+    <div
+      // The stripe goes last, so a card's own border never overrides its left edge.
+      className={cn(
+        "space-y-1.5",
+        className,
+        "border-l-4",
+        severe ? "border-l-at-disruption" : "border-l-at-muted/40",
+      )}
+    >
+      {(effectLabel || routeIds.length > 0 || periodText) && (
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          {effectLabel && <Badge tone={severe ? "disruption" : "muted"} label={effectLabel} />}
+          {routeIds.length > 0 && (
+            <span className="sr-only">{routeIds.length === 1 ? "Route" : "Routes"}</span>
+          )}
+          {routeIds.map((id) => (
+            <Link
+              key={id}
+              href={routeHref(id, linkQuery)}
+              className={cn(badgeClass("pale"), "hover:underline")}
+            >
+              {routeNames?.[id] ?? routeSlug(id)}
+            </Link>
+          ))}
+          {periodText && (
+            <span className="ml-auto pl-2 text-xs text-at-muted tabular-nums">{periodText}</span>
+          )}
+        </div>
+      )}
       {headerText && (
         <p className="text-sm font-semibold text-at-ink">
           {urlText ? (
@@ -321,29 +411,13 @@ export function AlertItem({
           )}
         </p>
       )}
-      {periodText && <p className="text-xs text-at-muted">{periodText}</p>}
-      {effectLabel && (
-        <Badge
-          tone={alertSeverity(alert) === "severe" ? "disruption" : "muted"}
-          label={effectLabel}
-        />
-      )}
-      {cleanDesc && <p className="text-sm leading-snug text-at-muted">{cleanDesc}</p>}
-      {routeIds.length > 0 && (
-        <ChipRow label={routeIds.length === 1 ? "Route" : "Routes"}>
-          {routeIds.map((id) => (
-            <Link
-              key={id}
-              href={routeHref(id, linkQuery)}
-              className={cn(badgeClass("pale"), "hover:underline")}
-            >
-              {routeNames?.[id] ?? routeSlug(id)}
-            </Link>
-          ))}
-        </ChipRow>
-      )}
+      {runs && <p className="text-xs text-at-muted tabular-nums">{runsLabel(runs, alwaysDate)}</p>}
+      {desc && <AlertDescription text={desc} />}
       {stops.length > 0 && (
-        <ChipRow label={stops.length === 1 ? "Stop" : "Stops"}>
+        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+          <span className="mr-1 text-xs text-at-muted">
+            {stops.length === 1 ? "Stop" : "Stops"}
+          </span>
           {stops.map((s) => (
             <Link
               key={s.id}
@@ -353,7 +427,7 @@ export function AlertItem({
               {s.name}
             </Link>
           ))}
-        </ChipRow>
+        </div>
       )}
     </div>
   );

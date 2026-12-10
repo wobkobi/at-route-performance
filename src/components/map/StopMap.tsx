@@ -196,6 +196,23 @@ interface VehicleEntry {
 }
 
 /**
+ * Whether the focused vehicle sits inside the map's view: its marker from the
+ * last poll, else where the page saw it at render. The view is shrunk by 5% a
+ * side first, so a marker half off the edge counts as out of view.
+ * @param state - The map's Leaflet objects.
+ * @param fv - The vehicle the page is about, if any.
+ * @returns True when there is no focused vehicle or it is in view.
+ */
+function focusVisible(state: MapState, fv: FocusVehicle | undefined): boolean {
+  if (!fv) return true;
+  const at: Leaflet.LatLngExpression = state.vehicles.get(fv.vehicleId)?.marker.getLatLng() ?? [
+    fv.lat,
+    fv.lon,
+  ];
+  return state.map.getBounds().pad(-0.05).contains(at);
+}
+
+/**
  * Let a marker and its label slide to the next position rather than jump. The
  * transition is switched on only for the length of one glide: left on, it would
  * also drag the marker behind every zoom, when Leaflet repositions it.
@@ -575,6 +592,9 @@ export default function StopMap({
   // The last successful poll had the focused vehicle on this map. True until a
   // poll says otherwise, so the button works before the first one returns.
   const [focusFound, setFocusFound] = useState(true);
+  // Whether the focused vehicle is inside the view. "Show the vehicle" offers
+  // itself only when it is not, as Re-centre does only once the view has moved.
+  const [focusInView, setFocusInView] = useState(true);
   // Whether the view is off the one Re-centre frames, which is when it shows.
   const [moved, setMoved] = useState(false);
   const movesRef = useRef<ReaderMoves | null>(null);
@@ -710,6 +730,12 @@ export default function StopMap({
       const offFrame = back !== null || fv0 !== undefined || selMarker !== undefined;
       setMoved(offFrame);
       movesRef.current = trackReaderMoves(map, setMoved, offFrame);
+      /** Note whether the focused vehicle is still in view, after any move. */
+      const syncFocus = (): void => {
+        setFocusInView(focusVisible(state, latestRef.current.focusVehicle));
+      };
+      map.on("moveend", syncFocus);
+      syncFocus();
 
       setReady(true);
     })();
@@ -813,7 +839,10 @@ export default function StopMap({
           pollLabels,
         );
         const focused = pollFocus && state.vehicles.get(pollFocus.vehicleId);
-        if (pollFocus) setFocusFound(focused != null);
+        if (pollFocus) {
+          setFocusFound(focused != null);
+          setFocusInView(focusVisible(state, pollFocus));
+        }
         // The page's position comes from a feed read cached for a couple of
         // minutes, so the first poll can find the vehicle well along the road;
         // centre on where it really is, once, before the reader has moved the map.
@@ -891,13 +920,8 @@ export default function StopMap({
       <MapGlyphs ref={glyphRef} />
       {/* Clear of Leaflet's attribution in the corner below them. */}
       <div className="absolute right-2.5 bottom-7 z-10 flex gap-2">
-        {focusVehicle && (
-          <button
-            type="button"
-            onClick={showVehicle}
-            disabled={!ready || !focusFound}
-            className={MAP_BUTTON}
-          >
+        {focusVehicle && ready && focusFound && !focusInView && (
+          <button type="button" onClick={showVehicle} className={MAP_BUTTON}>
             Show the {glyphFor(mode, school).label.toLowerCase()}
           </button>
         )}

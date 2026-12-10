@@ -47,6 +47,12 @@ export interface TripRecord {
   startStopIds?: string[];
   /** The trip's last stop; absent alongside {@link TripRecord.startStopIds}. */
   lastStopId?: string;
+  /** Scheduled arrival of the final call, GTFS seconds. */
+  lastStopSec?: number;
+  /** Scheduled arrival of the latest earlier call at the last stop, GTFS seconds. */
+  lastStopEarlierSec?: number;
+  /** Scheduled departure of the earliest later call at the first stop, GTFS seconds. */
+  firstStopLaterSec?: number;
 }
 
 /**

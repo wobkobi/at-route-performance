@@ -13,9 +13,16 @@
  * A summarised day's DailyRouteSummary and HourlyRouteSummary still count the departures until
  * the day is aggregated again: re-run scripts/backfill-aggregate.ts for those days afterwards.
  *
+ * `--fix` re-judges the rows already stored for trips that come back past their first stop
+ * (routes 984 and HOBS), which ingest marked by stop id alone: it unsets the flag on the later
+ * call and sets it on a departure missing it. It reads only the trips whose tripMeta carries
+ * firstStopLaterSec, so it waits for the nightly sync to have stored those times. Loops carry it
+ * too, but ingest already told a loop's two calls apart by time, so they are left out.
+ *
  * Usage:
- *   npx tsx --env-file=.env.local scripts/backfill-departures.ts --from=2026-12-03 --to=2026-12-06 [--dry-run]
+ *   npx tsx --env-file=.env.local scripts/backfill-departures.ts --from=2026-12-03 --to=2026-12-06 [--fix] [--dry-run]
  */
+import { findRows } from "@/lib/data/raw";
 import { prisma } from "@/lib/db";
 import { isOriginDeparture } from "@/lib/deviation";
 import { tripStopEnds } from "@/lib/feed/trip-stop-ends";
@@ -27,6 +34,7 @@ import {
 import { tripIdStartSeconds } from "@/lib/trip/id";
 
 const dryRun = process.argv.includes("--dry-run");
+const fix = process.argv.includes("--fix");
 const tag = dryRun ? "[DRY RUN] " : "";
 
 /**
@@ -54,6 +62,103 @@ const dates = serviceDatesInRange({
   end: nzServiceDayRange(to).end,
 });
 
+/** A stored reading, as far as the rule reads it. */
+interface Reading {
+  id: string;
+  tripId: string;
+  stopId: string;
+  scheduledAt: Date;
+  serviceDate: string | null;
+}
+
+/**
+ * Ingest's own rule for one reading, placed on the reading's stored service day.
+ * @param r - The reading.
+ * @param ends - Trip id to its stop ends.
+ * @returns True when the reading should carry the flag.
+ */
+function shouldMark(r: Reading, ends: Awaited<ReturnType<typeof tripStopEnds>>): boolean {
+  const sec = tripIdStartSeconds(r.tripId);
+  const dayStart = r.serviceDate ? nzServiceDayRange(r.serviceDate).start : null;
+  const startMs =
+    sec === null || !dayStart ? null : serviceDayClockInstant(dayStart, sec).getTime();
+  return isOriginDeparture(
+    r.stopId,
+    r.scheduledAt.getTime(),
+    ends.get(r.tripId),
+    startMs,
+    dayStart?.getTime() ?? null,
+  );
+}
+
+/**
+ * Write one value of the flag to the rows named, in batches.
+ * @param ids - Row ids.
+ * @param value - True to set the flag, false to unset it.
+ */
+async function writeFlag(ids: string[], value: boolean): Promise<void> {
+  for (let i = 0; i < ids.length; i += UPDATE_BATCH) {
+    await prisma.arrivalEvent.updateMany({
+      where: { id: { in: ids.slice(i, i + UPDATE_BATCH) } },
+      data: { departure: value ? true : { unset: true } },
+    });
+  }
+}
+
+if (fix) {
+  // Trips with a second call at the end in question, loops left out (see the header).
+  const metas = await findRows<{ _id: string; startStopIds?: string[]; lastStopId?: string }>(
+    "tripMeta",
+    { firstStopLaterSec: { $type: "number" } },
+    { startStopIds: 1, lastStopId: 1 },
+  );
+  const fixTrips = metas.filter((m) => m.startStopIds?.[0] !== m.lastStopId).map((m) => m._id);
+  console.log(`${tag}${fixTrips.length} trips to re-judge.`);
+  let totalSet = 0;
+  let totalUnset = 0;
+  for (const date of fixTrips.length > 0 ? dates : []) {
+    const { start, end } = nzServiceDayRange(date);
+    let set = 0;
+    let unset = 0;
+    for (let sliceMs = start.getTime(); sliceMs < end.getTime(); sliceMs += HOUR_MS) {
+      const rows = await prisma.arrivalEvent.findMany({
+        where: {
+          scheduledAt: { gte: new Date(sliceMs), lt: new Date(sliceMs + HOUR_MS) },
+          tripId: { in: fixTrips },
+        },
+        select: {
+          id: true,
+          tripId: true,
+          stopId: true,
+          scheduledAt: true,
+          serviceDate: true,
+          departure: true,
+        },
+      });
+      if (rows.length === 0) continue;
+      const ends = await tripStopEnds(rows.map((r) => r.tripId));
+      const toSet: string[] = [];
+      const toUnset: string[] = [];
+      for (const r of rows) {
+        const want = shouldMark(r, ends);
+        if (want && r.departure !== true) toSet.push(r.id);
+        else if (!want && r.departure === true) toUnset.push(r.id);
+      }
+      set += toSet.length;
+      unset += toUnset.length;
+      if (dryRun) continue;
+      await writeFlag(toSet, true);
+      await writeFlag(toUnset, false);
+    }
+    totalSet += set;
+    totalUnset += unset;
+    console.log(`${tag}${date}: ${set} set, ${unset} unset`);
+  }
+  console.log(`${tag}Set ${totalSet} and unset ${totalUnset} across ${dates.length} service days.`);
+  await prisma.$disconnect();
+  process.exit(0);
+}
+
 let totalMarked = 0;
 for (const date of dates) {
   const { start, end } = nzServiceDayRange(date);
@@ -71,24 +176,10 @@ for (const date of dates) {
     if (rows.length === 0) continue;
     scanned += rows.length;
     const ends = await tripStopEnds(rows.map((r) => r.tripId));
-    const ids = rows
-      .filter((r) => {
-        const sec = tripIdStartSeconds(r.tripId);
-        const startMs =
-          sec === null || !r.serviceDate
-            ? null
-            : serviceDayClockInstant(nzServiceDayRange(r.serviceDate).start, sec).getTime();
-        return isOriginDeparture(r.stopId, r.scheduledAt.getTime(), ends.get(r.tripId), startMs);
-      })
-      .map((r) => r.id);
+    const ids = rows.filter((r) => shouldMark(r, ends)).map((r) => r.id);
     marked += ids.length;
     if (dryRun) continue;
-    for (let i = 0; i < ids.length; i += UPDATE_BATCH) {
-      await prisma.arrivalEvent.updateMany({
-        where: { id: { in: ids.slice(i, i + UPDATE_BATCH) } },
-        data: { departure: true },
-      });
-    }
+    await writeFlag(ids, true);
   }
   totalMarked += marked;
   console.log(`${tag}${date}: ${marked} of ${scanned} unmarked readings are departures`);

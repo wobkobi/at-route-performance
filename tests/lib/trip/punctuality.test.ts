@@ -94,6 +94,31 @@ describe("judgeTrip", () => {
       punctual: null,
     });
   });
+
+  it("judges the arrival on the marked final call, not a later-read call partway through", () => {
+    // Route 128: Helensville at minute 40 partway through, then again at 56 to finish.
+    const midway = at("z", 40, 400);
+    const final = { ...at("z", 56, 0), lastStop: true };
+    expect(judgeTrip([at("a", 0, 0), midway, final], ENDS).punctual).toBe(true);
+    // A late final call still fails, however the call partway through went.
+    const lateFinal = { ...at("z", 56, 400), lastStop: true };
+    expect(judgeTrip([at("a", 0, 0), at("z", 40, 0), lateFinal], ENDS).punctual).toBe(false);
+  });
+
+  it("gives no arrival on a trip that revisits its last stop when the final call went unread", () => {
+    const revisits: TripEnds = { ...ENDS, revisitsLast: true };
+    expect(judgeTrip([at("a", 0, 0), at("z", 40, 0)], revisits)).toEqual({
+      reliable: true,
+      punctual: null,
+    });
+    const final = { ...at("z", 56, 400), lastStop: true };
+    expect(judgeTrip([at("a", 0, 0), at("z", 40, 0), final], revisits).punctual).toBe(false);
+  });
+
+  it("takes the latest last-stop reading when none is marked", () => {
+    expect(judgeTrip([at("a", 0, 0), at("z", 40, 0), at("z", 56, 400)], ENDS).punctual).toBe(false);
+    expect(judgeTrip([at("a", 0, 0), at("z", 40, 400), at("z", 56, 0)], ENDS).punctual).toBe(true);
+  });
 });
 
 describe("punctualPct and reliablePct", () => {

@@ -32,6 +32,70 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.68.4] - 2026-12-10
+
+### Fixed
+
+- When a route 128 trip's final stop at Helensville was not recorded, the trip's arrival was judged
+  from its stop at Helensville partway through instead. Those trips now count as having left but
+  with no arrival judged, rather than being judged on the wrong stop.
+
+## [2.68.3] - 2026-12-10
+
+### Fixed
+
+- Route 128 stops at Helensville partway through its trip, loops out to Parakai, and finishes back
+  at Helensville. The first Helensville stop was being treated as the end of the trip, so an early
+  arrival there counted as on time. Routes 984 and HOBS stop at their first stop again partway
+  through, and that later stop was being treated as the trip leaving and left out of the figures.
+  The site now uses AT's timetable to tell which visit is the real end or start, so those stops are
+  scored like any other. Arrivals already stored for these three routes are corrected separately.
+
+## [2.68.2] - 2026-12-10
+
+### Fixed
+
+- Buses that have finished their trip no longer show on the maps and live counts as if they were
+  still running it. AT's feed keeps a bus tagged with its last trip while it waits or heads back to
+  the depot, which was about one vehicle in five. A bus is left off only when it made its trip's
+  last-stop arrival itself, so a second bus AT tags with the same trip still shows.
+- The key under a trip's map only explains the live vehicle marker when that trip's vehicle is
+  actually on the road, so a direction arrow on the route is no longer mistaken for the bus.
+- The "Show the bus" button on a map now appears only when the bus is out of view, the same way
+  Re-centre appears only once the map has moved.
+
+## [2.68.1] - 2026-12-10
+
+### Fixed
+
+- On the Live page the Mode filter sat at the far right of the header, away from everything it
+  changes. It now sits under the Live now title, on the left, on both phones and wide screens.
+
+## [2.68.0] - 2026-12-10
+
+### Added
+
+- A Type filter on the alerts page (trips cancelled, no service, detours, stops moved, delays,
+  changed service, accessibility, other notices), so you can see one kind of alert at a time. It
+  only offers the types there are alerts for right now.
+
+### Changed
+
+- AT files one alert for every cancelled trip, so a route with several cancellations showed a stack
+  of near-identical cards. These now fold into one card per route, listing the times of the trips
+  cancelled ("3 trips: 2:48 pm, 3:31 pm, 4:05 pm"). Alerts running now and alerts coming up stay
+  separate.
+- Alert cards are easier to scan: a coloured edge shows how serious each one is, and the alert type,
+  the routes it names and when it runs sit together in one row above the title. Long descriptions
+  are cut to two lines with a "More" button to open the rest.
+
+### Fixed
+
+- Alerts for bus stops no longer show under Mode: Train. An alert that names only stops now takes
+  its mode from the routes that serve those stops, so a bus-stop closure is filed under Bus.
+- Alerts for trains on routes with a hyphen in their name (such as E-W) now read "Route E-W" rather
+  than AT's internal route id.
+
 ## [2.67.3] - 2026-12-09
 
 ### Changed

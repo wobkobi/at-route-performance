@@ -32,6 +32,7 @@ import {
   type ScheduledStop,
 } from "@/lib/data";
 import { readFallback } from "@/lib/db";
+import { getLiveVehicles } from "@/lib/feed/vehicles";
 import { formatCount } from "@/lib/format";
 import { metresBetween } from "@/lib/geo/distance";
 import { modeOrBus, modeWord } from "@/lib/mode";
@@ -199,6 +200,11 @@ export default async function TripPage({
   // Only a run on today's service day can have a vehicle out now; a trip id
   // repeats every day, so an older run would otherwise show today's vehicle.
   const isLiveRun = day !== null && nzServiceDayString(day.start) === today;
+  // The key describes a vehicle marker only when this run's vehicle is in the
+  // feed now, so a finished or not-yet-started run doesn't send the reader
+  // looking for one and reading a direction arrow as the bus.
+  const vehicleOut =
+    isLiveRun && (await getLiveVehicles().catch(() => [])).some((v) => v.tripId === tripId);
 
   // The timetable's stops with each recorded arrival matched in, and the stops
   // the run made off its timetable placed where they came in time.
@@ -410,7 +416,7 @@ export default async function TripPage({
               className="h-[min(25rem,60svh)] lg:h-[min(44rem,calc(100dvh-12rem))]"
             />
             <MapMarkKey
-              live={isLiveRun}
+              live={vehicleOut}
               offRoute={(detour?.sightings.length ?? 0) > 0}
               mode={routeMode}
               school={school}
