@@ -36,6 +36,8 @@ const BOX = "inline-flex tap-h items-center border py-1 text-sm transition-color
  *   choice, for a filter that colours its choice (late red, early green).
  * @param props.wide - Give the list a wider panel with no height cap, for a
  *   grid of options rather than a column of them.
+ * @param props.pending - Whether a choice is still loading: the box pulses
+ *   (after a short delay, so a quick change never flashes it) until it lands.
  * @param props.children - The options, usually {@link FilterOption}s.
  * @returns The box and, while open, the list.
  */
@@ -45,6 +47,7 @@ export function FilterMenu({
   onReset,
   activeClass = "border-at-shore bg-at-shore-pale text-at-shore",
   wide = false,
+  pending = false,
   children,
 }: {
   label: string;
@@ -52,6 +55,7 @@ export function FilterMenu({
   onReset: () => void;
   activeClass?: string;
   wide?: boolean;
+  pending?: boolean;
   children: ReactNode;
 }): JSX.Element {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
@@ -67,9 +71,11 @@ export function FilterMenu({
         onKeyDown={popover.onKeyDown}
         aria-expanded={popover.open}
         aria-controls={popover.panelId}
+        aria-busy={pending || undefined}
         className={cn(
           BOX,
           "gap-1.5 px-3",
+          pending && "step-pending",
           active
             ? cn("font-semibold", activeClass)
             : "border-at-border bg-at-surface text-at-ink hover:border-at-shore",
@@ -97,7 +103,14 @@ export function FilterMenu({
         className={wide ? "sm:w-96" : "sm:w-64"}
       >
         <p className="at-eyebrow px-3 pt-3 text-at-muted">{label}</p>
-        <div className={cn("max-h-[60vh] overflow-y-auto p-1.5", !wide && "sm:max-h-72")}>
+        {/* 21.5rem is 8.5 rows of min-h-10 options plus padding: up to 8 fit
+            whole, and a longer list cuts a row in half so it reads as scrollable. */}
+        <div
+          className={cn(
+            "overflow-y-auto p-1.5",
+            wide ? "max-h-[60vh]" : "max-h-[min(60vh,21.5rem)]",
+          )}
+        >
           {children}
         </div>
         <div className="flex items-center justify-between border-t border-at-border px-3 py-2">

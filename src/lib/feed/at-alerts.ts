@@ -7,9 +7,15 @@
 // presented.
 import { FIVE_MINUTE_REVALIDATE } from "@/lib/data/revalidate";
 import { prisma } from "@/lib/db";
+import {
+  foldQuery,
+  isCodeQuery,
+  searchWords,
+  wordsMatch,
+  type AlertSuggestion,
+} from "@/lib/feed/alert-search";
 import { isTripAlert } from "@/lib/feed/alert-type";
 import { mapRouteType } from "@/lib/feed/at-static";
-import { searchFold } from "@/lib/format";
 import { unstable_cache } from "@/lib/mem-cache";
 import { MODES, modeOrBus, type Mode } from "@/lib/mode";
 import { routeDisplayName, routeSlug } from "@/lib/route/slug";
@@ -899,22 +905,62 @@ export function rankAlerts(alerts: readonly ServiceAlert[]): ServiceAlert[] {
 }
 
 /**
- * Whether an alert matches a search: its header, description, route codes or
- * stop names, folded by {@link searchFold} so "victoria st" finds "Victoria
- * Street" and "tamaki" finds "Tāmaki". The "|" keeps a query from matching
- * across two fields.
+ * Whether an alert matches a search over its header, description, route codes
+ * and stop names, each field on its own so a query never runs across two.
+ * - A code ("O-W", "25B", "7320"; see {@link isCodeQuery}), or any route code
+ *   in `codes` ("OUT", "WEST"), has to be one of the alert's route codes or
+ *   whole words in its text, since a short code like "ow" sits inside many
+ *   words ("following", "now") and "out" starts "outbound".
+ * - Anything else matches from the start of a word and may run on across the
+ *   words after it ({@link wordsMatch}), so "victoria st" finds "Victoria
+ *   Street", "tamaki" finds "Tāmaki" and "city link" finds "CityLink".
  * @param alert - The alert.
  * @param q - The search text; blank matches every alert.
+ * @param codes - Route codes known to the page, folded by {@link foldQuery}, so
+ *   a code of letters alone still counts as a code.
  * @returns True when the alert matches.
  */
-export function alertMatches(alert: ServiceAlert, q: string): boolean {
-  const query = searchFold(q);
+export function alertMatches(
+  alert: ServiceAlert,
+  q: string,
+  codes: ReadonlySet<string> = new Set(),
+): boolean {
+  const query = foldQuery(q);
   if (!query) return true;
+  const routes = alertRouteIds(alert).map(routeSlug);
   const fields = [
     extractText(alert.header_text) ?? "",
     extractText(alert.description_text) ?? "",
-    ...alertRouteIds(alert).map(routeSlug),
+    ...routes,
     ...(alert.stops ?? []).map((s) => s.name),
-  ];
-  return searchFold(fields.join("|")).includes(query);
+  ].map(searchWords);
+  if (routes.some((r) => foldQuery(r) === query)) return true;
+  const code = isCodeQuery(q) || codes.has(query);
+  return fields.some((w) => wordsMatch(w, query, code));
+}
+
+/**
+ * The routes and stops the alerts search box can suggest: every route code and
+ * stop name on the alerts given, each counted once per alert that names it.
+ * @param alerts - The alerts in view, before any search.
+ * @returns The candidates, for the search box to narrow as the reader types.
+ */
+export function alertSuggestionCandidates(alerts: readonly ServiceAlert[]): AlertSuggestion[] {
+  const counts = new Map<string, AlertSuggestion>();
+  /**
+   * Count one route or stop for one alert.
+   * @param kind - Route or stop.
+   * @param text - Its code or name.
+   */
+  const add = (kind: AlertSuggestion["kind"], text: string): void => {
+    const key = `${kind}|${text}`;
+    const had = counts.get(key);
+    if (had) had.count += 1;
+    else counts.set(key, { kind, text, count: 1 });
+  };
+  for (const a of alerts) {
+    for (const r of new Set(alertRouteIds(a).map(routeSlug))) add("route", r);
+    for (const name of new Set((a.stops ?? []).map((s) => s.name))) add("stop", name);
+  }
+  return [...counts.values()];
 }

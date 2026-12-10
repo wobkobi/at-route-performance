@@ -4,16 +4,19 @@
 // date to pick.
 
 import { AlertItem } from "@/components/AlertBanner";
+import { AlertSearchBox } from "@/components/alerts/AlertSearchBox";
 import { ChipGroup, ChipTab } from "@/components/Chip";
 import { AlertTypeFilter } from "@/components/filter/AlertTypeFilter";
 import { ModeFilter } from "@/components/filter/ModeFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ShowMore } from "@/components/ui/ShowMore";
+import { foldQuery } from "@/lib/feed/alert-search";
 import { alertType, parseAlertType } from "@/lib/feed/alert-type";
 import {
   alertMatches,
   alertsForMode,
+  alertSuggestionCandidates,
   getServiceAlerts,
   getUpcomingAlerts,
   rankAlerts,
@@ -92,6 +95,13 @@ export default async function AlertsPage({
   }
 
   const [running, next] = feed;
+  // Every route code on either tab, so a letters-only code such as OUT is
+  // searched as a code rather than as the start of "outbound".
+  const codes = new Set(
+    alertSuggestionCandidates([...running, ...next])
+      .filter((c) => c.kind === "route")
+      .map((c) => foldQuery(c.text)),
+  );
   /**
    * The alerts a list keeps under the mode, kind and search.
    * @param alerts - The list.
@@ -99,7 +109,7 @@ export default async function AlertsPage({
    */
   const narrow = (alerts: ServiceAlert[]): ServiceAlert[] =>
     alertsForMode(alerts, mode).filter(
-      (a) => (!type || alertType(a) === type) && alertMatches(a, q),
+      (a) => (!type || alertType(a) === type) && alertMatches(a, q, codes),
     );
   // Running now leads with what is stopping; coming up stays soonest first.
   const runningKept = narrow(rankAlerts(running));
@@ -108,6 +118,10 @@ export default async function AlertsPage({
   const modes = new Set((upcoming ? next : running).flatMap((a) => a.modes ?? []));
   // Offer the kinds the mode leaves, so a kind is never a dead end under it.
   const types = new Set(alertsForMode(upcoming ? next : running, mode).map(alertType));
+  // Suggest what the tab, mode and kind leave, before the search narrows it.
+  const suggestions = alertSuggestionCandidates(
+    alertsForMode(upcoming ? next : running, mode).filter((a) => !type || alertType(a) === type),
+  );
 
   const filters = stripUnset({
     mode: mode ?? undefined,
@@ -152,22 +166,13 @@ export default async function AlertsPage({
         />
       </div>
 
-      <form action={BASE} className="flex flex-wrap gap-2">
-        {upcoming && <input type="hidden" name="when" value="next" />}
-        {mode && <input type="hidden" name="mode" value={mode} />}
-        {type && <input type="hidden" name="type" value={type} />}
-        <input
-          type="search"
-          name="q"
-          defaultValue={q}
-          placeholder="Search: a route, a stop or a street"
-          aria-label="Search alerts"
-          className="at-field min-w-0 flex-1"
-        />
-        <button type="submit" className="at-btn at-btn-primary">
-          Search
-        </button>
-      </form>
+      <AlertSearchBox
+        key={q}
+        action={BASE}
+        q={q}
+        hidden={stripUnset({ ...whenParams, mode: mode ?? undefined, type: type ?? undefined })}
+        candidates={suggestions}
+      />
 
       {list.length === 0 ? (
         <EmptyState>

@@ -32,6 +32,55 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.69.3] - 2026-12-10
+
+### Fixed
+
+- On the home page, choosing a time and then a day type or area before the page has reloaded no
+  longer drops the time choice.
+
+## [2.69.2] - 2026-12-10
+
+### Fixed
+
+- Picking a route such as OUT or WEST from the alerts search no longer also lists every alert that
+  mentions "outbound" or "Westgate". A search for a code such as K-Rd finds an alert that writes it
+  "K Rd" again.
+
+## [2.69.1] - 2026-12-10
+
+### Fixed
+
+- Choosing a filter option (on the home page, and the time, radio and operator filters elsewhere)
+  now shows the choice straight away, and the filter's box pulses until the new results arrive.
+  Before, nothing changed until the page had reloaded, so a slow reload looked as if the click had
+  been missed.
+
+## [2.69.0] - 2026-12-10
+
+### Added
+
+- The alerts search now suggests the routes and stops on the alerts in view as you type, each with
+  how many alerts name it. Picking one runs the search. The live map's route box uses the same
+  suggestion list.
+
+## [2.68.6] - 2026-12-10
+
+### Fixed
+
+- Searching the alerts for a route code such as O-W no longer lists nearly every alert. The search
+  was ignoring spaces and hyphens in the alert text, so "ow" was found inside "following" and across
+  "to Wednesday". A code now has to be one of the alert's routes or a whole word, and any other
+  search has to match from the start of a word.
+
+## [2.68.5] - 2026-12-10
+
+### Fixed
+
+- Filter dropdowns no longer scroll by a few pixels when they hold seven options (Area did). A list
+  of up to eight options now fits whole, and a longer one such as Fare zone stops halfway through a
+  row, so it is clear there is more to scroll to.
+
 ## [2.68.4] - 2026-12-10
 
 ### Fixed

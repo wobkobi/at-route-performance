@@ -6,14 +6,14 @@
 
 import { choiceSummary, FilterMenu, FilterOption } from "@/components/filter/FilterMenu";
 import { HourRangeFilter } from "@/components/filter/HourRangeFilter";
+import { useUrlNavigate } from "@/components/filter/useUrlNavigate";
 import { labelOf, labelsOf } from "@/lib/collections";
 import { AREAS, type AreaKey } from "@/lib/geo/areas";
 import { AREA_PARAM } from "@/lib/ranking-filters";
 import { DAY_TYPE_PARAM, DAY_TYPES, type DayType } from "@/lib/time/day-type";
 import { hourRangeParam, HOURS_PARAM, type HourRange } from "@/lib/time/time-of-day";
 import { buildHref } from "@/lib/utils";
-import { useRouter } from "next/navigation";
-import { useId, type JSX } from "react";
+import { useId, useOptimistic, type JSX } from "react";
 
 /**
  * The time, day and area filter boxes; the time box is the shared
@@ -33,9 +33,9 @@ import { useId, type JSX } from "react";
 export function RankingFilterMenus({
   basePath,
   preservedParams,
-  hours,
-  days,
-  areas,
+  hours: hoursProp,
+  days: daysProp,
+  areas: areasProp,
   showDays,
   nowHour,
 }: {
@@ -47,7 +47,16 @@ export function RankingFilterMenus({
   showDays: boolean;
   nowHour: number | null;
 }): JSX.Element {
-  const router = useRouter();
+  // One navigation each, so only the box that changed pulses.
+  const hoursNav = useUrlNavigate();
+  const daysNav = useUrlNavigate();
+  const areasNav = useUrlNavigate();
+  // Days and areas tick at once; the box pulses until the re-ranked page lands.
+  // Held here rather than in the Time box, so a Days or Area change made while
+  // a time pick loads builds on that pick instead of dropping it.
+  const [hours, setHours] = useOptimistic(hoursProp);
+  const [days, setDays] = useOptimistic(daysProp);
+  const [areas, setAreas] = useOptimistic(areasProp);
   const daysName = useId();
   // Every filter param as it stands, so a change to one keeps the others.
   const current: Record<string, string | undefined> = {
@@ -59,10 +68,34 @@ export function RankingFilterMenus({
 
   /**
    * Navigate with some filter params changed and the rest kept.
+   * @param nav - The filter's own navigation.
    * @param params - The params to set; undefined clears one.
+   * @param during - Optimistic update to show while the page loads.
    */
-  const go = (params: Record<string, string | undefined>): void => {
-    router.push(buildHref(basePath, { ...current, ...params }), { scroll: false });
+  const go = (
+    nav: ReturnType<typeof useUrlNavigate>,
+    params: Record<string, string | undefined>,
+    during: () => void,
+  ): void => {
+    nav.push(buildHref(basePath, { ...current, ...params }), during);
+  };
+
+  /**
+   * Set the day type.
+   * @param next - The day type, or null for every day.
+   */
+  const chooseDays = (next: DayType | null): void => {
+    go(daysNav, { [DAY_TYPE_PARAM]: next ?? undefined }, () => setDays(next));
+  };
+
+  /**
+   * Set the areas.
+   * @param next - The areas, in display order; empty for anywhere.
+   */
+  const chooseAreas = (next: readonly AreaKey[]): void => {
+    go(areasNav, { [AREA_PARAM]: next.length > 0 ? next.join(",") : undefined }, () =>
+      setAreas(next),
+    );
   };
 
   /**
@@ -73,24 +106,34 @@ export function RankingFilterMenus({
     const next = areas.includes(key)
       ? areas.filter((a) => a !== key)
       : AREAS.map((a) => a.key).filter((a) => a === key || areas.includes(a));
-    go({ [AREA_PARAM]: next.length > 0 ? next.join(",") : undefined });
+    chooseAreas(next);
   };
 
   return (
     <>
-      <HourRangeFilter basePath={basePath} params={current} hours={hours} nowHour={nowHour} />
+      <HourRangeFilter
+        basePath={basePath}
+        params={current}
+        hours={hours}
+        nowHour={nowHour}
+        pending={hoursNav.pending}
+        onHours={(next) =>
+          go(hoursNav, { [HOURS_PARAM]: hourRangeParam(next) }, () => setHours(next))
+        }
+      />
 
       {showDays && (
         <FilterMenu
           label="Days"
           summary={labelOf(DAY_TYPES, days) ?? null}
-          onReset={() => go({ [DAY_TYPE_PARAM]: undefined })}
+          onReset={() => chooseDays(null)}
+          pending={daysNav.pending}
         >
           <FilterOption
             type="radio"
             name={daysName}
             checked={days === null}
-            onChange={() => go({ [DAY_TYPE_PARAM]: undefined })}
+            onChange={() => chooseDays(null)}
           >
             Every day
           </FilterOption>
@@ -100,7 +143,7 @@ export function RankingFilterMenus({
               type="radio"
               name={daysName}
               checked={days === d.key}
-              onChange={() => go({ [DAY_TYPE_PARAM]: d.key })}
+              onChange={() => chooseDays(d.key)}
             >
               {d.label}
             </FilterOption>
@@ -111,7 +154,8 @@ export function RankingFilterMenus({
       <FilterMenu
         label="Area"
         summary={choiceSummary(labelsOf(AREAS, areas))}
-        onReset={() => go({ [AREA_PARAM]: undefined })}
+        onReset={() => chooseAreas([])}
+        pending={areasNav.pending}
       >
         {AREAS.map((a) => (
           <FilterOption

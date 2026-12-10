@@ -1,6 +1,7 @@
 // tests/lib/feed/at-alerts.test.ts
 // Unit tests for the service-alert filters and severity grading in at-alerts.ts.
 
+import { matchAlertSuggestions } from "@/lib/feed/alert-search";
 import {
   alertEffectLabel,
   alertMatches,
@@ -13,6 +14,7 @@ import {
   alertsForStop,
   alertsForTrip,
   type AlertStopRow,
+  alertSuggestionCandidates,
   extractText,
   foldTripAlerts,
   hasSevereAlert,
@@ -296,6 +298,78 @@ describe("alertMatches", () => {
     expect(alertMatches(detour, "Helvetia-Road")).toBe(true);
     expect(alertMatches(detour, "  ")).toBe(true);
     expect(alertMatches(detour, "ferry")).toBe(false);
+  });
+
+  const closure: ServiceAlert = {
+    ...alert("c", ["774-203", "S-C-209"]),
+    header_text: {
+      translation: [{ text: "Bus Stop Closure 7320 - Kelly Tarltons", language: "en" }],
+    },
+    description_text: {
+      translation: [
+        { text: "Use the following stops from Monday to Wednesday at the school", language: "en" },
+      ],
+    },
+    stops: [{ id: "7320-a", name: "Kelly Tarlton's" }],
+  };
+
+  it("matches a code only as a whole route code or word", () => {
+    // "ow" sits in "following" and across "to Wednesday".
+    expect(alertMatches(closure, "O-W")).toBe(false);
+    expect(
+      alertMatches({ ...closure, informed_entity: alert("o", ["O-W-1"]).informed_entity }, "O-W"),
+    ).toBe(true);
+    expect(alertMatches(closure, "S-C")).toBe(true);
+    // "school" in the text holds "sc" but is not the code.
+    expect(alertMatches({ ...closure, informed_entity: [] }, "S-C")).toBe(false);
+    expect(alertMatches(closure, "7320")).toBe(true);
+    expect(alertMatches(closure, "732")).toBe(false);
+    expect(alertMatches(closure, "77")).toBe(false);
+  });
+
+  it("treats a known letters-only route code as a code", () => {
+    const outbound: ServiceAlert = {
+      ...alert("ob", []),
+      header_text: { translation: [{ text: "Outbound delays on K Rd", language: "en" }] },
+    };
+    expect(alertMatches(outbound, "OUT")).toBe(true);
+    expect(alertMatches(outbound, "OUT", new Set(["out"]))).toBe(false);
+    expect(
+      alertMatches(
+        { ...outbound, informed_entity: alert("o", ["OUT-3"]).informed_entity },
+        "OUT",
+        new Set(["out"]),
+      ),
+    ).toBe(true);
+    expect(alertMatches(outbound, "K-Rd")).toBe(true);
+    expect(alertMatches(outbound, "K-R")).toBe(false);
+  });
+
+  it("matches words from their start only", () => {
+    expect(alertMatches(closure, "ow")).toBe(false);
+    expect(alertMatches(closure, "kelly tarltons")).toBe(true);
+    expect(alertMatches(closure, "tarlton's")).toBe(true);
+    expect(alertMatches(closure, "follow")).toBe(true);
+    expect(alertMatches(closure, "sch")).toBe(true);
+  });
+});
+
+describe("alert suggestions", () => {
+  const a = alert("a", ["O-W-1", "70-2"]);
+  const b = { ...alert("b", ["O-W-1", "705-1"]), stops: [{ id: "1", name: "Ōrākei Station" }] };
+
+  it("counts each route and stop once per alert", () => {
+    const c = alertSuggestionCandidates([a, b]);
+    expect(c).toContainEqual({ kind: "route", text: "O-W", count: 2 });
+    expect(c).toContainEqual({ kind: "stop", text: "Ōrākei Station", count: 1 });
+  });
+
+  it("offers routes first, exact before prefix, and stops by word start", () => {
+    const c = alertSuggestionCandidates([a, b]);
+    expect(matchAlertSuggestions(c, "70").map((s) => s.text)).toEqual(["70", "705"]);
+    expect(matchAlertSuggestions(c, "o").map((s) => s.text)).toEqual(["O-W", "Ōrākei Station"]);
+    expect(matchAlertSuggestions(c, "station").map((s) => s.text)).toEqual(["Ōrākei Station"]);
+    expect(matchAlertSuggestions(c, "  ")).toEqual([]);
   });
 });
 

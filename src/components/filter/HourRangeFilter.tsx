@@ -4,6 +4,7 @@
 // day's 4am-to-4am order. Picking an hour navigates, keeping every other param.
 
 import { FilterMenu } from "@/components/filter/FilterMenu";
+import { useUrlNavigate } from "@/components/filter/useUrlNavigate";
 import { cn } from "@/lib/cn";
 import { nzHourLabel, SERVICE_START_HOUR } from "@/lib/time/service-day";
 import {
@@ -14,8 +15,7 @@ import {
   type HourRange,
 } from "@/lib/time/time-of-day";
 import { buildHref } from "@/lib/utils";
-import { useRouter } from "next/navigation";
-import type { JSX } from "react";
+import { useOptimistic, type JSX } from "react";
 
 /** The hours in service-day order, 4am first. */
 const DAY_HOURS = Array.from({ length: 24 }, (_, i) => (SERVICE_START_HOUR + i) % 24);
@@ -87,20 +87,31 @@ function HourGrid({
  * @param props.hours - The active part of the day, or null for all of it.
  * @param props.nowHour - The Auckland hour now when the window is the day still
  *   under way, or null for a finished day, a week or a month.
+ * @param props.onHours - Hand a pick to a parent that owns the navigation, so
+ *   its other filters build on the pick while it loads; the box then shows
+ *   `pending` and `hours` as the parent gives them.
+ * @param props.pending - With `onHours`, whether the parent's pick is loading.
  * @returns The filter box.
  */
 export function HourRangeFilter({
   basePath,
   params,
-  hours,
+  hours: hoursProp,
   nowHour,
+  onHours,
+  pending: parentPending = false,
 }: {
   basePath: string;
   params: Record<string, string | undefined>;
   hours: HourRange | null;
   nowHour: number | null;
+  onHours?: (next: HourRange | null) => void;
+  pending?: boolean;
 }): JSX.Element {
-  const router = useRouter();
+  const nav = useUrlNavigate();
+  const pending = onHours ? parentPending : nav.pending;
+  // The grids move to a pick at once; the page catches up when the server answers.
+  const [hours, setHours] = useOptimistic(hoursProp);
   const live = nowHour !== null;
   // Past the hour under way nothing has run yet, so later hours are greyed.
   const nowIndex = nowHour === null ? 23 : serviceHourIndex(nowHour);
@@ -117,14 +128,15 @@ export function HourRangeFilter({
    * @param start - The start hour.
    * @param end - The finish hour; the service start hour means the day's end.
    */
-  const setHours = (start: number, end: number): void => {
+  const pick = (start: number, end: number): void => {
     const whole = start === SERVICE_START_HOUR && end === SERVICE_START_HOUR;
-    router.push(
-      buildHref(basePath, {
-        ...params,
-        [HOURS_PARAM]: whole ? undefined : hourRangeParam({ from: start, to: end }),
-      }),
-      { scroll: false },
+    const next = whole ? null : { from: start, to: end };
+    if (onHours) {
+      onHours(next);
+      return;
+    }
+    nav.push(buildHref(basePath, { ...params, [HOURS_PARAM]: hourRangeParam(next) }), () =>
+      setHours(next),
     );
   };
 
@@ -132,13 +144,14 @@ export function HourRangeFilter({
     <FilterMenu
       label="Time"
       summary={hours ? hourRangeClock(hours, live) : null}
-      onReset={() => setHours(SERVICE_START_HOUR, SERVICE_START_HOUR)}
+      onReset={() => pick(SERVICE_START_HOUR, SERVICE_START_HOUR)}
       wide
+      pending={pending}
     >
       <HourGrid
         label="From"
         value={from}
-        onPick={(h) => setHours(h, to)}
+        onPick={(h) => pick(h, to)}
         options={DAY_HOURS.map((h) => ({
           hour: h,
           text: nzHourLabel(h),
@@ -149,7 +162,7 @@ export function HourRangeFilter({
       <HourGrid
         label="To"
         value={to}
-        onPick={(h) => setHours(from, h)}
+        onPick={(h) => pick(from, h)}
         options={[...DAY_HOURS.slice(1), SERVICE_START_HOUR].map((h) =>
           h === SERVICE_START_HOUR
             ? { hour: h, text: live ? "Now" : "End", disabled: false }

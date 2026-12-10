@@ -4,9 +4,9 @@
 // to the same page with `?op=<slug>`. Seventeen operators make too long a list
 // for a filter menu of radio options, so this is a native select.
 
+import { useUrlNavigate } from "@/components/filter/useUrlNavigate";
 import { buildHref } from "@/lib/utils";
-import { useRouter } from "next/navigation";
-import type { ChangeEvent, JSX } from "react";
+import { useOptimistic, type ChangeEvent, type JSX } from "react";
 
 /**
  * The operator filter.
@@ -28,23 +28,29 @@ export function OperatorSelect({
   basePath: string;
   preservedParams: Record<string, string>;
 }): JSX.Element {
-  const router = useRouter();
+  const { pending, push } = useUrlNavigate();
+  const [shown, setShown] = useOptimistic(active ?? "");
 
   /**
    * Navigate to the chosen operator, back to the list's first rows.
    * @param e - The change event.
    */
   function choose(e: ChangeEvent<HTMLSelectElement>): void {
-    router.push(
-      buildHref(basePath, { ...preservedParams, show: undefined, op: e.target.value || undefined }),
-      { scroll: false },
+    const op = e.target.value;
+    push(buildHref(basePath, { ...preservedParams, show: undefined, op: op || undefined }), () =>
+      setShown(op),
     );
   }
 
   return (
     <label className="flex items-center gap-2 text-sm">
       <span className="at-eyebrow text-at-muted">Operator</span>
-      <select value={active ?? ""} onChange={choose} className="at-field">
+      <select
+        value={shown}
+        onChange={choose}
+        aria-busy={pending || undefined}
+        className={pending ? "at-field step-pending" : "at-field"}
+      >
         <option value="">Any operator</option>
         {options.map((o) => (
           <option key={o.slug} value={o.slug}>
