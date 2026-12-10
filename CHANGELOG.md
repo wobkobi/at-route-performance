@@ -32,6 +32,15 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.69.1] - 2026-12-10
+
+### Fixed
+
+- Choosing a filter option (on the home page, and the time, radio and operator filters elsewhere)
+  now shows the choice straight away, and the filter's box pulses until the new results arrive.
+  Before, nothing changed until the page had reloaded, so a slow reload looked as if the click had
+  been missed.
+
 ## [2.69.0] - 2026-12-10
 
 ### Added

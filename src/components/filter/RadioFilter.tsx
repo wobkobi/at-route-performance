@@ -4,9 +4,9 @@
 // held in component state, UrlRadioFilter for one held in a query param.
 
 import { FilterMenu, FilterOption } from "@/components/filter/FilterMenu";
+import { useUrlNavigate } from "@/components/filter/useUrlNavigate";
 import { buildHref } from "@/lib/utils";
-import { useRouter } from "next/navigation";
-import { useId, type JSX } from "react";
+import { useId, useOptimistic, type JSX } from "react";
 
 /** One choice in a {@link RadioFilter}. */
 export interface RadioOption<K> {
@@ -32,6 +32,8 @@ export interface RadioFilterProps<K> {
   onChange: (key: K) => void;
   /** The box's word for the choice, when not the option's label. */
   summary?: (key: K) => string | null;
+  /** Whether a choice is still loading; the box pulses until it lands. */
+  pending?: boolean;
 }
 
 /**
@@ -44,6 +46,7 @@ export interface RadioFilterProps<K> {
  * @param props.defaultKey - The reset value.
  * @param props.onChange - Choose a value.
  * @param props.summary - The box's word for a choice (optional).
+ * @param props.pending - Whether a choice is still loading.
  * @returns The filter box.
  */
 export function RadioFilter<K>({
@@ -53,6 +56,7 @@ export function RadioFilter<K>({
   defaultKey,
   onChange,
   summary,
+  pending,
 }: RadioFilterProps<K>): JSX.Element {
   const name = useId();
   const current = options.find((o) => o.key === value);
@@ -63,6 +67,7 @@ export function RadioFilter<K>({
       summary={word}
       onReset={() => onChange(defaultKey)}
       activeClass={current?.activeClass}
+      pending={pending}
     >
       {options.map((o) => (
         <FilterOption
@@ -80,7 +85,7 @@ export function RadioFilter<K>({
 }
 
 /** Props for {@link UrlRadioFilter}. */
-export interface UrlRadioFilterProps<K> extends Omit<RadioFilterProps<K>, "onChange"> {
+export interface UrlRadioFilterProps<K> extends Omit<RadioFilterProps<K>, "onChange" | "pending"> {
   /** The query param the choice is written to. */
   param: string;
   /** The param's value for a choice; the key itself by default, and none for null. */
@@ -94,12 +99,14 @@ export interface UrlRadioFilterProps<K> extends Omit<RadioFilterProps<K>, "onCha
 /**
  * A {@link RadioFilter} whose choice lives in the URL: picking navigates to the
  * same page with `param` set and the other params kept. `scroll={false}`, since
- * the reader is narrowing what they are already looking at.
+ * the reader is narrowing what they are already looking at. The radio moves at
+ * once and the box pulses until the server's page arrives.
  * @param props - Component props.
  * @param props.param - The query param.
  * @param props.toParam - The param's value for a choice.
  * @param props.basePath - Page path the choices navigate to.
  * @param props.preservedParams - Query params to keep.
+ * @param props.value - The chosen value, as the URL holds it.
  * @returns The filter box.
  */
 export function UrlRadioFilter<K>({
@@ -107,16 +114,18 @@ export function UrlRadioFilter<K>({
   toParam,
   basePath,
   preservedParams,
+  value,
   ...rest
 }: UrlRadioFilterProps<K>): JSX.Element {
-  const router = useRouter();
+  const { pending, push } = useUrlNavigate();
+  const [shown, setShown] = useOptimistic(value);
   /**
    * Navigate to the page with the choice applied.
    * @param key - The chosen value.
    */
   const choose = (key: K): void => {
     const raw = toParam ? toParam(key) : key == null ? undefined : String(key);
-    router.push(buildHref(basePath, { ...preservedParams, [param]: raw }), { scroll: false });
+    push(buildHref(basePath, { ...preservedParams, [param]: raw }), () => setShown(key));
   };
-  return <RadioFilter {...rest} onChange={choose} />;
+  return <RadioFilter {...rest} value={shown} onChange={choose} pending={pending} />;
 }
