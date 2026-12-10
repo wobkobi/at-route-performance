@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.68.5] - 2026-12-10
+
+### Fixed
+
+- Filter dropdowns no longer scroll by a few pixels when they hold seven options (Area did). A list
+  of up to eight options now fits whole, and a longer one such as Fare zone stops halfway through a
+  row, so it is clear there is more to scroll to.
+
 ## [2.68.4] - 2026-12-10
 
 ### Fixed
