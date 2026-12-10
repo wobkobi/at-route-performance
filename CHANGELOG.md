@@ -32,6 +32,31 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.68.0] - 2026-12-10
+
+### Added
+
+- A Type filter on the alerts page (trips cancelled, no service, detours, stops moved, delays,
+  changed service, accessibility, other notices), so you can see one kind of alert at a time. It
+  only offers the types there are alerts for right now.
+
+### Changed
+
+- AT files one alert for every cancelled trip, so a route with several cancellations showed a stack
+  of near-identical cards. These now fold into one card per route, listing the times of the trips
+  cancelled ("3 trips: 2:48 pm, 3:31 pm, 4:05 pm"). Alerts running now and alerts coming up stay
+  separate.
+- Alert cards are easier to scan: a coloured edge shows how serious each one is, and the alert type,
+  the routes it names and when it runs sit together in one row above the title. Long descriptions
+  are cut to two lines with a "More" button to open the rest.
+
+### Fixed
+
+- Alerts for bus stops no longer show under Mode: Train. An alert that names only stops now takes
+  its mode from the routes that serve those stops, so a bus-stop closure is filed under Bus.
+- Alerts for trains on routes with a hyphen in their name (such as E-W) now read "Route E-W" rather
+  than AT's internal route id.
+
 ## [2.67.3] - 2026-12-09
 
 ### Changed

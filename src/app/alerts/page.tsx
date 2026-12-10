@@ -1,14 +1,16 @@
 // Service alerts page: every alert in AT's feed, running now or coming up,
-// each opened out with links to the routes and stops it names. Mode and a
-// search narrow the list; AT publishes no history, so there is no date to pick.
+// each opened out with links to the routes and stops it names. Mode, kind of
+// alert and a search narrow the list; AT publishes no history, so there is no
+// date to pick.
 
 import { AlertItem } from "@/components/AlertBanner";
 import { ChipGroup, ChipTab } from "@/components/Chip";
+import { AlertTypeFilter } from "@/components/filter/AlertTypeFilter";
 import { ModeFilter } from "@/components/filter/ModeFilter";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Panel } from "@/components/ui/Panel";
 import { ShowMore } from "@/components/ui/ShowMore";
+import { alertType, parseAlertType } from "@/lib/feed/alert-type";
 import {
   alertMatches,
   alertsForMode,
@@ -48,6 +50,8 @@ interface AlertsSearchParams {
   /** "next" lists the alerts coming up; absent lists those running now. */
   when?: string;
   mode?: string;
+  /** The kind of alert ("detour", "cancelled"...); absent lists every kind. */
+  type?: string;
   q?: string;
   show?: string;
 }
@@ -55,7 +59,7 @@ interface AlertsSearchParams {
 /**
  * Service alerts page.
  * @param root0 - Page props.
- * @param root0.searchParams - `when`, `mode`, search (`q`) and list length (`show`).
+ * @param root0.searchParams - `when`, `mode`, `type`, search (`q`) and list length (`show`).
  * @returns Page markup.
  */
 export default async function AlertsPage({
@@ -66,6 +70,7 @@ export default async function AlertsPage({
   const sp = (await searchParams) ?? {};
   const upcoming = sp.when === "next";
   const mode = parseMode(sp.mode);
+  const type = parseAlertType(sp.type);
   const q = (sp.q ?? "").trim().slice(0, MAX_QUERY);
   const shown = parseShown(sp.show);
   // One fetch serves both lists (see getAlertSnapshot), so they fail together.
@@ -88,19 +93,27 @@ export default async function AlertsPage({
 
   const [running, next] = feed;
   /**
-   * The alerts a list keeps under the mode and search.
+   * The alerts a list keeps under the mode, kind and search.
    * @param alerts - The list.
    * @returns The alerts kept, in order.
    */
   const narrow = (alerts: ServiceAlert[]): ServiceAlert[] =>
-    alertsForMode(alerts, mode).filter((a) => alertMatches(a, q));
+    alertsForMode(alerts, mode).filter(
+      (a) => (!type || alertType(a) === type) && alertMatches(a, q),
+    );
   // Running now leads with what is stopping; coming up stays soonest first.
   const runningKept = narrow(rankAlerts(running));
   const nextKept = narrow(next);
   const list = upcoming ? nextKept : runningKept;
   const modes = new Set((upcoming ? next : running).flatMap((a) => a.modes ?? []));
+  // Offer the kinds the mode leaves, so a kind is never a dead end under it.
+  const types = new Set(alertsForMode(upcoming ? next : running, mode).map(alertType));
 
-  const filters = stripUnset({ mode: mode ?? undefined, q: q || undefined });
+  const filters = stripUnset({
+    mode: mode ?? undefined,
+    type: type ?? undefined,
+    q: q || undefined,
+  });
   const whenParams = upcoming ? { when: "next" } : {};
 
   return (
@@ -120,14 +133,29 @@ export default async function AlertsPage({
         <ModeFilter
           active={mode}
           basePath={BASE}
-          preservedParams={stripUnset({ ...whenParams, q: q || undefined })}
+          preservedParams={stripUnset({
+            ...whenParams,
+            type: type ?? undefined,
+            q: q || undefined,
+          })}
           availableModes={modes}
+        />
+        <AlertTypeFilter
+          active={type}
+          basePath={BASE}
+          preservedParams={stripUnset({
+            ...whenParams,
+            mode: mode ?? undefined,
+            q: q || undefined,
+          })}
+          available={types}
         />
       </div>
 
       <form action={BASE} className="flex flex-wrap gap-2">
         {upcoming && <input type="hidden" name="when" value="next" />}
         {mode && <input type="hidden" name="mode" value={mode} />}
+        {type && <input type="hidden" name="type" value={type} />}
         <input
           type="search"
           name="q"
@@ -148,15 +176,13 @@ export default async function AlertsPage({
             : `No alerts ${upcoming ? "coming up this week" : "running now"}.`}
         </EmptyState>
       ) : (
-        <Panel aria-label={upcoming ? "Alerts coming up" : "Alerts running now"}>
-          <ul className="divide-y divide-at-border">
-            {list.slice(0, shown).map((alert, i) => (
-              <li key={alert.id || i}>
-                <AlertItem alert={alert} className="p-4" />
-              </li>
-            ))}
-          </ul>
-        </Panel>
+        <ul aria-label={upcoming ? "Alerts coming up" : "Alerts running now"} className="space-y-2">
+          {list.slice(0, shown).map((alert, i) => (
+            <li key={alert.id || i}>
+              <AlertItem alert={alert} className="border border-at-border bg-at-surface p-4" />
+            </li>
+          ))}
+        </ul>
       )}
       {list.length > shown && (
         <ShowMore

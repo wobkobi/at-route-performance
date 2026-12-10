@@ -7,6 +7,7 @@
 // presented.
 import { FIVE_MINUTE_REVALIDATE } from "@/lib/data/revalidate";
 import { prisma } from "@/lib/db";
+import { isTripAlert } from "@/lib/feed/alert-type";
 import { mapRouteType } from "@/lib/feed/at-static";
 import { searchFold } from "@/lib/format";
 import { unstable_cache } from "@/lib/mem-cache";
@@ -68,6 +69,11 @@ export interface ServiceAlert {
    * route or mode, which every mode filter keeps. Absent until resolved.
    */
   modes?: Mode[];
+  /**
+   * For a fold of single-trip alerts ({@link foldTripAlerts}), the period of
+   * each trip it stands for, earliest first. Absent on any other alert.
+   */
+  runs?: ActivePeriod[];
 }
 
 export interface AtServiceAlerts {
@@ -234,10 +240,12 @@ export function toServiceAlerts(raw: unknown): AtServiceAlerts {
 
 /**
  * A versioned route id as AT writes it into alert text ("Route 195-203"). Only
- * the machine id form matches: a hyphen straight into digits. The prose form
- * ("Route 781 - Cenotaph Road") already carries the short name and is left be.
+ * the machine id form matches: a hyphen straight into digits. Letter-only
+ * hyphen segments may come first, for a train line whose short name has its own
+ * hyphen ("Route E-W-201"). The prose form ("Route 781 - Cenotaph Road") has
+ * spaces round its hyphen, already carries the short name and is left be.
  */
-const ROUTE_ID_IN_TEXT = /\bRoute ([A-Za-z0-9]+-\d+)\b/g;
+const ROUTE_ID_IN_TEXT = /\bRoute ([A-Za-z0-9]+(?:-[A-Za-z]+)*-\d+)\b/g;
 
 /**
  * The versioned route ids an alert's header and description name.
@@ -344,20 +352,119 @@ export function resolveAlertStops(
 }
 
 /**
- * The modes an alert touches: each named route's, and each `route_type`'s.
- * Empty for an alert naming neither (a network-wide notice, or stops alone).
+ * The modes an alert touches: each named route's, each `route_type`'s, and the
+ * modes of the routes serving each stop it names. Empty for an alert naming
+ * none of these (a network-wide notice, or a stop no stored pattern covers).
  * @param alert - The alert, with trip entities already routed ({@link resolveAlertRoutes}).
  * @param routeModes - Mode by versioned route id.
+ * @param stopModes - Modes of the routes serving each stop id; omit to read routes alone.
  * @returns The modes, in {@link MODES} order.
  */
-export function alertModes(alert: ServiceAlert, routeModes: ReadonlyMap<string, Mode>): Mode[] {
+export function alertModes(
+  alert: ServiceAlert,
+  routeModes: ReadonlyMap<string, Mode>,
+  stopModes: ReadonlyMap<string, ReadonlySet<Mode>> = new Map(),
+): Mode[] {
   const found = new Set<Mode>();
   for (const e of alert.informed_entity) {
     const mode = e.route_id ? routeModes.get(e.route_id) : undefined;
     if (mode) found.add(mode);
     if (e.route_type != null) found.add(mapRouteType(e.route_type));
+    for (const m of stopModes.get(e.stop_id ?? "") ?? []) found.add(m);
   }
   return MODES.filter((m) => found.has(m));
+}
+
+/**
+ * Fold AT's one-alert-per-run trip alerts into one alert per route. AT files every cancelled run as
+ * its own alert with the same header and effect, so a bad afternoon on a line lists as a stack of
+ * cards differing only in their times. Trip alerts sharing effect, cleaned header and routes become
+ * one: the first one's id and text, every member's entities and periods, and `runs` holding each
+ * member's period ({@link alertPeriodToShow}) earliest first. A fold sits where its first member
+ * was; a lone trip alert and every other alert pass through untouched.
+ * @param alerts - The alerts, already split into running or coming up so a fold never mixes the two.
+ * @param now - Point in time each member's period is picked for.
+ * @returns The alerts with trip alerts folded.
+ */
+export function foldTripAlerts(
+  alerts: readonly ServiceAlert[],
+  now: Date = new Date(),
+): ServiceAlert[] {
+  const groups = new Map<string, ServiceAlert[]>();
+  const order: (ServiceAlert | string)[] = [];
+  for (const a of alerts) {
+    if (!isTripAlert(a)) {
+      order.push(a);
+      continue;
+    }
+    const header = cleanAlertHeader(extractText(a.header_text) ?? "");
+    const routes = alertRouteIds(a).map(routeSlug).sort().join(",");
+    const key = `${a.effect ?? ""}|${header}|${routes}`;
+    const group = groups.get(key);
+    if (group) group.push(a);
+    else {
+      groups.set(key, [a]);
+      order.push(key);
+    }
+  }
+  return order.map((entry) => {
+    if (typeof entry !== "string") return entry;
+    const group = groups.get(entry) ?? [];
+    const first = group[0] as ServiceAlert;
+    if (group.length === 1) return first;
+    const runs = group
+      .map((a) => alertPeriodToShow(a, now) ?? {})
+      .sort((x, y) => (x.start ?? Infinity) - (y.start ?? Infinity));
+    return {
+      ...first,
+      informed_entity: group.flatMap((a) => a.informed_entity),
+      active_period: group.flatMap((a) => a.active_period),
+      runs,
+    };
+  });
+}
+
+/**
+ * The modes of the routes serving each stop, for {@link alertModes}: a stop's own patterns, or for a
+ * station its platforms' patterns. School routes have no stored pattern, so a stop only they serve
+ * matches none: if it is a lone pole (no station above or below it) it reads as a bus stop, since
+ * every train platform and ferry pier sits under a station. Any other unmatched stop is left out.
+ * @param stopIds - The stop ids the alerts name.
+ * @param platformsOf - Platform ids by station id, for a named station.
+ * @param lonePoles - The named stops with no parent station and no platforms of their own.
+ * @param patterns - Each route's stored stopping patterns.
+ * @param routeModes - Mode by versioned route id.
+ * @returns The modes by stop id.
+ */
+export function servingModes(
+  stopIds: readonly string[],
+  platformsOf: ReadonlyMap<string, readonly string[]>,
+  lonePoles: ReadonlySet<string>,
+  patterns: readonly { id: string; variants: readonly { stopIds: readonly string[] }[] }[],
+  routeModes: ReadonlyMap<string, Mode>,
+): Map<string, Set<Mode>> {
+  const modesAt = new Map<string, Set<Mode>>();
+  for (const p of patterns) {
+    const mode = routeModes.get(p.id);
+    if (!mode) continue;
+    for (const v of p.variants) {
+      for (const id of v.stopIds) {
+        const set = modesAt.get(id) ?? new Set<Mode>();
+        set.add(mode);
+        modesAt.set(id, set);
+      }
+    }
+  }
+  const out = new Map<string, Set<Mode>>();
+  for (const id of stopIds) {
+    const found = new Set<Mode>();
+    for (const s of [id, ...(platformsOf.get(id) ?? [])]) {
+      for (const m of modesAt.get(s) ?? []) found.add(m);
+    }
+    if (found.size === 0 && lonePoles.has(id)) found.add("BUS");
+    if (found.size > 0) out.set(id, found);
+  }
+  return out;
 }
 
 /**
@@ -388,20 +495,9 @@ async function resolveFeed(alerts: ServiceAlert[]): Promise<ServiceAlert[]> {
           })
         : [];
     const tripRoutes = new Map(metas.flatMap((m) => (m.routeId ? [[m.id, m.routeId]] : [])));
-    const mentioned = [
-      ...new Set([
-        ...tripRoutes.values(),
-        ...alerts.flatMap(routeIdsInText),
-        ...alerts.flatMap((a) => a.informed_entity.flatMap((e) => e.route_id ?? [])),
-      ]),
-    ];
-    const [routes, stops, children] = await Promise.all([
-      mentioned.length > 0
-        ? prisma.route.findMany({
-            where: { id: { in: mentioned } },
-            select: { id: true, shortName: true, mode: true },
-          })
-        : [],
+    // A station's patterns list its platforms, so a named station also looks
+    // its platforms up, to tell a train station from a bus stop.
+    const [stops, children] = await Promise.all([
       stopIds.length > 0
         ? prisma.stop.findMany({
             where: { id: { in: stopIds } },
@@ -411,23 +507,54 @@ async function resolveFeed(alerts: ServiceAlert[]): Promise<ServiceAlert[]> {
       stopIds.length > 0
         ? prisma.stop.findMany({
             where: { parentStation: { in: stopIds } },
-            select: { parentStation: true },
-            distinct: ["parentStation"],
+            select: { id: true, parentStation: true },
           })
         : [],
     ]);
+    const platformsOf = new Map<string, string[]>();
+    for (const c of children) {
+      if (c.parentStation)
+        platformsOf.set(c.parentStation, [...(platformsOf.get(c.parentStation) ?? []), c.id]);
+    }
+    const patternStops = [...new Set([...stopIds, ...children.map((c) => c.id)])];
+    const patterns =
+      patternStops.length > 0
+        ? await prisma.routePattern.findMany({
+            where: { variants: { some: { stopIds: { hasSome: patternStops } } } },
+            select: { id: true, variants: { select: { stopIds: true } } },
+          })
+        : [];
+    const mentioned = [
+      ...new Set([
+        ...tripRoutes.values(),
+        ...alerts.flatMap(routeIdsInText),
+        ...alerts.flatMap((a) => a.informed_entity.flatMap((e) => e.route_id ?? [])),
+        ...patterns.map((p) => p.id),
+      ]),
+    ];
+    const routes =
+      mentioned.length > 0
+        ? await prisma.route.findMany({
+            where: { id: { in: mentioned } },
+            select: { id: true, shortName: true, mode: true },
+          })
+        : [];
     const shortNames = new Map(
       routes.map((r) => [r.id, routeDisplayName({ ...r, routeId: r.id })]),
     );
     const routeModes = new Map(routes.map((r) => [r.id, modeOrBus(r.mode)]));
     const stopRows = new Map(stops.map((s) => [s.id, s]));
-    const parents = new Set(children.flatMap((c) => c.parentStation ?? []));
+    const parents = new Set(platformsOf.keys());
+    const lonePoles = new Set(
+      stops.filter((s) => !s.parentStation && !platformsOf.has(s.id)).map((s) => s.id),
+    );
+    const stopModes = servingModes(stopIds, platformsOf, lonePoles, patterns, routeModes);
     return alerts.map((a) => {
       const routed = resolveAlertRoutes(a, tripRoutes, shortNames);
       return {
         ...routed,
         stops: resolveAlertStops(routed, stopRows, parents),
-        modes: alertModes(routed, routeModes),
+        modes: alertModes(routed, routeModes, stopModes),
       };
     });
   } catch (err) {
@@ -599,7 +726,11 @@ function getAlertSnapshot(): Promise<AlertSnapshot> {
       const resolved = await resolveFeed(
         feed.alerts.filter((a) => isAlertActive(a, now) || isAlertUpcoming(a, now)),
       );
-      const upcoming = resolved.filter((a) => !isAlertActive(a, now));
+      // Fold each list on its own, so a fold never mixes a running trip with one to come.
+      const upcoming = foldTripAlerts(
+        resolved.filter((a) => !isAlertActive(a, now)),
+        now,
+      );
       /**
        * When an upcoming alert next starts, for the soonest-first sort.
        * @param a - The alert.
@@ -607,11 +738,14 @@ function getAlertSnapshot(): Promise<AlertSnapshot> {
        */
       const startOf = (a: ServiceAlert): number => nextAlertPeriod(a, now)?.start ?? Infinity;
       return {
-        active: resolved.filter((a) => isAlertActive(a, now)),
+        active: foldTripAlerts(
+          resolved.filter((a) => isAlertActive(a, now)),
+          now,
+        ),
         upcoming: upcoming.sort((a, b) => startOf(a) - startOf(b)),
       };
     },
-    ["service-alerts-v3"],
+    ["service-alerts-v4"],
     { revalidate: FIVE_MINUTE_REVALIDATE },
   )();
 }
