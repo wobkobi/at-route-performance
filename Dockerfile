@@ -5,7 +5,7 @@
 # Debian rather than Alpine: Prisma picks its query engine by libc and OpenSSL,
 # and the one generated in the build stage has to be the one the runtime loads.
 
-ARG NODE_VERSION=24
+ARG NODE_VERSION=26
 
 FROM node:${NODE_VERSION}-bookworm-slim AS base
 # Prisma reads the OpenSSL version at generate time and at runtime; without the

@@ -235,7 +235,10 @@ export function RankBoard({
     : undefined;
   const showKey = metric === "delay" && (tones === undefined || tones.size > 1);
   return (
-    <section className="bg-at-surface">
+    // Side by side, each board spans three rows of its parent grid and takes them
+    // as a subgrid (heading, caption block, list), so the two row lists start
+    // level however far either caption wraps. Outside a grid it is a plain stack.
+    <section className="bg-at-surface md:row-span-3 md:grid md:grid-rows-subgrid md:gap-y-0">
       <SectionHeading as={headingLevel} className={cn("mb-1", accentClass)}>
         {seeAllHref ? (
           <Link
@@ -252,10 +255,9 @@ export function RankBoard({
           title
         )}
       </SectionHeading>
-      {/* Both boards reserve the same block, caption plus key, so the two row
-          lists start level. The key only has something to say on the signed
-          board, where the colour varies. */}
-      <div className={cn("mb-3", !compactKey && "min-h-14")}>
+      {/* The key only has something to say on the signed board, where the
+          colour varies. */}
+      <div className="mb-3">
         {caption && <p className="text-sm text-at-muted">{caption}</p>}
         {minEvents !== undefined && rows.length > 0 && (
           <p className="text-xs text-at-muted">
