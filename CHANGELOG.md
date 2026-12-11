@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.69.4] - 2026-12-11
+
+### Fixed
+
+- Fixed: the Most off-schedule and Most reliable lists on the home page now start level with each
+  other. The off-schedule list's longer description pushed it about a line lower, so the rows were
+  out of step all the way down.
+
 ## [2.69.3] - 2026-12-10
 
 ### Fixed
