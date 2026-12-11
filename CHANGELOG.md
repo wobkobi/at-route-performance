@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.69.5] - 2026-12-11
+
+### Changed
+
+- Behind the scenes only: the site, the collector and the checks that run on each change now use
+  Node 26, the current long-term support release of the runtime the site is built on, in place of
+  Node 24.
+
 ## [2.69.4] - 2026-12-11
 
 ### Fixed
