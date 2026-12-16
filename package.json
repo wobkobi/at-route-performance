@@ -85,7 +85,7 @@
     "puppeteer": "^26.0.0",
     "simple-git-hooks": "^2.14.0",
     "tailwindcss": "^4.3.5",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.75.0",
     "vite": "^8.4.2",
