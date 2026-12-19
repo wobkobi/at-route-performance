@@ -1,6 +1,6 @@
 {
   "name": "at-route-performance",
-  "version": "2.69.6",
+  "version": "2.70.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,8 +11,8 @@
     "dev": "next dev",
     "format": "prettier --write \"**/*.{js,ts,jsx,tsx,mjs,css,html,md,json,yml,yaml}\"",
     "postinstall": "prisma generate",
-    "lint": "eslint --cache --max-warnings=0 \"{src,tests,scripts}/**/*.{js,ts,jsx,tsx}\"",
-    "lint:fix": "eslint --fix --cache --max-warnings=0 \"{src,tests,scripts}/**/*.{js,ts,jsx,tsx}\"",
+    "lint": "eslint --cache --max-warnings=0 \"{src,tests,scripts,backup}/**/*.{js,ts,jsx,tsx}\"",
+    "lint:fix": "eslint --fix --cache --max-warnings=0 \"{src,tests,scripts,backup}/**/*.{js,ts,jsx,tsx}\"",
     "prepare": "simple-git-hooks",
     "smoke": "tsx --env-file-if-exists=.env.local scripts/smoke-test.ts",
     "start": "next start",

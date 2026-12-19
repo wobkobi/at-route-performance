@@ -78,11 +78,15 @@ function rerouteAlertFor(
  * Alerts are only fetched when there is something to store.
  * @param readings - Vehicle positions on trips, from the vehicle feed.
  * @param feed - This poll's trip updates, to tell which trips are under way.
+ * @param replayedAt - When a feed saved earlier was read, epoch ms. Readings are
+ *   judged against that moment and stored without an alert, since the alerts in
+ *   force now say nothing about then. Leave out for a live poll.
  * @returns How many new readings were stored.
  */
 export async function recordOffRouteSightings(
   readings: readonly VehicleReading[],
   feed: AtTripUpdates,
+  replayedAt?: number,
 ): Promise<number> {
   const [modes, shapes] = await Promise.all([getRouteModeMap(), shapeIndex()]);
   const candidates = readings.filter((r) => modes.get(r.routeId) !== "FERRY");
@@ -105,7 +109,7 @@ export async function recordOffRouteSightings(
     return shapes.byPrefix.get(shapePrefix(tripId) ?? "") ?? [];
   };
 
-  const now = Date.now() / 1000;
+  const now = (replayedAt ?? Date.now()) / 1000;
   const off: OffRouteReading[] = findOffRoute(
     candidates,
     inProgressTrips(feed, now),
@@ -114,7 +118,8 @@ export async function recordOffRouteSightings(
   );
   if (off.length === 0) return 0;
 
-  const alerts = await getServiceAlerts().catch((): ServiceAlert[] => []);
+  const alerts =
+    replayedAt === undefined ? await getServiceAlerts().catch((): ServiceAlert[] => []) : [];
   const res = (await runCommand(() =>
     prisma.$runCommandRaw({
       insert: "OffRouteSighting",

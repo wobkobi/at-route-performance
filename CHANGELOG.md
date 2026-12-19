@@ -32,6 +32,18 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.70.0] - 2026-12-20
+
+### Added
+
+- Bus, train and ferry times keep being saved when the home server that runs the site is switched
+  off or offline. Auckland Transport only says where things are right now, so until this change
+  anything missed during an outage was gone for good. A small backup service now notices when the
+  server has stopped collecting, saves the live data itself every two minutes, and hands it over
+  once the server is back, with the original times. Days that were already totalled up are totalled
+  again. The site itself is still unavailable during an outage. Stop closures and the alerts shown
+  against detours are not recovered.
+
 ## [2.69.6] - 2026-12-20
 
 ### Changed

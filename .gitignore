@@ -16,6 +16,10 @@ logs/
 *.log
 npm-debug.log*
 
+# Wrangler (backup/)
+.wrangler/
+.dev.vars
+
 # Env files. The glob is deliberately wide so no environment's file slips in.
 .env*
 !.env.example

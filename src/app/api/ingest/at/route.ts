@@ -19,24 +19,8 @@
 import { apiError } from "@/lib/api-error";
 import { requireCronAuth } from "@/lib/cron/auth";
 import { INGEST_INTERVAL_SEC } from "@/lib/data";
-import {
-  DUPLICATE_KEY,
-  isDatabaseUnreachableError,
-  prisma,
-  readFallback,
-  runWriteCommand,
-  throwOnWriteErrors,
-} from "@/lib/db";
-import {
-  arrivalWriteStages,
-  isLastStopArrival,
-  isOriginDeparture,
-  isPrediction,
-  NO_DELAY_SOURCE,
-  type ArrivalWrite,
-} from "@/lib/deviation";
+import { isDatabaseUnreachableError, readFallback } from "@/lib/db";
 import { fetchATTripUpdates } from "@/lib/feed/at";
-import { plausibleDelay } from "@/lib/feed/delay-sanity";
 import {
   FEED_STALE_SEC,
   feedAges,
@@ -59,22 +43,29 @@ import {
   type SpooledWrite,
 } from "@/lib/feed/ingest-spool";
 import { pollMemo } from "@/lib/feed/poll-memo";
+import {
+  buildPollRows,
+  markTripEnds,
+  toArrivalDocs,
+  toCancelledDocs,
+  toStuArray,
+  toTripDocs,
+  type PollStats,
+  type RouteDebugStats,
+  type StopRow,
+  type TripRow,
+} from "@/lib/feed/poll-rows";
 import { tripStopEnds, type TripStopEnds } from "@/lib/feed/trip-stop-ends";
-import { fetchVehicleSnapshot, type VehicleSnapshot } from "@/lib/feed/vehicles";
+import {
+  emptyVehicleSnapshot,
+  fetchVehicleSnapshot,
+  type VehicleSnapshot,
+} from "@/lib/feed/vehicles";
 import { recordFleet } from "@/lib/store/fleet";
 import { recordOffRouteSightings } from "@/lib/store/off-route";
+import { bulkInsert, bulkUpsertArrivals, type ArrivalUpsert } from "@/lib/store/poll-writes";
 import { recordStopClosures } from "@/lib/store/stop-closures";
-import { cancelledServiceDate, runServiceDate } from "@/lib/time/run-day";
-import { nzServiceDayRange, serviceDayClockInstant } from "@/lib/time/service-day";
-import { tripIdStartSeconds } from "@/lib/trip/id";
-import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
-
-type StopRow = Prisma.ArrivalEventCreateManyInput;
-type TripRow = Prisma.TripDelayCreateManyInput;
-
-/** Max documents per bulk insert command (well under Mongo's limits). */
-const INSERT_BATCH = 1000;
 
 /**
  * A poll already this long skips the closure step rather than run longer. Polls
@@ -109,31 +100,6 @@ const RELEASE_WAIT_MS = 5_000;
 const DRAIN_BUDGET_MS = 30_000;
 
 /**
- * Insert documents in batches, skipping duplicate-key rows (ordered: false) in one round-trip per
- * batch. A duplicate key is the expected result of a repeated poll; any other per-entry error fails
- * the run, since the command resolves even when entries are rejected. Each batch waits out an
- * unreachable database.
- * @param collection - Target collection name.
- * @param docs - Extended-JSON documents (dates as `{ $date }`).
- * @returns Count actually inserted (duplicates excluded).
- */
-async function bulkInsert(collection: string, docs: Record<string, unknown>[]): Promise<number> {
-  let inserted = 0;
-  for (let i = 0; i < docs.length; i += INSERT_BATCH) {
-    const res = (await runWriteCommand(() =>
-      prisma.$runCommandRaw({
-        insert: collection,
-        documents: docs.slice(i, i + INSERT_BATCH) as never,
-        ordered: false,
-      }),
-    )) as unknown as { n?: number };
-    throwOnWriteErrors(res, [DUPLICATE_KEY], `${collection} insert`);
-    inserted += res.n ?? 0;
-  }
-  return inserted;
-}
-
-/**
  * Re-issue one spooled batch's writes. Safe to run over a batch that partly
  * landed before the outage: the inserts ignore duplicate keys and the arrival
  * writes are upserts keyed on the stop visit.
@@ -149,46 +115,6 @@ async function replaySpooled(writes: SpooledWrite[]): Promise<number> {
         : await bulkInsert(write.collection, write.docs);
   }
   return rows;
-}
-
-/** One stop visit as the upsert takes it: the key fields, then the values. */
-interface ArrivalUpsert {
-  tripId: string;
-  stopId: string;
-  scheduledAt: { $date: string };
-  write: ArrivalWrite;
-}
-
-/**
- * Upsert arrival events keyed on the stop visit `(tripId, stopId, scheduledAt)` in batches, so the
- * latest write wins per visit. The write is a pipeline rather than a blanket `$set`, so a second
- * vehicle claiming a visit cannot overwrite the real arrival (see `arrivalWriteStages` in
- * lib/deviation.ts).
- * @param docs - The visits to write, keys in extended JSON.
- * @returns Count of rows written (matched or upserted).
- */
-async function bulkUpsertArrivals(docs: ArrivalUpsert[]): Promise<number> {
-  let written = 0;
-  for (let i = 0; i < docs.length; i += INSERT_BATCH) {
-    // The feed is a snapshot of where the buses are now; nothing re-fetches it,
-    // so this write waits out a database that is down rather than dropping it.
-    const res = (await runWriteCommand(() =>
-      prisma.$runCommandRaw({
-        update: "ArrivalEvent",
-        updates: docs.slice(i, i + INSERT_BATCH).map((doc) => ({
-          q: { tripId: doc.tripId, stopId: doc.stopId, scheduledAt: doc.scheduledAt },
-          u: arrivalWriteStages(doc.write),
-          upsert: true,
-        })),
-        ordered: false,
-      }),
-    )) as unknown as { n?: number };
-    // Two overlapping polls can race an upsert of the same visit; the loser's
-    // duplicate-key error means the row exists, which is the outcome wanted.
-    throwOnWriteErrors(res, [DUPLICATE_KEY], "ArrivalEvent upsert");
-    written += res.n ?? 0;
-  }
-  return written;
 }
 
 /** Per-phase CPU for the run log, from {@link cpuTimer}. */
@@ -236,30 +162,9 @@ function cpuTimer(): CpuTimer {
   };
 }
 
-/** One route's share of the debug counters, to tell a route's missing arrivals apart by cause. */
-interface RouteDebugStats {
-  /** Stop time updates the route's trips carried. */
-  withSTU: number;
-  /** Of those, how many had an arrival or departure time. */
-  withTime: number;
-  /** Of those, how many also had a delay; the rest are dropped unless `loose=1`. */
-  withDelay: number;
-}
-
-interface DebugStats {
-  seen: number;
-  withTU: number;
-  withSTU: number;
-  withTime: number;
-  withDelay: number;
-  withTripDelay: number;
-  /** Stop time updates skipped as timed after the poll (see isPrediction). */
-  predicted: number;
+/** The `debug=1` and `peek=1` counters. */
+interface DebugStats extends Partial<PollStats> {
   loose: boolean;
-  /** Stop time updates skipped for an empty or non-string trip, route or stop id. */
-  badIds?: number;
-  /** Delays, stop or trip level, dropped as too early to be real (see plausibleDelay). */
-  implausible?: number;
   /**
    * The STU counters split by route_id, so one debug poll shows whether a
    * route's arrivals go missing for want of a time or of a delay (the ferries'
@@ -268,29 +173,6 @@ interface DebugStats {
   byRoute?: Record<string, RouteDebugStats>;
   /** Sampled trips carrying a non-empty `start_date`. Peek only. */
   withStartDate?: number;
-}
-
-/**
- * Whether a GTFS-RT id field is usable as a key: a non-empty string. The feed
- * is JSON from upstream, so a missing or numeric id is possible, and a row
- * keyed on one would never match a stop, trip or route anywhere else.
- * @param v - The raw field.
- * @returns True for a non-empty string.
- */
-function isId(v: unknown): v is string {
-  return typeof v === "string" && v !== "";
-}
-
-/**
- * Coerce a GTFS-RT `stop_time_update` value to an array.
- * Handles single-object or array inputs and returns a normalised array.
- * @template T
- * @param v - The raw `stop_time_update` value from the feed.
- * @returns An array form of `stop_time_update` (empty if input is nullish).
- */
-function toStuArray<T>(v: T | T[] | undefined): T[] {
-  if (!v) return [];
-  return Array.isArray(v) ? v : [v];
 }
 
 /**
@@ -433,16 +315,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       console.warn("[INGEST] Vehicle feed read failed; rows go unnamed this poll", {
         error: err instanceof Error ? err.message : String(err),
       });
-      return {
-        byTrip: new Map(),
-        carsByTrip: new Map(),
-        readings: [],
-        fleet: [],
-        headerAt: null,
-        newestAt: null,
-      };
+      return emptyVehicleSnapshot();
     });
-    const vehicleByTrip = vehicles.byTrip;
     cpu.mark("vehicles");
 
     // A feed AT has stopped updating still answers 200 with the same snapshot,
@@ -460,173 +334,19 @@ export async function POST(request: Request): Promise<NextResponse> {
       console.warn("[INGEST] Feed stale", { ...ages, stale: staleFeeds, limitSec: FEED_STALE_SEC });
     }
 
-    let seen = 0;
-    let withTU = 0;
-    let withSTU = 0;
-    let withTime = 0;
-    let withDelay = 0;
-    let withTripDelay = 0;
-    let predicted = 0;
-    let badIds = 0;
-    let implausible = 0;
-    /** Per-route STU counters, kept only when `debug=1` asked for them. */
-    const byRoute: Record<string, RouteDebugStats> | null = wantDebug ? {} : null;
-
-    const stopRows: StopRow[] = [];
-    const tripRows: TripRow[] = [];
-    const cancelledRows: {
-      tripId: string;
-      routeId: string;
-      serviceDate: string;
-      startTime?: string;
-    }[] = [];
-    // The instant this poll ran, which is what dates a cancellation: a cancelled
-    // trip carries no stop times, so there are no rows to take a run start from.
-    // It also stamps every arrival write, so a replayed batch older than what a
-    // row already holds cannot overwrite it (see arrivalWriteStages).
+    // The poll stamp goes on every arrival write, so a replayed batch older than
+    // what a row already holds cannot overwrite it (see arrivalWriteStages).
     const pollAt = new Date();
+    const { stopRows, tripRows, cancelledRows, stats, byRoute } = buildPollRows(
+      feed,
+      vehicles,
+      pollAt,
+      { loose, perRoute: wantDebug },
+    );
 
-    for (const e of feed.entity ?? []) {
-      seen++;
-      const tu = e.trip_update;
-      if (!tu) continue;
-      // schedule_relationship 3 = CANCELED: no valid stop times, so it never
-      // becomes an ArrivalEvent. Record it (idempotent on the trip+day unique
-      // key) so the route board can flag the cancellation, then skip the rest.
-      // The start time is kept so the board can place it in departure order.
-      if (tu.trip.schedule_relationship === 3) {
-        if (isId(tu.trip.trip_id) && isId(tu.trip.route_id)) {
-          cancelledRows.push({
-            tripId: tu.trip.trip_id,
-            routeId: tu.trip.route_id,
-            serviceDate: cancelledServiceDate({
-              tripId: tu.trip.trip_id,
-              startTime: tu.trip.start_time ?? null,
-              startDate: tu.trip.start_date,
-              detectedAt: pollAt,
-            }),
-            ...(typeof tu.trip.start_time === "string" ? { startTime: tu.trip.start_time } : {}),
-          });
-        }
-        continue;
-      }
-      withTU++;
-
-      // A) Stop-level rows (handle single-object or array STU).
-      const stuList = toStuArray(tu.stop_time_update);
-      const rowsBefore = stopRows.length;
-      const predictedBefore = predicted;
-      // Tag every stop row with the running vehicle (the trip_update's own vehicle
-      // if present, else the locations-feed join) so the trip boards can name it.
-      const vehicleId =
-        (typeof tu.vehicle?.id === "string" ? tu.vehicle.id : undefined) ??
-        vehicleByTrip.get(tu.trip.trip_id);
-      const cars = vehicles.carsByTrip.get(tu.trip.trip_id);
-
-      const routeStats = byRoute
-        ? (byRoute[String(tu.trip.route_id)] ??= { withSTU: 0, withTime: 0, withDelay: 0 })
-        : null;
-      for (const stu of stuList) {
-        withSTU++;
-        if (routeStats) routeStats.withSTU++;
-        const a = stu.arrival ?? stu.departure;
-        if (!a?.time) continue;
-        // A stop not yet reached is a prediction, not an arrival: kept out so a
-        // train's pre-departure placeholder never stands as an on-time reading.
-        const issued = typeof tu.timestamp === "number" ? tu.timestamp : undefined;
-        if (isPrediction(a.time, pollAt.getTime(), issued)) {
-          predicted++;
-          continue;
-        }
-        withTime++;
-        if (routeStats) routeStats.withTime++;
-
-        // A delay too early to be real (AT measured it against another version
-        // of the trip) is treated as no delay at all.
-        const fed = typeof a.delay === "number" ? a.delay : null;
-        if (fed !== null) {
-          withDelay++;
-          if (routeStats) routeStats.withDelay++;
-        }
-        const usable = fed === null ? null : plausibleDelay(fed);
-        if (fed !== null && usable === null) implausible++;
-        const hasDelay = usable !== null;
-        if (!hasDelay && !loose) continue;
-        if (!isId(tu.trip.trip_id) || !isId(tu.trip.route_id) || !isId(stu.stop_id)) {
-          badIds++;
-          continue;
-        }
-
-        const delay = usable ?? 0;
-        const time = a.time;
-        const actualAt = new Date(time * 1000);
-        const scheduledAt = new Date((time - delay) * 1000);
-
-        stopRows.push({
-          routeId: tu.trip.route_id,
-          stopId: stu.stop_id,
-          tripId: tu.trip.trip_id,
-          scheduledAt,
-          actualAt,
-          deviationSec: delay,
-          vehicleId,
-          ...(cars != null ? { cars } : {}),
-          source: hasDelay ? "AT_GTFSRT" : NO_DELAY_SOURCE,
-        });
-      }
-
-      // B) Trip-level fallback: fires when the loop above produced no rows for
-      // this trip (either no STUs at all, or every STU lacked arrival.time).
-      // A trip whose updates were all predictions has not been seen running, so
-      // its trip-level delay is a prediction too.
-      if (stopRows.length === rowsBefore && predicted === predictedBefore) {
-        const fedTripDelay = (tu as { delay?: unknown }).delay;
-        const tDelay = typeof fedTripDelay === "number" ? plausibleDelay(fedTripDelay) : null;
-        if (typeof fedTripDelay === "number" && tDelay === null) implausible++;
-        if (tDelay !== null && isId(tu.trip.trip_id) && isId(tu.trip.route_id)) {
-          withTripDelay++;
-          const ts =
-            typeof tu.timestamp === "number" ? tu.timestamp : Math.floor(Date.now() / 1000);
-          const veh = (tu as { vehicle?: { id?: unknown } }).vehicle;
-          const vehId =
-            (veh && typeof veh.id === "string" ? veh.id : undefined) ??
-            vehicleByTrip.get(tu.trip.trip_id);
-
-          tripRows.push({
-            tripId: tu.trip.trip_id,
-            routeId: tu.trip.route_id,
-            vehicleId: vehId,
-            timestamp: new Date(ts * 1000),
-            delaySec: tDelay,
-            source: "AT_GTFSRT_TU",
-          });
-        }
-      }
-
-      // C) Stamp this trip's rows with the run's own service date: AT's
-      // `start_date` plus the run's start, put through the 04:00 rule, else the
-      // service day of the run's earliest scheduled stop. One day per run, so a
-      // run crossing the boundary hour is not split across two days.
-      const runRows = stopRows.slice(rowsBefore);
-      const firstRow = runRows[0];
-      if (firstRow !== undefined) {
-        let runStart = new Date(firstRow.scheduledAt);
-        for (const r of runRows) {
-          const at = new Date(r.scheduledAt);
-          if (at < runStart) runStart = at;
-        }
-        const runDate = runServiceDate(tu.trip, runStart);
-        for (const r of runRows) r.serviceDate = runDate;
-      }
-    }
-
-    // D) Mark each trip's departure from its first stop, which every share
-    // leaves out (see realDeviationMatchFor), and its arrival at its last stop,
-    // where an early arrival scores as on time (see scoreLastStopStage).
-    // Best-effort, like the steps after
-    // the writes: a failed or late lookup leaves this poll's rows unmarked, and
-    // the next poll's write of the same visit, now marked, differs from the
-    // memo's and goes out.
+    // Best-effort, like the steps after the writes: a failed or late lookup leaves
+    // this poll's rows unmarked, and the next poll's write of the same visit, now
+    // marked, differs from the memo's and goes out.
     const ends = hold.down
       ? new Map<string, TripStopEnds>()
       : await beforeDeadline(() => tripStopEnds(stopRows.map((r) => r.tripId)), hold)
@@ -638,43 +358,13 @@ export async function POST(request: Request): Promise<NextResponse> {
             });
             return new Map<string, TripStopEnds>();
           });
-    for (const r of stopRows) {
-      const sec = tripIdStartSeconds(r.tripId);
-      const dayStart = r.serviceDate ? nzServiceDayRange(r.serviceDate).start : null;
-      const dayStartMs = dayStart?.getTime() ?? null;
-      const startMs =
-        sec === null || !dayStart ? null : serviceDayClockInstant(dayStart, sec).getTime();
-      const scheduledMs = new Date(r.scheduledAt).getTime();
-      const tripEnds = ends.get(r.tripId);
-      if (isOriginDeparture(r.stopId, scheduledMs, tripEnds, startMs, dayStartMs)) {
-        r.departure = true;
-      }
-      if (isLastStopArrival(r.stopId, scheduledMs, tripEnds, startMs, dayStartMs)) {
-        r.lastStop = true;
-      }
-    }
+    markTripEnds(stopRows, ends);
 
     // Upsert per stop visit so a revised prediction replaces the earlier row
     // rather than inserting a duplicate alongside it. The key fields stay
     // extended JSON in the query; the value fields become the ArrivalWrite the
     // update pipeline reads.
-    const arrivalDocs = stopRows.map((r) => ({
-      tripId: r.tripId,
-      stopId: r.stopId,
-      scheduledAt: { $date: new Date(r.scheduledAt).toISOString() },
-      write: {
-        routeId: r.routeId,
-        actualAtMs: new Date(r.actualAt).getTime(),
-        deviationSec: r.deviationSec,
-        vehicleId: r.vehicleId ?? undefined,
-        cars: r.cars ?? undefined,
-        source: r.source ?? undefined,
-        serviceDate: r.serviceDate ?? undefined,
-        departure: r.departure ?? undefined,
-        lastStop: r.lastStop ?? undefined,
-        polledAtMs: pollAt.getTime(),
-      },
-    }));
+    const arrivalDocs = toArrivalDocs(stopRows, pollAt);
     // Only visits whose write moved since this instance's last poll go out; the
     // rest would rewrite a row with what it already holds. A held write spools
     // every visit, since the memo cannot vouch for rows a replay will overwrite.
@@ -694,14 +384,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
     if (hold.writes.length === heldBefore) arrivalPick.commit();
     else pollMemo.reset();
-    const tripDocs = tripRows.map((r) => ({
-      tripId: r.tripId,
-      routeId: r.routeId,
-      ...(r.vehicleId ? { vehicleId: r.vehicleId } : {}),
-      timestamp: { $date: new Date(r.timestamp).toISOString() },
-      delaySec: r.delaySec,
-      ...(r.source ? { source: r.source } : {}),
-    }));
+    const tripDocs = toTripDocs(tripRows);
     const tripCount = await writeOrHold(
       () => bulkInsert("TripDelay", tripDocs),
       { kind: "insert", collection: "TripDelay", docs: tripDocs },
@@ -712,13 +395,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     // the same cancellation (ordered: false), so this stays one row per trip per
     // run - including the 04:45 run that used to land on two days, because the
     // date now comes from the run rather than from when the poll happened to fire.
-    const cancelledDocs = cancelledRows.map((r) => ({
-      tripId: r.tripId,
-      routeId: r.routeId,
-      serviceDate: r.serviceDate,
-      ...(r.startTime ? { startTime: r.startTime } : {}),
-      detectedAt: { $date: new Date().toISOString() },
-    }));
+    const cancelledDocs = toCancelledDocs(cancelledRows, new Date());
     const cancelledCount = await writeOrHold(
       () => bulkInsert("CancelledTrip", cancelledDocs),
       { kind: "insert", collection: "CancelledTrip", docs: cancelledDocs },
@@ -835,16 +512,8 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     if (wantDebug) {
       body.debug = {
-        seen,
-        withTU,
-        withSTU,
-        withTime,
-        withDelay,
-        withTripDelay,
-        predicted,
+        ...stats,
         loose,
-        badIds,
-        implausible,
         ...(byRoute ? { byRoute } : {}),
       };
       body.sample = stopRows[0] ?? tripRows[0] ?? null;

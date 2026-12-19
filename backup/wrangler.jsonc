@@ -1,0 +1,19 @@
+// The backup collector's Cloudflare settings. Setup steps are in docs/backup-collector.md.
+{
+  "name": "at-route-backup",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-01",
+  // The NAS reaches it at at-route-backup.<account>.workers.dev.
+  "workers_dev": true,
+  "preview_urls": false,
+  // Odd minutes: the NAS polls on even ones, so a missed poll is picked up a minute later.
+  "triggers": { "crons": ["1-59/2 * * * *"] },
+  "r2_buckets": [{ "binding": "POLLS", "bucket_name": "at-route-backup" }],
+  "vars": {
+    "HEALTH_URL": "https://at.wobkobi.com/api/health",
+    "TRIPS_URL": "https://api.at.govt.nz/realtime/legacy/tripupdates",
+    "VEHICLES_URL": "https://api.at.govt.nz/realtime/legacy/vehiclelocations",
+  },
+  // Keeps each run's log, which carries the size of every saved poll.
+  "observability": { "enabled": true },
+}
