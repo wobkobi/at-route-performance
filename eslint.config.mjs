@@ -234,8 +234,10 @@ export default defineConfig([
     "dist/**",
     "coverage/**",
     ".turbo/**",
+    // What wrangler builds when the backup Worker is run or deployed.
+    "**/.wrangler/**",
     // Static assets, not source. The lint script already only covers
-    // {src,tests,scripts}; this keeps editor-integrated linting off them too.
+    // {src,tests,scripts,backup}; this keeps editor-integrated linting off them too.
     "public/**",
     ".eslintcache",
     "next.config.ts",

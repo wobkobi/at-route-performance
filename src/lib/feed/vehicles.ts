@@ -288,10 +288,25 @@ export interface FleetEntry {
 }
 
 /**
- * Read the vehicle-locations feed once for the realtime ingest. The trip map tags arrival rows with the
- * vehicle, since the tripupdates feed carries none, and the readings feed the off-route check
- * (see lib/off-route.ts). Uncached: the ingest wants the snapshot at its own moment.
- * @returns The trip map and the positioned readings.
+ * What a poll uses when the vehicle feed could not be read: no vehicle is
+ * named, so rows go in without one.
+ * @returns A snapshot holding nothing.
+ */
+export function emptyVehicleSnapshot(): VehicleSnapshot {
+  return {
+    byTrip: new Map(),
+    carsByTrip: new Map(),
+    readings: [],
+    fleet: [],
+    headerAt: null,
+    newestAt: null,
+  };
+}
+
+/**
+ * Read the vehicle-locations feed once for the realtime ingest. Uncached: the
+ * ingest wants the snapshot at its own moment.
+ * @returns The feed as {@link toVehicleSnapshot} reads it.
  */
 export async function fetchVehicleSnapshot(): Promise<VehicleSnapshot> {
   const res = await fetch(process.env.AT_VEHICLELOCATIONS_URL ?? DEFAULT_VEHICLES_URL, {
@@ -303,11 +318,24 @@ export async function fetchVehicleSnapshot(): Promise<VehicleSnapshot> {
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new Error(`AT vehicle locations ${res.status}`);
-  const raw = (await res.json()) as {
-    response?: { header?: { timestamp?: number | string }; entity?: VehicleEntity[] };
-    header?: { timestamp?: number | string };
-    entity?: VehicleEntity[];
-  };
+  return toVehicleSnapshot((await res.json()) as RawVehicleFeed);
+}
+
+/** The vehicle-locations JSON, with or without AT's legacy `response` envelope. */
+export interface RawVehicleFeed {
+  response?: { header?: { timestamp?: number | string }; entity?: VehicleEntity[] };
+  header?: { timestamp?: number | string };
+  entity?: VehicleEntity[];
+}
+
+/**
+ * Read the vehicle-locations JSON as the ingest uses it. The trip map tags
+ * arrival rows with the vehicle, since the tripupdates feed carries none, and
+ * the readings feed the off-route check (see lib/off-route.ts).
+ * @param raw - The feed's JSON.
+ * @returns The trip map, the positioned readings and the feed's own stamps.
+ */
+export function toVehicleSnapshot(raw: RawVehicleFeed): VehicleSnapshot {
   const root = raw.response ?? raw;
   const entities = root.entity ?? [];
   const headerAt = feedEpochSec(root.header?.timestamp);

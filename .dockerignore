@@ -6,6 +6,7 @@ node_modules
 coverage
 docs
 tests
+backup
 *.log
 *.tsbuildinfo
 .env*

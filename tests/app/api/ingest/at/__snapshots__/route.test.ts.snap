@@ -1,0 +1,632 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`POST /api/ingest/at > counts what it read when asked to debug 1`] = `
+{
+  "badIds": 1,
+  "byRoute": {
+    "25B-201": {
+      "withDelay": 0,
+      "withSTU": 0,
+      "withTime": 0,
+    },
+    "70-201": {
+      "withDelay": 4,
+      "withSTU": 6,
+      "withTime": 5,
+    },
+  },
+  "implausible": 0,
+  "loose": true,
+  "predicted": 1,
+  "seen": 5,
+  "withDelay": 4,
+  "withSTU": 6,
+  "withTU": 4,
+  "withTime": 5,
+  "withTripDelay": 2,
+}
+`;
+
+exports[`POST /api/ingest/at > sends the same writes for the same feed 1`] = `
+[
+  {
+    "ordered": false,
+    "update": "ArrivalEvent",
+    "updates": [
+      {
+        "q": {
+          "scheduledAt": {
+            "$date": "2026-12-10T21:55:00.000Z",
+          },
+          "stopId": "100-a",
+          "tripId": "1141-07001-39000-2-aaaa1111",
+        },
+        "u": [
+          {
+            "$set": {
+              "_stale": {
+                "$and": [
+                  {
+                    "$eq": [
+                      {
+                        "$type": "$polledAt",
+                      },
+                      "date",
+                    ],
+                  },
+                  {
+                    "$lt": [
+                      {
+                        "$toDate": 1796940000000,
+                      },
+                      "$polledAt",
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            "$set": {
+              "_reuse": {
+                "$and": [
+                  {
+                    "$not": [
+                      "$_stale",
+                    ],
+                  },
+                  {
+                    "$ne": [
+                      {
+                        "$type": "$vehicleId",
+                      },
+                      "missing",
+                    ],
+                  },
+                  {
+                    "$ne": [
+                      "RT1234",
+                      null,
+                    ],
+                  },
+                  {
+                    "$ne": [
+                      "$vehicleId",
+                      "RT1234",
+                    ],
+                  },
+                  {
+                    "$gt": [
+                      {
+                        "$abs": {
+                          "$subtract": [
+                            "$deviationSec",
+                            240,
+                          ],
+                        },
+                      },
+                      2700,
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            "$set": {
+              "_take": {
+                "$cond": [
+                  "$_stale",
+                  false,
+                  {
+                    "$cond": [
+                      "$_reuse",
+                      {
+                        "$lt": [
+                          240,
+                          {
+                            "$abs": "$deviationSec",
+                          },
+                        ],
+                      },
+                      true,
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            "$set": {
+              "actualAt": {
+                "$cond": [
+                  "$_take",
+                  {
+                    "$toDate": 1796939940000,
+                  },
+                  "$actualAt",
+                ],
+              },
+              "blockReuse": {
+                "$cond": [
+                  "$_reuse",
+                  true,
+                  "$blockReuse",
+                ],
+              },
+              "cars": {
+                "$cond": [
+                  "$_take",
+                  "$cars",
+                  "$cars",
+                ],
+              },
+              "deviationSec": {
+                "$cond": [
+                  "$_take",
+                  240,
+                  "$deviationSec",
+                ],
+              },
+              "polledAt": {
+                "$cond": [
+                  "$_take",
+                  {
+                    "$toDate": 1796940000000,
+                  },
+                  "$polledAt",
+                ],
+              },
+              "routeId": {
+                "$cond": [
+                  "$_take",
+                  "70-201",
+                  "$routeId",
+                ],
+              },
+              "serviceDate": {
+                "$cond": [
+                  "$_take",
+                  "2026-12-11",
+                  "$serviceDate",
+                ],
+              },
+              "source": {
+                "$cond": [
+                  "$_take",
+                  "AT_GTFSRT",
+                  "$source",
+                ],
+              },
+              "vehicleId": {
+                "$cond": [
+                  "$_take",
+                  "RT1234",
+                  "$vehicleId",
+                ],
+              },
+            },
+          },
+          {
+            "$unset": [
+              "_stale",
+              "_reuse",
+              "_take",
+            ],
+          },
+        ],
+        "upsert": true,
+      },
+      {
+        "q": {
+          "scheduledAt": {
+            "$date": "2026-12-10T21:00:00.000Z",
+          },
+          "stopId": "first",
+          "tripId": "1141-07002-36000-2-bbbb2222",
+        },
+        "u": [
+          {
+            "$set": {
+              "_stale": {
+                "$and": [
+                  {
+                    "$eq": [
+                      {
+                        "$type": "$polledAt",
+                      },
+                      "date",
+                    ],
+                  },
+                  {
+                    "$lt": [
+                      {
+                        "$toDate": 1796940000000,
+                      },
+                      "$polledAt",
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            "$set": {
+              "_reuse": {
+                "$and": [
+                  {
+                    "$not": [
+                      "$_stale",
+                    ],
+                  },
+                  {
+                    "$ne": [
+                      {
+                        "$type": "$vehicleId",
+                      },
+                      "missing",
+                    ],
+                  },
+                  {
+                    "$ne": [
+                      "own-vehicle",
+                      null,
+                    ],
+                  },
+                  {
+                    "$ne": [
+                      "$vehicleId",
+                      "own-vehicle",
+                    ],
+                  },
+                  {
+                    "$gt": [
+                      {
+                        "$abs": {
+                          "$subtract": [
+                            "$deviationSec",
+                            0,
+                          ],
+                        },
+                      },
+                      2700,
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            "$set": {
+              "_take": {
+                "$cond": [
+                  "$_stale",
+                  false,
+                  {
+                    "$cond": [
+                      "$_reuse",
+                      {
+                        "$lt": [
+                          0,
+                          {
+                            "$abs": "$deviationSec",
+                          },
+                        ],
+                      },
+                      true,
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            "$set": {
+              "actualAt": {
+                "$cond": [
+                  "$_take",
+                  {
+                    "$toDate": 1796936400000,
+                  },
+                  "$actualAt",
+                ],
+              },
+              "blockReuse": {
+                "$cond": [
+                  "$_reuse",
+                  true,
+                  "$blockReuse",
+                ],
+              },
+              "cars": {
+                "$cond": [
+                  "$_take",
+                  "$cars",
+                  "$cars",
+                ],
+              },
+              "departure": true,
+              "deviationSec": {
+                "$cond": [
+                  "$_take",
+                  0,
+                  "$deviationSec",
+                ],
+              },
+              "polledAt": {
+                "$cond": [
+                  "$_take",
+                  {
+                    "$toDate": 1796940000000,
+                  },
+                  "$polledAt",
+                ],
+              },
+              "routeId": {
+                "$cond": [
+                  "$_take",
+                  "70-201",
+                  "$routeId",
+                ],
+              },
+              "serviceDate": {
+                "$cond": [
+                  "$_take",
+                  "2026-12-11",
+                  "$serviceDate",
+                ],
+              },
+              "source": {
+                "$cond": [
+                  "$_take",
+                  "AT_GTFSRT",
+                  "$source",
+                ],
+              },
+              "vehicleId": {
+                "$cond": [
+                  "$_take",
+                  "own-vehicle",
+                  "$vehicleId",
+                ],
+              },
+            },
+          },
+          {
+            "$unset": [
+              "_stale",
+              "_reuse",
+              "_take",
+            ],
+          },
+        ],
+        "upsert": true,
+      },
+      {
+        "q": {
+          "scheduledAt": {
+            "$date": "2026-12-10T22:01:00.000Z",
+          },
+          "stopId": "last",
+          "tripId": "1141-07002-36000-2-bbbb2222",
+        },
+        "u": [
+          {
+            "$set": {
+              "_stale": {
+                "$and": [
+                  {
+                    "$eq": [
+                      {
+                        "$type": "$polledAt",
+                      },
+                      "date",
+                    ],
+                  },
+                  {
+                    "$lt": [
+                      {
+                        "$toDate": 1796940000000,
+                      },
+                      "$polledAt",
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            "$set": {
+              "_reuse": {
+                "$and": [
+                  {
+                    "$not": [
+                      "$_stale",
+                    ],
+                  },
+                  {
+                    "$ne": [
+                      {
+                        "$type": "$vehicleId",
+                      },
+                      "missing",
+                    ],
+                  },
+                  {
+                    "$ne": [
+                      "own-vehicle",
+                      null,
+                    ],
+                  },
+                  {
+                    "$ne": [
+                      "$vehicleId",
+                      "own-vehicle",
+                    ],
+                  },
+                  {
+                    "$gt": [
+                      {
+                        "$abs": {
+                          "$subtract": [
+                            "$deviationSec",
+                            -90,
+                          ],
+                        },
+                      },
+                      2700,
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            "$set": {
+              "_take": {
+                "$cond": [
+                  "$_stale",
+                  false,
+                  {
+                    "$cond": [
+                      "$_reuse",
+                      {
+                        "$lt": [
+                          90,
+                          {
+                            "$abs": "$deviationSec",
+                          },
+                        ],
+                      },
+                      true,
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          {
+            "$set": {
+              "actualAt": {
+                "$cond": [
+                  "$_take",
+                  {
+                    "$toDate": 1796939970000,
+                  },
+                  "$actualAt",
+                ],
+              },
+              "blockReuse": {
+                "$cond": [
+                  "$_reuse",
+                  true,
+                  "$blockReuse",
+                ],
+              },
+              "cars": {
+                "$cond": [
+                  "$_take",
+                  "$cars",
+                  "$cars",
+                ],
+              },
+              "deviationSec": {
+                "$cond": [
+                  "$_take",
+                  -90,
+                  "$deviationSec",
+                ],
+              },
+              "lastStop": true,
+              "polledAt": {
+                "$cond": [
+                  "$_take",
+                  {
+                    "$toDate": 1796940000000,
+                  },
+                  "$polledAt",
+                ],
+              },
+              "routeId": {
+                "$cond": [
+                  "$_take",
+                  "70-201",
+                  "$routeId",
+                ],
+              },
+              "serviceDate": {
+                "$cond": [
+                  "$_take",
+                  "2026-12-11",
+                  "$serviceDate",
+                ],
+              },
+              "source": {
+                "$cond": [
+                  "$_take",
+                  "AT_GTFSRT",
+                  "$source",
+                ],
+              },
+              "vehicleId": {
+                "$cond": [
+                  "$_take",
+                  "own-vehicle",
+                  "$vehicleId",
+                ],
+              },
+            },
+          },
+          {
+            "$unset": [
+              "_stale",
+              "_reuse",
+              "_take",
+            ],
+          },
+        ],
+        "upsert": true,
+      },
+    ],
+  },
+  {
+    "documents": [
+      {
+        "delaySec": 120,
+        "routeId": "25B-201",
+        "source": "AT_GTFSRT_TU",
+        "timestamp": {
+          "$date": "2026-12-10T21:59:55.000Z",
+        },
+        "tripId": "1141-07003-39000-2-cccc3333",
+      },
+      {
+        "delaySec": 60,
+        "routeId": "25B-201",
+        "source": "AT_GTFSRT_TU",
+        "timestamp": {
+          "$date": "2026-12-10T22:00:00.000Z",
+        },
+        "tripId": "1141-07005-39000-2-eeee5555",
+      },
+    ],
+    "insert": "TripDelay",
+    "ordered": false,
+  },
+  {
+    "documents": [
+      {
+        "detectedAt": {
+          "$date": "2026-12-10T22:00:00.000Z",
+        },
+        "routeId": "WX1-207",
+        "serviceDate": "2026-12-11",
+        "startTime": "12:00:00",
+        "tripId": "1141-07004-43200-2-dddd4444",
+      },
+    ],
+    "insert": "CancelledTrip",
+    "ordered": false,
+  },
+]
+`;

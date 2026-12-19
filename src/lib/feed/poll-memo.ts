@@ -10,7 +10,8 @@
 // poll, and may have written different values since; skipping here would leave
 // those in place.
 // A spool replay is the same hazard - it re-issues older writes over the rows -
-// so a poll that drained anything starts from an empty memo too.
+// so a poll that drained anything starts from an empty memo too, and so does the
+// first poll after a backup replay (backup-replay.ts).
 
 /** How often a vehicle's register row is rewritten when nothing but `lastSeenAt` would change. */
 export const FLEET_REFRESH_MS = 10 * 60_000;
@@ -138,5 +139,12 @@ export class PollMemo {
   }
 }
 
-/** The memo the realtime ingest keeps for the life of this instance. */
-export const pollMemo = new PollMemo();
+const shared = globalThis as unknown as { atPollMemo?: PollMemo };
+
+/**
+ * The memo the realtime ingest keeps for the life of this instance. Held on
+ * globalThis because each route is bundled on its own and may get its own copy
+ * of this module, and the backup replay has to reset the very memo the live
+ * poll reads.
+ */
+export const pollMemo = (shared.atPollMemo ??= new PollMemo());

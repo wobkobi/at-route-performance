@@ -31,14 +31,15 @@ curl.exe -X POST -H "Authorization: Bearer $env:CRON_SECRET" https://<site>/api/
 All endpoints are **POST**. The table is `JOBS` in `scripts/scheduler.ts`; change both together. The
 scheduler is copied into the image at build time, so a schedule change ships with the next image.
 
-| Job              | URL path                  | Schedule (NZ local) | Purpose                          |
-| ---------------- | ------------------------- | ------------------- | -------------------------------- |
-| Realtime ingest  | `/api/ingest/at`          | every even minute   | Capture GTFS-RT arrival events   |
-| GTFS static sync | `/api/ingest/gtfs/sync`   | daily 02:00         | Refresh routes + stops           |
-| GTFS shapes sync | `/api/ingest/gtfs/shapes` | daily 02:10         | Refresh route geometry (shapes)  |
-| Daily aggregate  | `/api/ingest/aggregate`   | daily 02:30         | Roll up DailyRouteSummary        |
-| Cleanup          | `/api/ingest/cleanup`     | daily 03:00         | Apply retention                  |
-| Cache pre-warm   | `/api/warm`               | daily 04:10         | Pre-compute the last week's days |
+| Job              | URL path                  | Schedule (NZ local) | Purpose                           |
+| ---------------- | ------------------------- | ------------------- | --------------------------------- |
+| Realtime ingest  | `/api/ingest/at`          | every even minute   | Capture GTFS-RT arrival events    |
+| Backup load      | `/api/ingest/backup`      | every odd minute    | Load polls saved during an outage |
+| GTFS static sync | `/api/ingest/gtfs/sync`   | daily 02:00         | Refresh routes + stops            |
+| GTFS shapes sync | `/api/ingest/gtfs/shapes` | daily 02:10         | Refresh route geometry (shapes)   |
+| Daily aggregate  | `/api/ingest/aggregate`   | daily 02:30         | Roll up DailyRouteSummary         |
+| Cleanup          | `/api/ingest/cleanup`     | daily 03:00         | Apply retention                   |
+| Cache pre-warm   | `/api/warm`               | daily 04:10         | Pre-compute the last week's days  |
 
 The jobs run on **Auckland wall-clock time**, so the UTC hour they fire at moves with daylight
 saving: 02:00 NZ is 14:00 UTC in winter (NZST, UTC+12) and 13:00 UTC in summer (NZDT, UTC+13).
@@ -76,6 +77,15 @@ irreversible and the rollup reads the events the cleanup then removes.
 
 ## Notes
 
+- The backup load asks the backup collector for polls it saved while the NAS was down (see
+  [backup-collector.md](backup-collector.md)) and stores them as of when they were read. It does
+  nothing unless `BACKUP_URL` and `BACKUP_TOKEN` are set, and writes nothing when no poll is saved.
+  It shares the realtime job's lease, so it runs on the odd minutes and stops at 52 seconds
+  (`RUN_BUDGET_MS` in `src/lib/feed/backup-replay.ts`): a live poll that found the lease held would
+  be skipped and its readings lost. A run that found polls to load records an `IngestRun` row as
+  `at/backup`, kept apart from `at` so old data never makes the health check look fresh. Once
+  nothing is left, each day before yesterday that gained rows has its summary redone between
+  midnight and 2am, when the reads are quick and the nightly jobs are not running.
 - The realtime job is the one that fills the home page's "today" view. **Two minutes is not a free
   knob.** AT's feed is a snapshot with no history, so the interval _is_ the sampling rate: at five
   minutes each arrival's delay is measured against a position up to 2.5x staler, which degrades the
@@ -116,7 +126,7 @@ irreversible and the rollup reads the events the cleanup then removes.
   `?date=YYYY-MM-DD` per day (or run `scripts/backfill-aggregate.ts`), or run
   `scripts/rebuild-daily-summaries.ts` (which skips the ghost pass).
 - The shapes job downloads AT's full GTFS zip (~33 MB) and parses `shapes.txt`, so it is the
-  memory-heaviest of the six: it peaks at 400-850 MB for about 20 seconds, which is what sets the
+  memory-heaviest of them: it peaks at 400-850 MB for about 20 seconds, which is what sets the
   `website` memory limit in `docker/compose.yaml`; watch `docker stats` around 02:10 for the figure.
   Use `IngestRun` duration as the standing health signal (an out-of-memory kill lands there as a
   failed run). **Run it daily anyway.** The geometry does not "rarely change": the nine `IngestRun`

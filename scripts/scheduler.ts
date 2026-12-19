@@ -23,8 +23,10 @@ const DAY_MS = 86_400_000;
 /** One scheduled endpoint: every `every` minutes, or daily at `at` local time. */
 export interface Job {
   path: string;
-  /** Fires on local minutes divisible by this. */
+  /** Fires every this many minutes of the local hour, starting at `offset`. */
   every?: number;
+  /** Minutes past the hour the `every` count starts from, default 0. */
+  offset?: number;
   /** Fires once a day at this Auckland wall-clock time, "HH:MM". */
   at?: string;
   /**
@@ -41,6 +43,8 @@ export interface Job {
  */
 export const JOBS: readonly Job[] = [
   { path: "/api/ingest/at", every: 2 },
+  // Between the live polls, which it shares a lease with.
+  { path: "/api/ingest/backup", every: 2, offset: 1 },
   { path: "/api/ingest/gtfs/sync", at: "02:00" },
   { path: "/api/ingest/gtfs/shapes", at: "02:10" },
   { path: "/api/ingest/aggregate", at: "02:30" },
@@ -183,7 +187,7 @@ export function dueJobs(now: number, fired: Map<string, number>): string[] {
   let prev: { at: string; firedAt: number | undefined } | null = null;
   for (const job of JOBS) {
     if (job.every !== undefined) {
-      if (minute % job.every === 0) out.push(job.path);
+      if (minute % job.every === (job.offset ?? 0)) out.push(job.path);
       continue;
     }
     const key = `${job.path}@${day}`;

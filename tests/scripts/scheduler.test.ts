@@ -24,6 +24,8 @@ const SHAPES = "/api/ingest/gtfs/shapes";
 const AGGREGATE = "/api/ingest/aggregate";
 const CLEANUP = "/api/ingest/cleanup";
 const WARM = "/api/warm";
+/** The jobs that fire every other minute, which the daily-job tests leave out. */
+const FREQUENT = ["/api/ingest/at", "/api/ingest/backup"];
 
 describe("wallToInstant", () => {
   it("reads summer time as UTC+13 and winter time as UTC+12", () => {
@@ -105,9 +107,9 @@ describe("dueJobs", () => {
    */
   const at = (day: string, hhmm: string): number => wallToInstant(day, hhmm) + 500;
 
-  it("polls the realtime feed on even minutes only", () => {
+  it("polls the realtime feed on even minutes and loads backups on odd ones", () => {
     expect(dueJobs(at("2026-12-02", "10:04"), new Map())).toEqual(["/api/ingest/at"]);
-    expect(dueJobs(at("2026-12-02", "10:05"), new Map())).toEqual([]);
+    expect(dueJobs(at("2026-12-02", "10:05"), new Map())).toEqual(["/api/ingest/backup"]);
   });
 
   it("fires a daily job once, however many ticks land on its minute", () => {
@@ -126,13 +128,16 @@ describe("dueJobs", () => {
     const out: string[] = [];
     // Two hours of ticks from the first 02:00 covers both passes through it.
     for (let t = first; t < first + 120 * MIN; t += MIN) out.push(...dueJobs(t + 500, fired));
-    expect(out.filter((p) => p !== "/api/ingest/at")).toEqual([SYNC, SHAPES, AGGREGATE]);
+    expect(out.filter((p) => !FREQUENT.includes(p))).toEqual([SYNC, SHAPES, AGGREGATE]);
   });
 
   it("catches up a job missed by a restart, but not one missed for long", () => {
     // Started at 02:45: the aggregate is 15 minutes late and still runs; sync
     // (45) and shapes (35) are past the 30-minute window and wait for tomorrow.
-    expect(dueJobs(at("2026-12-02", "02:45"), new Map())).toEqual([AGGREGATE]);
+    expect(dueJobs(at("2026-12-02", "02:45"), new Map())).toEqual([
+      "/api/ingest/backup",
+      AGGREGATE,
+    ]);
   });
 
   it("keeps the schedule's spacing when a restart leaves several jobs to catch up", () => {
@@ -143,7 +148,7 @@ describe("dueJobs", () => {
     const out: string[] = [];
     for (let t = start; t < start + 150 * MIN; t += MIN) {
       for (const p of dueJobs(t + 500, fired))
-        if (p !== "/api/ingest/at") out.push(`${p} ${localClock(t).hhmm}`);
+        if (!FREQUENT.includes(p)) out.push(`${p} ${localClock(t).hhmm}`);
     }
     expect(out).toEqual([
       `${SHAPES} 02:32`,
@@ -159,7 +164,7 @@ describe("dueJobs", () => {
     const out: string[] = [];
     for (let t = start; t < start + 40 * MIN; t += MIN) {
       for (const p of dueJobs(t + 500, fired))
-        if (p !== "/api/ingest/at") out.push(`${p} ${localClock(t).hhmm}`);
+        if (!FREQUENT.includes(p)) out.push(`${p} ${localClock(t).hhmm}`);
     }
     expect(out).toEqual([`${AGGREGATE} 02:59`, `${CLEANUP} 03:29`]);
   });
@@ -193,7 +198,7 @@ describe("jobOrigin", () => {
   });
 
   it("sends every ingest job to the collector", () => {
-    for (const path of ["/api/ingest/at", SYNC, SHAPES, AGGREGATE, CLEANUP]) {
+    for (const path of [...FREQUENT, SYNC, SHAPES, AGGREGATE, CLEANUP]) {
       expect(jobOrigin(path, origins)).toBe(origins.collector);
     }
   });
