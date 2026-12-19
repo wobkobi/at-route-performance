@@ -31,10 +31,7 @@ vi.mock("@/lib/db", () => ({
    * @returns Its reply.
    */
   runCommand: <T>(fn: () => Promise<T>): Promise<T> => fn(),
-  /**
-   * Accept every reply: the write errors are not under test.
-   * @returns Nothing.
-   */
+  /** Accept every reply: the write errors are not under test. */
   throwOnWriteErrors: (): undefined => undefined,
 }));
 

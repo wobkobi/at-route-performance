@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.69.6] - 2026-12-20
+
+### Changed
+
+- Updated Next.js, which runs the site, to 16.5.3, along with the tools used to build and test it.
+  Nothing looks or works differently.
+
 ## [2.69.5] - 2026-12-11
 
 ### Changed
