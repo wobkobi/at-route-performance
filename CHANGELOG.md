@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.71.2] - 2026-12-22
+
+### Fixed
+
+- The "What is running now" button on the "No data yet" screen now only shows when the live map has
+  vehicles on it. It used to lead to an empty map when Auckland Transport was not giving out live
+  positions.
+
 ## [2.71.1] - 2026-12-22
 
 ### Removed
