@@ -84,7 +84,7 @@ describe("fetchRouteTrips", () => {
       { trip_id: "" },
     ]);
     const { trips, failed } = await fetchRouteTrips(["S454-203"]);
-    expect(mockFetchAll).toHaveBeenCalledWith("/routes/S454-203/trips");
+    expect(mockFetchAll).toHaveBeenCalledWith("/routes/S454-203/trips", undefined, "sync");
     expect(failed).toBe(0);
     expect(trips).toEqual([
       {

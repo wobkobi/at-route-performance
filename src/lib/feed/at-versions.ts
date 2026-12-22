@@ -77,7 +77,7 @@ function pickCurrentFeed(
  * @returns The version string, or null when the endpoint lists none.
  */
 export async function fetchCurrentGtfsVersion(): Promise<string | null> {
-  const page = await getJson<GtfsVersionAttr>("/versions");
+  const page = await getJson<GtfsVersionAttr>("/versions", undefined, "sync");
   return pickCurrentVersion(
     page.data.map((d) => d.attributes),
     nzServiceDayString(new Date()),

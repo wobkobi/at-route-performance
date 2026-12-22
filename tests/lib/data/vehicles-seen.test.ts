@@ -65,12 +65,12 @@ vi.mock("@/lib/mem-cache", async (importOriginal) => ({
   unstable_cache: <T>(fn: T): T => fn,
 }));
 
-/** Midday on Sunday 13 December 2026, the fourth day on record. */
-const NOW = new Date("2026-12-13T00:00:00Z");
-/** The days on record so far: 10 to 13 December. */
+/** Midday on Sunday 27 December 2026, the fourth day on record. */
+const NOW = new Date("2026-12-27T00:00:00Z");
+/** The days on record so far: 24 to 27 December. */
 const FIRST_FOUR = {
-  start: nzServiceDayRange("2026-12-10").start,
-  end: nzServiceDayRange("2026-12-13").end,
+  start: nzServiceDayRange("2026-12-24").start,
+  end: nzServiceDayRange("2026-12-27").end,
 };
 const FILTER = { mode: null, schools: "exclude" as const };
 
@@ -129,38 +129,38 @@ describe("vehicle counts", () => {
   it("reads every day on record through its own day entry when none is stored", async () => {
     await getVehicleCountsAllTime(FILTER, 120);
     expect(dayKeys.map(([, date]) => date).sort()).toEqual([
-      "2026-12-10",
-      "2026-12-11",
-      "2026-12-12",
-      "2026-12-13",
+      "2026-12-24",
+      "2026-12-25",
+      "2026-12-26",
+      "2026-12-27",
     ]);
   });
 
   it("counts all time from the stored days and scans only the unstored ones", async () => {
     store.marks = [
-      nzServiceDayRange("2026-12-10").start.toISOString(),
-      nzServiceDayRange("2026-12-11").start.toISOString(),
+      nzServiceDayRange("2026-12-24").start.toISOString(),
+      nzServiceDayRange("2026-12-25").start.toISOString(),
     ];
     store.rows = [
       { v: "stored-1", r: "70-203" },
       { v: "stored-2", r: "70-203" },
     ];
     const allTime = await getVehicleCountsAllTime(FILTER, 120);
-    expect(dayKeys.map(([, date]) => date).sort()).toEqual(["2026-12-12", "2026-12-13"]);
+    expect(dayKeys.map(([, date]) => date).sort()).toEqual(["2026-12-26", "2026-12-27"]);
     expect(allTime.BUS).toBe(4);
   });
 
   it("reads marked days from the stored sets and scans only the rest", async () => {
     store.marks = [
-      nzServiceDayRange("2026-12-10").start.toISOString(),
-      nzServiceDayRange("2026-12-11").start.toISOString(),
+      nzServiceDayRange("2026-12-24").start.toISOString(),
+      nzServiceDayRange("2026-12-25").start.toISOString(),
     ];
     store.rows = [
       { v: "stored-1", r: "70-203" },
       { v: "stored-2", r: "70-203" },
     ];
     const counts = await getVehicleCounts(FIRST_FOUR, FILTER, 120);
-    expect(dayKeys.map(([, date]) => date).sort()).toEqual(["2026-12-12", "2026-12-13"]);
+    expect(dayKeys.map(([, date]) => date).sort()).toEqual(["2026-12-26", "2026-12-27"]);
     expect(counts.BUS).toBe(4);
     const union = aggregateRows.mock.calls.find(
       ([collection, pipeline]) => collection === "DailyVehicleSet" && !isMarksRead(pipeline),
@@ -171,20 +171,20 @@ describe("vehicle counts", () => {
   });
 
   it("counts a vehicle once when a stored day and a scanned day both saw it", async () => {
-    store.marks = [nzServiceDayRange("2026-12-10").start.toISOString()];
+    store.marks = [nzServiceDayRange("2026-12-24").start.toISOString()];
     store.rows = [{ v: "live-1", r: "70-203" }];
     // Three scans, live-1 to live-3, one of them the stored vehicle.
     expect((await getVehicleCounts(FIRST_FOUR, FILTER, 120)).BUS).toBe(3);
   });
 
   it("reads nothing stored for a window of today alone", async () => {
-    await getVehicleCounts(nzServiceDayRange("2026-12-13"), FILTER, 120);
+    await getVehicleCounts(nzServiceDayRange("2026-12-27"), FILTER, 120);
     expect(aggregateRows.mock.calls.map(([collection]) => collection)).toEqual(["ArrivalEvent"]);
   });
 });
 
 describe("storedVehiclesPipeline", () => {
-  const DAYS = [{ $date: "2026-09-10T16:00:00.000Z" }];
+  const DAYS = [{ $date: "2026-09-24T16:00:00.000Z" }];
 
   it("leaves out the day markers when every route counts", () => {
     expect(storedVehiclesPipeline(DAYS, null, null)[0]).toEqual({

@@ -20,18 +20,18 @@ import {
 } from "@/lib/time/service-day";
 
 /** First service date with a full day of data. Readings before it do not exist. */
-export const DATA_START_DAY = "2026-12-10";
+export const DATA_START_DAY = "2026-12-24";
 
 /** Human form for page copy, kept beside the constant so the two never drift. */
-export const DATA_START_LABEL = "10 December 2026";
+export const DATA_START_LABEL = "24 December 2026";
 
 /**
- * Short form for tight controls, e.g. the period label's "(from 10 Dec)" hint.
+ * Short form for tight controls, e.g. the period label's "(from 24 Dec)" hint.
  * Written out rather than formatted from {@link DATA_START_DAY}: `en-NZ` renders
  * September as "Sept" under newer ICU data, so an `Intl` derivation is not
  * stable across Node versions. The unit test holds the three constants together.
  */
-export const DATA_START_SHORT = "10 Dec";
+export const DATA_START_SHORT = "24 Dec";
 
 /**
  * Whether a service date sits before the archive starts.

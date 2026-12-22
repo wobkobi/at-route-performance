@@ -14,14 +14,14 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const TODAY = "2027-02-10";
-const anchor = new Date("2027-02-09T23:00:00Z");
+const TODAY = "2027-02-24";
+const anchor = new Date("2027-02-23T23:00:00Z");
 
 describe("periodBeforeDataStart", () => {
   it("is true only for a period whose last day precedes the archive", () => {
-    expect(periodBeforeDataStart("week", "2026-11-30")).toBe(true);
-    // 7 to 13 Dec reaches into the archive.
-    expect(periodBeforeDataStart("week", "2026-12-07")).toBe(false);
+    expect(periodBeforeDataStart("week", "2026-12-14")).toBe(true);
+    // 21 to 27 Dec reaches into the archive.
+    expect(periodBeforeDataStart("week", "2026-12-21")).toBe(false);
     expect(periodBeforeDataStart("month", "2026-11")).toBe(true);
     expect(periodBeforeDataStart("month", "2026-12")).toBe(false);
   });
@@ -29,29 +29,29 @@ describe("periodBeforeDataStart", () => {
 
 describe("firstPeriod", () => {
   it("names the week and month holding the archive's first day", () => {
-    expect(firstPeriod("week", TODAY)).toBe("2026-12-07");
+    expect(firstPeriod("week", TODAY)).toBe("2026-12-21");
     expect(firstPeriod("month", TODAY)).toBe("2026-12");
   });
 
   it("is the window's default while that period still reaches today", () => {
-    expect(firstPeriod("week", "2026-12-12")).toBeNull();
-    expect(firstPeriod("month", "2026-12-20")).toBeNull();
+    expect(firstPeriod("week", "2026-12-26")).toBeNull();
+    expect(firstPeriod("month", "2026-12-31")).toBeNull();
   });
 });
 
 describe("clampPeriod", () => {
   it("maps a pre-archive period onto the first and leaves the rest alone", () => {
-    expect(clampPeriod("week", "2026-09-14", TODAY)).toBe("2026-12-07");
+    expect(clampPeriod("week", "2026-09-28", TODAY)).toBe("2026-12-21");
     expect(clampPeriod("month", "2026-09", TODAY)).toBe("2026-12");
-    expect(clampPeriod("week", "2027-01-04", TODAY)).toBe("2027-01-04");
+    expect(clampPeriod("week", "2027-01-18", TODAY)).toBe("2027-01-18");
     expect(clampPeriod("week", null, TODAY)).toBeNull();
   });
 });
 
 describe("periodRangeNav", () => {
   it("redirects a week before the archive to the first week", () => {
-    expect(() => periodRangeNav("/days", "week", "2026-09-14", anchor, null, TODAY)).toThrow(
-      "REDIRECT /days?window=week&period=2026-12-07",
+    expect(() => periodRangeNav("/days", "week", "2026-09-28", anchor, null, TODAY)).toThrow(
+      "REDIRECT /days?window=week&period=2026-12-21",
     );
   });
 
@@ -62,15 +62,15 @@ describe("periodRangeNav", () => {
   });
 
   it("drops the period when the first period is still the current one", () => {
-    const early = new Date("2026-12-11T23:00:00Z");
-    expect(() => periodRangeNav("/", "week", "2026-11-16", early, null, "2026-12-12")).toThrow(
+    const early = new Date("2026-12-25T23:00:00Z");
+    expect(() => periodRangeNav("/", "week", "2026-11-30", early, null, "2026-12-26")).toThrow(
       "REDIRECT /?window=week",
     );
   });
 
   it("resolves the partial first week without redirecting", () => {
-    const { period, nav } = periodRangeNav("/", "week", "2026-12-07", anchor, null, TODAY);
-    expect(period).toBe("2026-12-07");
+    const { period, nav } = periodRangeNav("/", "week", "2026-12-21", anchor, null, TODAY);
+    expect(period).toBe("2026-12-21");
     expect(nav.window === "week" && nav.partial).toBe(true);
   });
 });

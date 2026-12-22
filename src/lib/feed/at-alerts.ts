@@ -15,6 +15,7 @@ import {
   type AlertSuggestion,
 } from "@/lib/feed/alert-search";
 import { isTripAlert } from "@/lib/feed/alert-type";
+import { askOnce, atFetch, refusalReason } from "@/lib/feed/at-calls";
 import { mapRouteType } from "@/lib/feed/at-static";
 import { unstable_cache } from "@/lib/mem-cache";
 import { MODES, modeOrBus, type Mode } from "@/lib/mode";
@@ -572,31 +573,29 @@ async function resolveFeed(alerts: ServiceAlert[]): Promise<ServiceAlert[]> {
   }
 }
 
+/**
+ * How long a failed alerts read stands: two tries every ten minutes is the same rate
+ * as one every five, so an AT outage costs no more calls than a normal day.
+ */
+const ALERTS_FAILURE_HOLD_MS = 10 * 60_000;
+
 const DEFAULT_ALERTS_URL = "https://api.at.govt.nz/realtime/legacy/servicealerts";
 
 /**
  * Fetch Auckland Transport GTFS-RT service alerts (JSON) with retry logic for
- * 429s and 5xx errors (exponential backoff: 1s, 2s, 4s; max 60s).
- * @param retries - Number of retry attempts (default: 3).
+ * 429s and 5xx errors.
+ * @param retries - Number of retry attempts (default: 1).
  * @returns Parsed and normalised alerts feed.
  * @throws {Error} If all retries are exhausted or a non-retryable error occurs.
  */
-async function fetchAlerts(retries = 3): Promise<AtServiceAlerts> {
-  const key = process.env.AT_API_KEY ?? "";
+async function fetchAlerts(retries = 1): Promise<AtServiceAlerts> {
   const url = process.env.AT_ALERTS_URL ?? DEFAULT_ALERTS_URL;
 
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const res = await fetch(url, {
-        headers: {
-          "Ocp-Apim-Subscription-Key": key,
-          Accept: "application/json",
-        },
-        cache: "no-store",
-        signal: AbortSignal.timeout(15_000),
-      });
+      const res = await atFetch(url, "alerts");
 
       // Retry rate limiting (429) and transient server errors (5xx) with backoff
       if (res.status === 429 || res.status >= 500) {
@@ -612,7 +611,7 @@ async function fetchAlerts(retries = 3): Promise<AtServiceAlerts> {
       }
 
       if (!res.ok) {
-        throw new Error(`AT Alerts API ${res.status} ${res.statusText}`);
+        throw new Error(`AT Alerts API ${res.status} ${res.statusText}${await refusalReason(res)}`);
       }
 
       const raw: unknown = await res.json();
@@ -727,7 +726,7 @@ interface AlertSnapshot {
 function getAlertSnapshot(): Promise<AlertSnapshot> {
   return unstable_cache(
     async () => {
-      const feed = await fetchAlerts();
+      const feed = await askOnce("alerts", ALERTS_FAILURE_HOLD_MS, () => fetchAlerts());
       const now = new Date();
       const resolved = await resolveFeed(
         feed.alerts.filter((a) => isAlertActive(a, now) || isAlertUpcoming(a, now)),
@@ -758,10 +757,11 @@ function getAlertSnapshot(): Promise<AlertSnapshot> {
 
 /**
  * The service alerts running now, from the cached snapshot ({@link getAlertSnapshot}).
+ * Checked again here, since a snapshot AT will not refresh can outlast its alerts.
  * @returns Active {@link ServiceAlert} array.
  */
 export async function getServiceAlerts(): Promise<ServiceAlert[]> {
-  return (await getAlertSnapshot()).active;
+  return (await getAlertSnapshot()).active.filter((a) => isAlertActive(a));
 }
 
 /**

@@ -1,17 +1,19 @@
 // src/lib/feed/vehicles.ts
-// Fetch live vehicle positions from AT's GTFS-RT vehicle-locations
-// feed and join each to its trip's current schedule deviation from the trip-
-// updates feed, yielding delay-aware LiveVehicle markers for the map.
-// Cached briefly so map polling does not hammer the AT API.
+// Live vehicle positions from AT's GTFS-RT vehicle-locations feed, taken from the
+// last poll where possible (lib/store/live-share.ts) so readers cost no AT calls.
+// Each is joined to its trip's current schedule deviation from the trip-updates
+// feed, yielding delay-aware LiveVehicle markers for the map.
 
 import { INGEST_INTERVAL_SEC } from "@/lib/data/revalidate";
 import { prisma } from "@/lib/db";
-import { fetchATTripUpdates, type TripUpdate } from "@/lib/feed/at";
+import { type AtTripUpdates, fetchATTripUpdates, type TripUpdate } from "@/lib/feed/at";
+import { askOnce, atFetch } from "@/lib/feed/at-calls";
 import { plausibleDelay } from "@/lib/feed/delay-sanity";
 import { feedEpochSec } from "@/lib/feed/freshness";
 import { currentPositions, newestSeenAt } from "@/lib/map/live-staleness";
 import { memCache, unstable_cache } from "@/lib/mem-cache";
 import type { VehicleReading } from "@/lib/off-route";
+import { readSharedVehicles } from "@/lib/store/live-share";
 import { parseBearing } from "@/lib/vehicle/status";
 import { trainCars, type TrainUnit } from "@/lib/vehicle/train-consist";
 
@@ -149,29 +151,27 @@ async function finishedVehicles(vehicles: LiveVehicle[]): Promise<Set<string>> {
 }
 
 /**
- * Fetch AT's GTFS-RT vehicle-locations feed and join each vehicle to its trip's
- * current delay, leaving out any vehicle whose trip is already over
- * ({@link finishedVehicles}). Cached briefly so many viewers share one upstream call.
- * @returns Every live vehicle with a position on a trip still running.
+ * Read both live feeds from AT, for when no recent poll has left its own read
+ * behind ({@link readSharedVehicles}).
+ * @returns Every live vehicle with a position.
  */
-async function queryLiveVehicles(): Promise<LiveVehicle[]> {
+async function askForLiveVehicles(): Promise<LiveVehicle[]> {
   const [vehRes, tripUpdates] = await Promise.all([
-    fetch(process.env.AT_VEHICLELOCATIONS_URL ?? DEFAULT_VEHICLES_URL, {
-      headers: {
-        "Ocp-Apim-Subscription-Key": process.env.AT_API_KEY ?? "",
-        Accept: "application/json",
-      },
-      cache: "no-store",
-      signal: AbortSignal.timeout(15_000),
-    }),
-    fetchATTripUpdates().catch(() => ({ entity: [] })),
+    atFetch(process.env.AT_VEHICLELOCATIONS_URL ?? DEFAULT_VEHICLES_URL, "live"),
+    fetchATTripUpdates("live", 0).catch(() => ({ entity: [] })),
   ]);
 
   if (!vehRes.ok) throw new Error(`AT vehicle locations ${vehRes.status}`);
-  const raw = (await vehRes.json()) as {
-    response?: { entity?: VehicleEntity[] };
-    entity?: VehicleEntity[];
-  };
+  return toLiveVehicles((await vehRes.json()) as RawVehicleFeed, tripUpdates);
+}
+
+/**
+ * Join each vehicle in the vehicle-locations feed to its trip's current delay.
+ * @param raw - The vehicle feed's JSON.
+ * @param tripUpdates - The trip updates read alongside it.
+ * @returns Every vehicle with a route and a position, its trip over or not.
+ */
+export function toLiveVehicles(raw: RawVehicleFeed, tripUpdates: AtTripUpdates): LiveVehicle[] {
   const root = raw.response ?? raw;
   const entities = root.entity ?? [];
 
@@ -217,8 +217,7 @@ async function queryLiveVehicles(): Promise<LiveVehicle[]> {
       seenAt: feedEpochSec(v?.timestamp),
     });
   }
-  const finished = await finishedVehicles(out);
-  return finished.size > 0 ? out.filter((v) => !finished.has(v.vehicleId)) : out;
+  return out;
 }
 
 /** AT's electric train units carry fleet labels starting "AM" (the AM class). */
@@ -306,19 +305,12 @@ export function emptyVehicleSnapshot(): VehicleSnapshot {
 /**
  * Read the vehicle-locations feed once for the realtime ingest. Uncached: the
  * ingest wants the snapshot at its own moment.
- * @returns The feed as {@link toVehicleSnapshot} reads it.
+ * @returns The feed's JSON, for {@link toVehicleSnapshot} and {@link toLiveVehicles}.
  */
-export async function fetchVehicleSnapshot(): Promise<VehicleSnapshot> {
-  const res = await fetch(process.env.AT_VEHICLELOCATIONS_URL ?? DEFAULT_VEHICLES_URL, {
-    headers: {
-      "Ocp-Apim-Subscription-Key": process.env.AT_API_KEY ?? "",
-      Accept: "application/json",
-    },
-    cache: "no-store",
-    signal: AbortSignal.timeout(15_000),
-  });
+export async function fetchVehicleFeed(): Promise<RawVehicleFeed> {
+  const res = await atFetch(process.env.AT_VEHICLELOCATIONS_URL ?? DEFAULT_VEHICLES_URL, "poll");
   if (!res.ok) throw new Error(`AT vehicle locations ${res.status}`);
-  return toVehicleSnapshot((await res.json()) as RawVehicleFeed);
+  return (await res.json()) as RawVehicleFeed;
 }
 
 /** The vehicle-locations JSON, with or without AT's legacy `response` envelope. */
@@ -406,18 +398,27 @@ export interface LiveFeed {
  */
 const STALE_ENTRY_MS = INGEST_INTERVAL_SEC * 1500;
 
+/** How long a failed read of AT's feeds for the map stands before AT is asked again. */
+const LIVE_FAILURE_HOLD_MS = 5 * 60_000;
+
 /**
- * Read the feed and stamp the result with the time it was read.
+ * The live vehicles and when they were read: the last poll's when it is recent,
+ * AT's feeds otherwise. Vehicles whose trip is already over are left out
+ * ({@link finishedVehicles}).
  * @returns The entry.
  */
 async function fetchLiveEntry(): Promise<LiveEntry> {
-  return { at: Date.now(), list: await queryLiveVehicles() };
+  const { at, list } = (await readSharedVehicles()) ?? {
+    at: Date.now(),
+    list: await askOnce("live", LIVE_FAILURE_HOLD_MS, askForLiveVehicles),
+  };
+  const finished = await finishedVehicles(list);
+  return { at, list: list.filter((v) => !finished.has(v.vehicleId)) };
 }
 
 /**
- * Cached snapshot of all live vehicles (120s TTL), shared across viewers so the AT feed is hit at most
- * once per window, within the weekly call quota. Filter by route at the call site. The age filter
- * ({@link currentPositions}) runs after the cache answers, not inside {@link queryLiveVehicles}, because
+ * Cached snapshot of all live vehicles (120s TTL), shared across viewers. Filter by route at the call site. The age filter
+ * ({@link currentPositions}) runs after the cache answers, not inside {@link fetchLiveEntry}, because
  * the file-backed Data Cache outlives restarts and would otherwise pin the map to old positions. Once the
  * entry's fetch time is past {@link STALE_ENTRY_MS}, the feed is read directly and held 60s in process,
  * so stale-while-revalidate cannot make the CDN hold an empty answer.

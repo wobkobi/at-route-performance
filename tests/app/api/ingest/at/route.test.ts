@@ -4,7 +4,11 @@
 // what a live poll stores.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { runCommandRaw, ends } = vi.hoisted(() => ({ runCommandRaw: vi.fn(), ends: vi.fn() }));
+const { runCommandRaw, ends, share } = vi.hoisted(() => ({
+  runCommandRaw: vi.fn(),
+  ends: vi.fn(),
+  share: vi.fn(),
+}));
 
 vi.mock("@/lib/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/db")>()),
@@ -22,6 +26,7 @@ vi.mock("@/lib/feed/ingest-run", async (importOriginal) => ({
 }));
 vi.mock("@/lib/feed/trip-stop-ends", () => ({ tripStopEnds: ends }));
 vi.mock("@/lib/store/fleet", () => ({ recordFleet: vi.fn().mockResolvedValue(0) }));
+vi.mock("@/lib/store/live-share", () => ({ shareLiveVehicles: share }));
 vi.mock("@/lib/store/off-route", () => ({
   recordOffRouteSightings: vi.fn().mockResolvedValue(0),
 }));
@@ -166,7 +171,27 @@ describe("POST /api/ingest/at", () => {
 
   it("sends the same writes for the same feed", async () => {
     await poll();
-    expect(runCommandRaw.mock.calls.map(([c]: unknown[]) => c)).toMatchSnapshot();
+    // The AT call count is bookkeeping, not part of what a poll stores.
+    const writes = runCommandRaw.mock.calls
+      .map(([c]: unknown[]) => c as object)
+      .filter((c) => !("findAndModify" in c));
+    expect(writes).toMatchSnapshot();
+  });
+
+  it("shares its vehicles, with their delays, for the live map", async () => {
+    share.mockReset().mockResolvedValue(undefined);
+    await poll();
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(share).toHaveBeenCalledWith({
+      at: NOW,
+      list: [expect.objectContaining({ vehicleId: "12345", routeId: "70-201", delaySec: 240 })],
+    });
+  });
+
+  it("stores the poll even when the live map's copy cannot be written", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    share.mockReset().mockRejectedValue(new Error("write failed"));
+    expect((await poll()).tried).toBeGreaterThan(0);
   });
 
   it("counts what it read when asked to debug", async () => {

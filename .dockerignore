@@ -10,6 +10,5 @@ backup
 *.log
 *.tsbuildinfo
 .env*
-restamp-*.json
 Dockerfile
 docker/compose.yaml

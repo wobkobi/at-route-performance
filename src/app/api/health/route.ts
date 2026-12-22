@@ -18,6 +18,7 @@
 import { recentCleanupRuns } from "@/lib/cron/cleanup";
 import { projectArrivalHealth, projectCleanupHealth, projectIngestHealth } from "@/lib/cron/health";
 import { prisma, readFallback } from "@/lib/db";
+import { atCallsToday } from "@/lib/feed/at-calls";
 import { NextResponse } from "next/server";
 import pkg from "../../../../package.json";
 
@@ -92,10 +93,10 @@ async function probeDatabase(now: Date): Promise<DatabaseProbe> {
 /**
  * The deployed build's version, the server's clock, whether the database is
  * reachable and how long it took to say so, how old the newest successful
- * realtime poll and the newest arrival due are, and the last cleanup run's
- * retention window.
+ * realtime poll and the newest arrival due are, the last cleanup run's
+ * retention window, and today's AT calls by what asked for them.
  * @returns JSON `{ ok, version, time, database, databaseMs, lastIngestAgeSec,
- *   ingest, lastArrivalAgeSec, arrivals, cleanup }`, 200 when `ok` and 503
+ *   ingest, lastArrivalAgeSec, arrivals, cleanup, atCalls }`, 200 when `ok` and 503
  *   otherwise.
  */
 export async function GET(): Promise<NextResponse> {
@@ -113,12 +114,15 @@ export async function GET(): Promise<NextResponse> {
   const ok = ingestHealth.ok && arrivalHealth.ok;
   // Asking for the cleanup runs while the database is down would spend the
   // driver's full server-selection timeout to learn what the probe just said.
-  const cleanup =
+  const [cleanup, atCalls] =
     database === "up"
-      ? await recentCleanupRuns(10)
-          .then(projectCleanupHealth)
-          .catch(readFallback("api-health-cleanup-runs", null))
-      : null;
+      ? await Promise.all([
+          recentCleanupRuns(10)
+            .then(projectCleanupHealth)
+            .catch(readFallback("api-health-cleanup-runs", null)),
+          atCallsToday().catch(readFallback("api-health-at-calls", null)),
+        ])
+      : [null, null];
   return NextResponse.json(
     {
       ok,
@@ -131,6 +135,7 @@ export async function GET(): Promise<NextResponse> {
       lastArrivalAgeSec,
       arrivals,
       cleanup,
+      atCalls,
     },
     { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store" } },
   );

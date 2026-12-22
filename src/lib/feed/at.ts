@@ -8,6 +8,7 @@
 // timeout/network blip, since AT's realtime endpoint rate-limits and stalls
 // under load.
 
+import { AtCallHeldError, atFetch, refusalReason, type AtCallSource } from "@/lib/feed/at-calls";
 import { isObj, retryDelay, sleep } from "@/lib/utils";
 
 export interface DelayTime {
@@ -81,28 +82,46 @@ export function toTripUpdates(raw: unknown): AtTripUpdates {
 
 const DEFAULT_AT_URL = "https://api.at.govt.nz/realtime/legacy/tripupdates";
 
+// Whether the last poll failed. While AT is down each poll retries once rather than
+// three times, so a long outage does not use up the day's retries.
+let pollFailing = false;
+
 /**
  * Fetch Auckland Transport GTFS-RT trip updates (JSON) with retry logic for 429s.
- * @param retries - Number of retry attempts (default: 3).
+ * @param source - What the read is for: the poll unless a page asks.
+ * @param retries - Number of retry attempts (default: 3, or 1 when the last poll failed).
  * @returns Parsed and validated feed.
  * @throws {Error} If all retries are exhausted or a non-retryable error occurs.
  */
-export async function fetchATTripUpdates(retries = 3): Promise<AtTripUpdates> {
-  const key = process.env.AT_API_KEY ?? "";
+export async function fetchATTripUpdates(
+  source: AtCallSource = "poll",
+  retries = source === "poll" && pollFailing ? 1 : 3,
+): Promise<AtTripUpdates> {
+  try {
+    const feed = await readTripUpdates(source, retries);
+    if (source === "poll") pollFailing = false;
+    return feed;
+  } catch (err) {
+    if (source === "poll") pollFailing = true;
+    throw err;
+  }
+}
+
+/**
+ * Read the feed for {@link fetchATTripUpdates}.
+ * @param source - What the read is for.
+ * @param retries - Number of retry attempts.
+ * @returns Parsed and validated feed.
+ * @throws {Error} If all retries are exhausted or a non-retryable error occurs.
+ */
+async function readTripUpdates(source: AtCallSource, retries: number): Promise<AtTripUpdates> {
   const url = process.env.AT_TRIPUPDATES_URL ?? DEFAULT_AT_URL;
 
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const res = await fetch(url, {
-        headers: {
-          "Ocp-Apim-Subscription-Key": key,
-          Accept: "application/json",
-        },
-        cache: "no-store",
-        signal: AbortSignal.timeout(15_000), // 15s timeout
-      });
+      const res = await atFetch(url, attempt > 0 && source === "poll" ? "retry" : source);
 
       // Retry rate limiting (429) and transient server errors (5xx) with backoff
       if (res.status === 429 || res.status >= 500) {
@@ -112,6 +131,7 @@ export async function fetchATTripUpdates(retries = 3): Promise<AtTripUpdates> {
         );
 
         if (attempt < retries) {
+          lastError = new Error(`AT API ${res.status} ${res.statusText}`);
           await sleep(backoffMs);
           continue; // Retry
         }
@@ -120,12 +140,14 @@ export async function fetchATTripUpdates(retries = 3): Promise<AtTripUpdates> {
 
       // Other errors are thrown immediately (no retry)
       if (!res.ok) {
-        throw new Error(`AT API ${res.status} ${res.statusText}`);
+        throw new Error(`AT API ${res.status} ${res.statusText}${await refusalReason(res)}`);
       }
 
       const raw: unknown = await res.json();
       return toTripUpdates(raw);
     } catch (err) {
+      // A retry that was held says nothing about why the first try failed.
+      if (err instanceof AtCallHeldError && lastError) throw lastError;
       lastError = err instanceof Error ? err : new Error(String(err));
 
       // Don't retry on timeout or network errors unless it's the first attempt

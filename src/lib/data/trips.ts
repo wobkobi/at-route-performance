@@ -451,6 +451,23 @@ export async function getTripHeadsign(tripId: string): Promise<string | null> {
 }
 
 /**
+ * A trip's GTFS `shape_id` from AT, for a trip the nightly sync has not stored one for.
+ * @param tripId - AT GTFS trip id.
+ * @returns The shape id, or null when AT has none or no longer publishes the trip.
+ */
+async function askForShapeId(tripId: string): Promise<string | null> {
+  const trip = await getJson<{ shape_id?: string | null }>(
+    `/trips/${encodeURIComponent(tripId)}`,
+  ).catch((err: unknown) => {
+    if (err instanceof AtHttpError && err.status === 404) return null;
+    throw err;
+  });
+  // A single-resource JSON:API response carries one object in `data`, not a list.
+  const data = trip?.data as unknown as { attributes?: { shape_id?: string | null } } | null;
+  return data?.attributes?.shape_id ?? null;
+}
+
+/**
  * The road path one trip drives, as `[lat, lon]` pairs for the map, from the trip's GTFS `shape_id`
  * (stored simplified, in `[lon, lat]` order). Cached for a day. A trip AT no longer publishes or a
  * shape not yet stored resolves to an empty path, so the caller can join the stops instead; any
@@ -462,15 +479,11 @@ export async function getTripHeadsign(tripId: string): Promise<string | null> {
 export async function getTripShape(tripId: string): Promise<Array<[number, number]>> {
   return unstable_cache(
     async () => {
-      const trip = await getJson<{ shape_id?: string | null }>(
-        `/trips/${encodeURIComponent(tripId)}`,
-      ).catch((err: unknown) => {
-        if (err instanceof AtHttpError && err.status === 404) return null;
-        throw err;
+      const meta = await prisma.tripMeta.findUnique({
+        where: { id: tripId },
+        select: { shapeId: true },
       });
-      // A single-resource JSON:API response carries one object in `data`, not a list.
-      const data = trip?.data as unknown as { attributes?: { shape_id?: string | null } } | null;
-      const shapeId = data?.attributes?.shape_id;
+      const shapeId = meta?.shapeId ?? (await askForShapeId(tripId));
       if (!shapeId) return [];
       const shape = await prisma.shape.findUnique({
         where: { id: shapeId },

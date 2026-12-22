@@ -45,7 +45,7 @@ describe("routeStatsQuery", () => {
   // Noon NZ on 20 Jan 2027, so "today" is a fixed service day well past the archive start.
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2027-01-19T23:00:00Z"));
+    vi.setSystemTime(new Date("2027-02-02T23:00:00Z"));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -57,32 +57,32 @@ describe("routeStatsQuery", () => {
 
   it("takes both dates as NZ service days, 4am to the 4am after the last", () => {
     // NZDT is UTC+13 in January, so 4am NZ is 15:00 UTC the day before.
-    expect(routeStatsQuery.parse({ from: "2027-01-01", to: "2027-01-07" }).range).toEqual({
-      start: new Date("2026-12-31T15:00:00Z"),
-      end: new Date("2027-01-07T15:00:00Z"),
+    expect(routeStatsQuery.parse({ from: "2027-01-15", to: "2027-01-21" }).range).toEqual({
+      start: new Date("2027-01-14T15:00:00Z"),
+      end: new Date("2027-01-21T15:00:00Z"),
     });
   });
 
   it("rejects a lone date, a backwards window, an overlong one and an unreal date", () => {
-    expect(routeStatsQuery.safeParse({ from: "2027-01-01" }).success).toBe(false);
-    expect(routeStatsQuery.safeParse({ to: "2027-01-01" }).success).toBe(false);
-    expect(routeStatsQuery.safeParse({ from: "2027-01-07", to: "2027-01-01" }).success).toBe(false);
-    expect(routeStatsQuery.safeParse({ from: "2026-12-10", to: "2027-01-19" }).success).toBe(false);
-    expect(routeStatsQuery.safeParse({ from: "2027-02-30", to: "2027-03-02" }).success).toBe(false);
+    expect(routeStatsQuery.safeParse({ from: "2027-01-15" }).success).toBe(false);
+    expect(routeStatsQuery.safeParse({ to: "2027-01-15" }).success).toBe(false);
+    expect(routeStatsQuery.safeParse({ from: "2027-01-21", to: "2027-01-15" }).success).toBe(false);
+    expect(routeStatsQuery.safeParse({ from: "2026-12-24", to: "2027-02-02" }).success).toBe(false);
+    expect(routeStatsQuery.safeParse({ from: "2027-02-30", to: "2027-03-16" }).success).toBe(false);
   });
 
   it("caps a window at MAX_STATS_DAYS service days", () => {
     expect(MAX_STATS_DAYS).toBe(31);
-    expect(routeStatsQuery.safeParse({ from: "2026-12-10", to: "2027-01-09" }).success).toBe(true);
-    expect(routeStatsQuery.safeParse({ from: "2026-12-10", to: "2027-01-10" }).success).toBe(false);
+    expect(routeStatsQuery.safeParse({ from: "2026-12-24", to: "2027-01-23" }).success).toBe(true);
+    expect(routeStatsQuery.safeParse({ from: "2026-12-24", to: "2027-01-24" }).success).toBe(false);
   });
 
   it("clamps both ends into the archive before resolving the range", () => {
-    // A from long before the archive reads as 10 Dec, and a to next year as today.
-    const clamped = routeStatsQuery.parse({ from: "2020-01-01", to: "2027-01-02" }).range;
-    expect(clamped).toEqual(routeStatsQuery.parse({ from: "2026-12-10", to: "2027-01-02" }).range);
-    const future = routeStatsQuery.parse({ from: "2027-01-15", to: "2028-01-01" }).range;
-    expect(future).toEqual(routeStatsQuery.parse({ from: "2027-01-15", to: "2027-01-20" }).range);
+    // A from long before the archive reads as 24 Dec, and a to next year as today.
+    const clamped = routeStatsQuery.parse({ from: "2020-01-01", to: "2027-01-16" }).range;
+    expect(clamped).toEqual(routeStatsQuery.parse({ from: "2026-12-24", to: "2027-01-16" }).range);
+    const future = routeStatsQuery.parse({ from: "2027-01-29", to: "2028-01-15" }).range;
+    expect(future).toEqual(routeStatsQuery.parse({ from: "2027-01-29", to: "2027-02-03" }).range);
   });
 
   it("passes the stop order through", () => {
@@ -92,13 +92,13 @@ describe("routeStatsQuery", () => {
 
 describe("clampStatsWindow", () => {
   it("raises an early from to the archive start and lowers a late to to today", () => {
-    expect(clampStatsWindow("2026-01-01", "2027-06-01", "2027-01-20")).toEqual({
-      from: "2026-12-10",
-      to: "2027-01-20",
+    expect(clampStatsWindow("2026-01-15", "2027-06-15", "2027-02-03")).toEqual({
+      from: "2026-12-24",
+      to: "2027-02-03",
     });
-    expect(clampStatsWindow("2026-12-12", "2026-12-13", "2027-01-20")).toEqual({
-      from: "2026-12-12",
-      to: "2026-12-13",
+    expect(clampStatsWindow("2026-12-26", "2026-12-27", "2027-02-03")).toEqual({
+      from: "2026-12-26",
+      to: "2026-12-27",
     });
   });
 });
@@ -116,7 +116,7 @@ describe("stopsQuery", () => {
 describe("aggregateQuery", () => {
   it("takes one real service date or none", () => {
     expect(aggregateQuery.parse({})).toEqual({});
-    expect(aggregateQuery.parse({ date: "2026-09-20" })).toEqual({ date: "2026-09-20" });
+    expect(aggregateQuery.parse({ date: "2026-10-04" })).toEqual({ date: "2026-10-04" });
     expect(aggregateQuery.safeParse({ date: "2026-02-31" }).success).toBe(false);
     expect(aggregateQuery.safeParse({ date: "yesterday" }).success).toBe(false);
   });

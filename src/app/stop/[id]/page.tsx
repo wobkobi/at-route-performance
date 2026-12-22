@@ -195,7 +195,7 @@ export default async function StopPage({
   // Start the alerts fetch early so it overlaps the stats query. The banner is
   // awaited rather than streamed: it sits above the page's content, and letting
   // it pop in afterwards shoved everything below it down as the reader arrived.
-  const alertsPromise = getServiceAlerts();
+  const alertsPromise = getServiceAlerts().catch((): ServiceAlert[] => []);
   // The stop query waits only on the window's range; the archive's first day
   // and the sibling lookup, which need neither, run beside both. A week or
   // month needs the first day for its range, so it waits on that too.

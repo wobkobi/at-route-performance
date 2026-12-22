@@ -211,6 +211,16 @@ model IngestRun {
   @@index([endpoint, completedAt])
 }
 
+// Calls made with the AT key, per service day and per reason ("poll", "live", ...),
+// so page views can be capped before they use up the allowance recording needs
+// (src/lib/feed/at-calls.ts). A few small rows a day, never pruned.
+model AtCallDay {
+  id     String @id @map("_id") // "<day>|<source>"
+  day    String // NZ service day, YYYY-MM-DD
+  source String
+  asked  Int // calls asked for; any over the source's cap were not sent
+}
+
 // Generic key-value store for persisted app settings (e.g. last synced GTFS version).
 model Setting {
   id    String @id @map("_id")

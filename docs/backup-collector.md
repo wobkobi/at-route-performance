@@ -10,7 +10,8 @@ deletes them. Only the data is covered: the site itself is still down while the 
 Not recovered: stop closures, the alert shown against a detour, and when a vehicle was last seen.
 
 It uses the same AT key as the NAS, at the same two calls every two minutes (about 10,000 a week of
-the 35,000 allowed). If only the website is down, both poll and that doubles.
+the 35,000 allowed). If only the website is down, both poll and that doubles. Every other call is
+capped to leave room for this (see [cron-setup.md](cron-setup.md)).
 
 ## Setting it up
 
