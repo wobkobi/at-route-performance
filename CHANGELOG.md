@@ -32,6 +32,17 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.71.0] - 2026-12-22
+
+### Added
+
+- The site can no longer use up the number of requests Auckland Transport allows it each week. That
+  happened on 22 December: AT refused every request, so no bus, train or ferry times could be saved.
+  Requests are now counted, and everything except saving the times has a daily limit, set so that
+  even the busiest possible week stays under AT's. If a limit is reached, some pages show less until
+  4am, such as no scheduled departures. The live map now shows the positions the site has already
+  collected rather than asking AT again, and the site's records now start on 24 December 2026.
+
 ## [2.70.0] - 2026-12-20
 
 ### Added

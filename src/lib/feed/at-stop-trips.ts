@@ -5,6 +5,7 @@
 // stop that does not exist, a stop with nothing scheduled in the window, and a
 // date AT no longer publishes a timetable for.
 
+import { SIX_HOUR_REVALIDATE } from "@/lib/data/revalidate";
 import { AtHttpError, getJson } from "@/lib/feed/at-static";
 import { type FeedWindow, getFeedWindow, insideFeedWindow } from "@/lib/feed/at-versions";
 import { unstable_cache } from "@/lib/mem-cache";
@@ -52,6 +53,9 @@ export type StopDepartures =
   | { status: "no-service" }
   | { status: "outside-feed"; window: FeedWindow }
   | { status: "unavailable" };
+
+/** How long today's timetable at a stop is held, in seconds. */
+const HALF_HOUR_SEC = 1800;
 
 /** AT's own bounds on the stoptrips hour filters: both are 1 to 30 inclusive. */
 const MIN_START_HOUR = 1;
@@ -139,15 +143,16 @@ async function queryStopTrips(
 }
 
 /**
- * Cache TTL for a stop's departures on a service date: five minutes while the date is today or later,
- * an hour once past. "Today" is the NZ service date, not the UTC date, which differs from midnight UTC
+ * Cache TTL for a stop's departures on a service date: thirty minutes while the date is today or later,
+ * six hours once past. This is the printed timetable, not live times, so it can be held that long, and
+ * each stop opened costs one AT call per TTL. "Today" is the NZ service date, not the UTC date, which differs from midnight UTC
  * to 4am NZ.
  * @param date - Service date as `YYYY-MM-DD`.
  * @param now - The current instant (injectable for tests).
  * @returns The TTL in seconds.
  */
 export function stopTripsTtl(date: string, now: Date = new Date()): number {
-  return date >= nzServiceDayString(now) ? 300 : 3600;
+  return date >= nzServiceDayString(now) ? HALF_HOUR_SEC : SIX_HOUR_REVALIDATE;
 }
 
 /**

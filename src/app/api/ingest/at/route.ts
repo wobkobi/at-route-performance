@@ -58,10 +58,13 @@ import {
 import { tripStopEnds, type TripStopEnds } from "@/lib/feed/trip-stop-ends";
 import {
   emptyVehicleSnapshot,
-  fetchVehicleSnapshot,
+  fetchVehicleFeed,
+  toLiveVehicles,
+  toVehicleSnapshot,
   type VehicleSnapshot,
 } from "@/lib/feed/vehicles";
 import { recordFleet } from "@/lib/store/fleet";
+import { shareLiveVehicles, type SharedVehicles } from "@/lib/store/live-share";
 import { recordOffRouteSightings } from "@/lib/store/off-route";
 import { bulkInsert, bulkUpsertArrivals, type ArrivalUpsert } from "@/lib/store/poll-writes";
 import { recordStopClosures } from "@/lib/store/stop-closures";
@@ -310,7 +313,25 @@ export async function POST(request: Request): Promise<NextResponse> {
     // The tripupdates feed has no vehicle, so join the vehicle-locations feed by
     // trip_id to name each running vehicle. Best-effort: an empty map (off-peak,
     // or the feed failing) just leaves rows without a vehicle, never fails ingest.
-    const vehicles = await fetchVehicleSnapshot().catch((err: unknown): VehicleSnapshot => {
+    let live: SharedVehicles | null = null;
+    /**
+     * Read the vehicle feed, keeping it for the live map as well.
+     * @returns The feed as the ingest uses it.
+     */
+    const readVehicleFeed = async (): Promise<VehicleSnapshot> => {
+      const raw = await fetchVehicleFeed();
+      const snapshot = toVehicleSnapshot(raw);
+      try {
+        live = { at: Date.now(), list: toLiveVehicles(raw, feed) };
+      } catch (err) {
+        // The map's copy must never cost the poll its vehicles.
+        console.warn("[INGEST] Live vehicles not built", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return snapshot;
+    };
+    const vehicles = await readVehicleFeed().catch((err: unknown): VehicleSnapshot => {
       // Once per poll: without this line a dead vehicle feed looks like a quiet one.
       console.warn("[INGEST] Vehicle feed read failed; rows go unnamed this poll", {
         error: err instanceof Error ? err.message : String(err),
@@ -403,10 +424,22 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
     cpu.mark("writes");
 
-    // The three best-effort steps below are skipped outright once the poll is
+    // The best-effort steps below are skipped outright once the poll is
     // down, and stop being waited on at the deadline: none of them spools, so
     // all a slow or failing attempt could do is push the spool write past the
     // limit.
+
+    // The live map shows this poll's vehicles rather than asking AT again. A
+    // missed write leaves it on the poll before.
+    const toShare = live as SharedVehicles | null;
+    if (toShare && !hold.down) {
+      await beforeDeadline(() => shareLiveVehicles(toShare), hold).catch((err: unknown) => {
+        noteOutage(hold, err);
+        console.warn("[INGEST] Live vehicles not shared", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }
 
     // Off-route readings never fail the poll: the arrival events above are the
     // point of the run, and a missed reading only shortens a detour by one poll.

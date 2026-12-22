@@ -401,7 +401,7 @@ export default async function RoutePage({
   // badges - all streamed in via Suspense once they resolve, so the page shell
   // never waits on AT realtime/alert latency (the main page-load cost on a cold
   // cache and on every dev reload).
-  const alertsPromise = getServiceAlerts();
+  const alertsPromise = getServiceAlerts().catch((): ServiceAlert[] => []);
   // Live positions belong only to a view that covers now: today's day view or the
   // rolling week ending today. On a past day the map would show where vehicles
   // are now, and since AT reuses trip ids every day, a past run would pick up

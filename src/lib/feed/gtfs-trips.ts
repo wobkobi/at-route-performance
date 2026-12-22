@@ -211,7 +211,11 @@ export async function fetchRouteTrips(
    */
   const fetchOne = async (routeId: string, final: boolean): Promise<boolean> => {
     try {
-      const rows = await fetchAll<ApiTripAttr>(`/routes/${encodeURIComponent(routeId)}/trips`);
+      const rows = await fetchAll<ApiTripAttr>(
+        `/routes/${encodeURIComponent(routeId)}/trips`,
+        undefined,
+        "sync",
+      );
       for (const r of rows) {
         if (!r.trip_id) continue;
         trips.push({

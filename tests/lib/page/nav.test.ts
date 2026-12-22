@@ -275,7 +275,7 @@ describe("resolveMonthNav on the 1st before 4am", () => {
 });
 
 describe("partial periods at the archive floor", () => {
-  const now = new Date("2026-12-16T00:00:00Z");
+  const now = new Date("2026-12-30T00:00:00Z");
   /**
    * Test stub encoding a month period as a recognisable href.
    * @param period - The month period, or null for the current month.
@@ -285,7 +285,7 @@ describe("partial periods at the archive floor", () => {
 
   it("marks the first week partial and refuses to step before it", () => {
     const nav = resolveWeekNav({
-      periodParam: "2026-12-07",
+      periodParam: "2026-12-21",
       earliestDay: dataStartDate(),
       makeHref,
       now,
@@ -296,12 +296,12 @@ describe("partial periods at the archive floor", () => {
 
   it("marks the second week whole and offers a step back", () => {
     const nav = resolveWeekNav({
-      periodParam: "2026-12-14",
+      periodParam: "2026-12-28",
       earliestDay: dataStartDate(),
       makeHref,
       now,
     });
-    expect(nav.prevHref).toBe("week:2026-12-07");
+    expect(nav.prevHref).toBe("week:2026-12-21");
     expect(nav.partial).toBe(false);
   });
 
@@ -317,7 +317,7 @@ describe("partial periods at the archive floor", () => {
 });
 
 describe("resolveShownDay", () => {
-  const TODAY = "2026-12-14";
+  const TODAY = "2026-12-28";
 
   beforeEach(() => {
     vi.mocked(currentDayIsOpen).mockReset();
@@ -325,20 +325,20 @@ describe("resolveShownDay", () => {
   });
 
   it("shows an asked-for day as it is, without asking the database", async () => {
-    const shown = await resolveShownDay("2026-12-07", TODAY);
-    expect(shown).toMatchObject({ serviceDate: "2026-12-07", nextPending: false });
-    expect(shown.range).toEqual(nzServiceDayRange("2026-12-07"));
+    const shown = await resolveShownDay("2026-12-21", TODAY);
+    expect(shown).toMatchObject({ serviceDate: "2026-12-21", nextPending: false });
+    expect(shown.range).toEqual(nzServiceDayRange("2026-12-21"));
     expect(currentDayIsOpen).not.toHaveBeenCalled();
   });
 
   it("holds back an asked-for yesterday's next step until today opens", async () => {
     vi.mocked(currentDayIsOpen).mockResolvedValue(false);
-    await expect(resolveShownDay("2026-12-13", TODAY)).resolves.toMatchObject({
-      serviceDate: "2026-12-13",
+    await expect(resolveShownDay("2026-12-27", TODAY)).resolves.toMatchObject({
+      serviceDate: "2026-12-27",
       nextPending: true,
     });
     vi.mocked(currentDayIsOpen).mockResolvedValue(true);
-    await expect(resolveShownDay("2026-12-13", TODAY)).resolves.toMatchObject({
+    await expect(resolveShownDay("2026-12-27", TODAY)).resolves.toMatchObject({
       nextPending: false,
     });
     expect(getMostRecentDataDay).not.toHaveBeenCalled();
@@ -355,11 +355,11 @@ describe("resolveShownDay", () => {
 
   it("falls back to the latest day with enough data before today opens", async () => {
     vi.mocked(currentDayIsOpen).mockResolvedValue(false);
-    // Sat 12 Dec 08:00 NZDT: an ingest gap left the 13th short of data. The
-    // 21st is still a step on, so the next day is not pending.
-    vi.mocked(getMostRecentDataDay).mockResolvedValue(new Date("2026-12-11T19:00:00Z"));
+    // Sat 26 Dec 08:00 NZDT: an ingest gap left the 27th short of data. The
+    // 27th is still a step on, so the next day is not pending.
+    vi.mocked(getMostRecentDataDay).mockResolvedValue(new Date("2026-12-25T19:00:00Z"));
     await expect(resolveShownDay(null, TODAY)).resolves.toMatchObject({
-      serviceDate: "2026-12-12",
+      serviceDate: "2026-12-26",
       nextPending: false,
     });
     expect(getMostRecentDataDay).toHaveBeenCalledWith(MIN_BOARD_EVENTS);
@@ -367,9 +367,9 @@ describe("resolveShownDay", () => {
 
   it("never falls back onto today itself, taking the day before instead", async () => {
     vi.mocked(currentDayIsOpen).mockResolvedValue(false);
-    vi.mocked(getMostRecentDataDay).mockResolvedValue(new Date("2026-12-12T19:00:00Z"));
+    vi.mocked(getMostRecentDataDay).mockResolvedValue(new Date("2026-12-26T19:00:00Z"));
     await expect(resolveShownDay(null, TODAY)).resolves.toMatchObject({
-      serviceDate: "2026-12-13",
+      serviceDate: "2026-12-27",
       nextPending: true,
     });
   });
@@ -378,7 +378,7 @@ describe("resolveShownDay", () => {
     vi.mocked(currentDayIsOpen).mockResolvedValue(false);
     vi.mocked(getMostRecentDataDay).mockResolvedValue(null);
     await expect(resolveShownDay(null, TODAY)).resolves.toMatchObject({
-      serviceDate: "2026-12-13",
+      serviceDate: "2026-12-27",
       nextPending: true,
     });
   });

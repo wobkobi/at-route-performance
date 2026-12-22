@@ -145,3 +145,32 @@ irreversible and the rollup reads the events the cleanup then removes.
   predictions onto the same stop visit, so overlapping runs are safe.
 - After a deploy, `npx tsx scripts/smoke-test.ts --base-url=https://<site>` visits every page and
   endpoint against production and fails on a leaked value or an empty section.
+
+## The AT allowance
+
+AT allows the key 35,000 calls a week, then refuses everything until the week is up. The site, the
+collector, the backup collector, CI's page tests and any dev server share it. Polls are never held
+back. Everything else is capped per service day (`DAILY_CAPS` in `src/lib/feed/at-calls.ts`), so the
+worst possible week, with every cap reached and the backup polling alongside the NAS, comes to
+34,560. (AT's week does not start at 4am, so it can touch eight service days and use eight days of
+caps.)
+
+| Counted as  | What asks                                                       | Cap a day |
+| ----------- | --------------------------------------------------------------- | --------- |
+| `poll`      | The two-minute poll, two calls each time (1,440 a day)          | none      |
+| `retry`     | A poll trying again after AT fails or says to slow down         | 150       |
+| `sync`      | The nightly timetable jobs, an estimated 350                    | 450       |
+| `live`      | Vehicle positions, only when no poll has shared its own lately  | 200       |
+| `alerts`    | Service alerts, 576 with the site and the collector both asking | 600       |
+| `timetable` | Stop, trip and route pages' scheduled departures                | 400       |
+
+- The live map shows the vehicles the last poll read, so it normally makes no calls.
+- Today's counts are under `atCalls` in `/api/health`. A capped count can read past its cap: the
+  calls over it were never sent. The backup collector's calls are not counted.
+- The limits only cover apps running this version. Update the collector before the website, or the
+  map has no shared vehicles and uses its own cap.
+- At a cap, those pages show less or go out of date until 4am, such as no scheduled departures. The
+  log has one `[AT-CALLS] Daily cap reached` line.
+- If AT ever does refuse the key, the poll's log line carries AT's own message with the time left
+  ("Quota will be replenished in 17:50:10"). Polls keep trying and start recording again by
+  themselves; everything else stops asking until then.
