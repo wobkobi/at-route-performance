@@ -2,7 +2,6 @@
 // The service date one run belongs to. Every reading of a run must carry one
 // day, even when the run crosses the boundary hour, so the day is derived once
 // per run at ingest and stamped on every row. Pure: no database, no clock.
-import { groupBy } from "@/lib/collections";
 import type { Trip } from "@/lib/feed/at";
 import {
   dashedDate,
@@ -11,7 +10,6 @@ import {
   MS_PER_HOUR,
   nzServiceDayRange,
   nzServiceDayString,
-  RUN_TAIL_HOURS,
   SEC_PER_DAY,
   SERVICE_START_HOUR,
   serviceDayClockInstant,
@@ -87,42 +85,6 @@ export function tripIdServiceDate(tripId: string, at: Date): string | null {
   return shiftDays(nzServiceDayString(at, 0), -Math.floor(sec / SEC_PER_DAY));
 }
 
-/** One stored row, for the straddler fold. */
-export interface RunRowDate {
-  id: string;
-  tripId: string;
-  scheduledAt: Date;
-  /** The date the plain per-row rule gave it. */
-  serviceDate: string;
-}
-
-/**
- * Fold a run's readings onto the date of its earliest reading, so a run that crosses the boundary
- * hour carries one day. Rows further than `tailHours` from the run's own minimum keep their own date,
- * so a reused trip id cannot drag a whole day's readings onto one date; the caller should log loudly
- * when that guard fires.
- * @param rows - Every stored row of one or more runs, in any order.
- * @param tailHours - How far past a run's first reading still belongs to it.
- * @returns Row id to corrected service date, for the rows that need changing.
- */
-export function foldRunDates(
-  rows: readonly RunRowDate[],
-  tailHours: number = RUN_TAIL_HOURS,
-): Map<string, string> {
-  const byTrip = groupBy(rows, (r) => r.tripId);
-  const out = new Map<string, string>();
-  for (const list of byTrip.values()) {
-    const first = list.reduce((a, b) => (a.scheduledAt <= b.scheduledAt ? a : b));
-    const tailEnd = first.scheduledAt.getTime() + tailHours * MS_PER_HOUR;
-    for (const row of list) {
-      if (row.serviceDate === first.serviceDate) continue;
-      if (row.scheduledAt.getTime() > tailEnd) continue;
-      out.set(row.id, first.serviceDate);
-    }
-  }
-  return out;
-}
-
 /**
  * How long after its own departure a cancellation flag can still be raised against that run. A
  * genuine late flag trails its departure by at most 6h45m, the longest lead on a same-day run is
@@ -132,7 +94,7 @@ export function foldRunDates(
  */
 const MAX_FLAG_LAG_MS = 10 * MS_PER_HOUR;
 
-/** A cancelled run, as ingest sees it live and as the restamp reads it back. */
+/** A cancelled run, as ingest sees it live. */
 export interface CancelledRun {
   tripId: string;
   /** GTFS-RT `start_time` (`HH:MM:SS`), null when ingest captured none. */
@@ -149,8 +111,7 @@ export interface CancelledRun {
  *
  * Without `start_date` the anchor is when the flag was seen, then the captured start time (or trip id
  * seconds) moves the run to the neighbouring day when the gap places it there. Deliberately blind to
- * any stored service date, which is only the boundary-hour label of `detectedAt` and would make a
- * second restamp pass disagree with the first.
+ * any stored service date, which is only the boundary-hour label of `detectedAt`.
  * @param flag - The cancelled run.
  * @param startHour - The boundary hour the answer is expressed in.
  * @returns The service date as `YYYY-MM-DD`.

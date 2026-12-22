@@ -6,11 +6,9 @@
 import type { Trip } from "@/lib/feed/at";
 import {
   cancelledServiceDate,
-  foldRunDates,
   parseStartDate,
   runServiceDate,
   tripIdServiceDate,
-  type RunRowDate,
 } from "@/lib/time/run-day";
 import { describe, expect, it } from "vitest";
 
@@ -21,18 +19,6 @@ import { describe, expect, it } from "vitest";
  */
 function trip(overrides: Partial<Trip> = {}): Trip {
   return { trip_id: "1108-15203-78300-2-58ac9d51", route_id: "152-203", ...overrides };
-}
-
-/**
- * One stored row of a run.
- * @param id - Row id.
- * @param iso - The row's `scheduledAt`.
- * @param serviceDate - The date the plain per-row rule gave it.
- * @param tripId - Trip id (defaults to one run).
- * @returns The row.
- */
-function row(id: string, iso: string, serviceDate: string, tripId = "T"): RunRowDate {
-  return { id, tripId, scheduledAt: new Date(iso), serviceDate };
 }
 
 describe("runServiceDate", () => {
@@ -128,47 +114,6 @@ describe("tripIdServiceDate", () => {
 
   it("gives up at or past 48 h, so the day offset is only ever 0 or 1", () => {
     expect(tripIdServiceDate("1-2-172800-2-abc", new Date("2026-09-14T18:30:00Z"))).toBeNull();
-  });
-});
-
-describe("foldRunDates", () => {
-  it("pulls a straddler's later rows onto the run's first date", () => {
-    // The shape of 1185-07010-97500-2-9680d7a4: a genuine 03:05 departure still
-    // reporting at 04:00, so its last rows label the next day on their own.
-    const out = foldRunDates([
-      row("a", "2026-09-11T15:05:00Z", "2026-09-11"),
-      row("b", "2026-09-11T15:50:00Z", "2026-09-11"),
-      row("c", "2026-09-11T16:00:00Z", "2026-09-12"),
-    ]);
-    expect([...out]).toEqual([["c", "2026-09-11"]]);
-  });
-
-  it("leaves a reused trip id's far rows alone", () => {
-    // Rows more than RUN_TAIL_HOURS past the run's first reading keep their own
-    // date, so a reused id cannot drag a whole day's readings onto one date.
-    const out = foldRunDates([
-      row("a", "2026-09-11T15:05:00Z", "2026-09-11"),
-      row("far", "2026-09-11T20:00:00Z", "2026-09-12"),
-    ]);
-    expect(out.size).toBe(0);
-  });
-
-  it("takes the tail from the caller", () => {
-    const rows = [
-      row("a", "2026-09-11T15:05:00Z", "2026-09-11"),
-      row("far", "2026-09-11T20:00:00Z", "2026-09-12"),
-    ];
-    expect([...foldRunDates(rows, 6)]).toEqual([["far", "2026-09-11"]]);
-  });
-
-  it("folds each trip against its own first reading and returns nothing for a clean run", () => {
-    const out = foldRunDates([
-      row("a1", "2026-09-11T16:00:00Z", "2026-09-12", "A"),
-      row("a2", "2026-09-11T16:30:00Z", "2026-09-12", "A"),
-      row("b1", "2026-09-11T15:10:00Z", "2026-09-11", "B"),
-      row("b2", "2026-09-11T16:05:00Z", "2026-09-12", "B"),
-    ]);
-    expect([...out]).toEqual([["b2", "2026-09-11"]]);
   });
 });
 
