@@ -53,6 +53,9 @@ export function usePopupLinkRouting(
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = e.target instanceof Element ? e.target.closest("a") : null;
       if (!a || a.target || a.origin !== window.location.origin) return;
+      // Leaflet builds its close and zoom buttons as `#` links with a button role.
+      // Routing one would add a history entry for every press.
+      if (a.getAttribute("role") === "button") return;
       e.preventDefault();
       const view = getView();
       if (view) saved.set(bfcacheId, view);

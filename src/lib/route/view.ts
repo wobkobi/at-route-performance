@@ -102,6 +102,10 @@ export interface MapStop {
   on_time_pct: number | null;
   /** Average absolute deviation (off-by); when set, the popup shows it too. */
   avg_abs_delay_sec?: number | null;
+  /** The routes calling there, for the popup on a stop's own page. */
+  routes?: string[];
+  /** Arrivals recorded there, for the same popup. */
+  events?: number;
 }
 
 /** A route path line tagged with the direction it runs (for per-direction filtering). */

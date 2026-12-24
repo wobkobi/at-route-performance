@@ -33,13 +33,16 @@ import {
   archiveIsEmpty,
   getEarliestDataDay,
   getLatestEventDate,
+  getNearbyFigures,
   getRouteModeMap,
   getRouteNames,
   getStationSiblings,
   getStopIdentity,
   getStopLiveStatus,
   getStopStats,
+  getStopSurroundings,
   LIVE_DAY_REVALIDATE,
+  NO_SURROUNDINGS,
   revalidateFor,
   stationIdForParent,
 } from "@/lib/data";
@@ -81,10 +84,12 @@ import {
   platformsDiffer,
   type PlatformRow,
 } from "@/lib/stop/station-platforms";
+import type { NearbyFigures } from "@/lib/stop/surroundings";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
 import { requestServiceDay } from "@/lib/time/request-now";
 import type { DateRange } from "@/lib/time/service-day";
 import { buildHref } from "@/lib/utils";
+import type { StopStats } from "@/types/api";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -224,12 +229,13 @@ export default async function StopPage({
     ? shownRead.then((s) => s.range)
     : periodRead!.then((p) => p.range);
   const revalidate = periodWindow === null ? LIVE_DAY_REVALIDATE : revalidateFor(periodWindow);
-  const [shown, periodView, earliestDay, stats, siblings] = await Promise.all([
+  const [shown, periodView, earliestDay, stats, siblings, identity] = await Promise.all([
     shownRead,
     periodRead,
     earliestRead,
     rangeRead.then((r) => getStopStats(id, r, revalidate)),
     getStationSiblings(id),
+    getStopIdentity(id).catch(readFallback("stop-identity", null)),
   ]);
   if (!stats) notFound();
 
@@ -300,6 +306,10 @@ export default async function StopPage({
         title={stop.name}
         actions={<RangeControls basePath={stopPath} nav={nav} />}
       >
+        {/* The number on the stop's sign, which is what tells two stops of one name apart. */}
+        {identity?.code && (
+          <p className="mt-0.5 text-sm text-at-muted">{`Stop number ${identity.code}`}</p>
+        )}
         {zones.length > 0 && (
           <p className="mt-0.5 text-sm text-at-muted">
             {zones.length === 1 ? "Fare zone " : "On a boundary, in fare zones "}
@@ -459,28 +469,21 @@ export default async function StopPage({
         </div>
 
         <Panel pad="sm" className="lg:flex lg:flex-col">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <SectionHeading>Where it is</SectionHeading>
-            <StopDotKey noReading={summary?.avg_delay_sec == null} lone />
-          </div>
-          <StopMapWrapper
-            stops={[
-              {
-                stop_id: stop.stop_id,
-                name: stop.name,
-                lat: stop.lat,
-                lon: stop.lon,
-                avg_delay_sec: summary?.avg_delay_sec ?? null,
-                on_time_pct: summary?.on_time_pct ?? null,
-                avg_abs_delay_sec: summary?.avg_abs_delay_sec ?? null,
-              },
-            ]}
-            selectedStopId={stop.stop_id}
-            className="h-[min(25rem,60svh)] lg:h-auto lg:min-h-80 lg:flex-1"
-          />
-          <p className="mt-2 text-xs text-at-muted">
-            {`The dot is this stop, coloured by how early or late arrivals here were on average ${phrase}.`}
-          </p>
+          <Suspense
+            fallback={
+              <div className={cn(MAP_HEIGHT, "animate-pulse motion-reduce:animate-none")} />
+            }
+          >
+            <StopLocation
+              stop={stop}
+              summary={summary}
+              platformIds={stats.platform_ids}
+              range={range}
+              revalidate={revalidate}
+              stopParams={rangeParams}
+              phrase={phrase}
+            />
+          </Suspense>
         </Panel>
       </div>
 
@@ -499,6 +502,118 @@ export default async function StopPage({
         />
       </Suspense>
     </main>
+  );
+}
+
+/** The most routes the map's caption names; a city stop's twenty would bury the rest of it. */
+const MAX_NAMED_ROUTES = 6;
+
+/**
+ * What the map's lines are, for its caption: the routes by name, or how many.
+ * @param routes - The names of the routes drawn, one or more.
+ * @returns The start of the sentence.
+ */
+function linesWords(routes: string[]): string {
+  if (routes.length === 1) return `The line is route ${routes[0]}`;
+  if (routes.length > MAX_NAMED_ROUTES) return `The lines are the ${routes.length} routes here`;
+  return `The lines are routes ${new Intl.ListFormat("en-NZ").format(routes)}`;
+}
+
+/** The map's height: a share of a phone's screen, and the rest of the column beside the board. */
+const MAP_HEIGHT = "h-[min(25rem,60svh)] lg:h-auto lg:min-h-80 lg:flex-1";
+
+/**
+ * Where the stop is: a street-level map with the stop named, the lines that call
+ * there and the other stops around it. A failed lookup still maps the stop.
+ * @param root0 - Props.
+ * @param root0.stop - The stop.
+ * @param root0.summary - Its figures over the window, which colour its dot.
+ * @param root0.platformIds - The raw GTFS stop ids behind the page.
+ * @param root0.range - The window, for the nearby stops' figures.
+ * @param root0.revalidate - Cache lifetime of those figures, in seconds.
+ * @param root0.stopParams - The window the nearby stops' links open on.
+ * @param root0.phrase - The window as words ("today", "over the last 7 days").
+ * @returns The heading, map and caption.
+ */
+async function StopLocation({
+  stop,
+  summary,
+  platformIds,
+  range,
+  revalidate,
+  stopParams,
+  phrase,
+}: {
+  stop: StopStats["stop"];
+  summary: StopStats["summary"];
+  platformIds: string[];
+  range: DateRange;
+  revalidate: number;
+  stopParams: ReturnType<typeof rangeViewParams>;
+  phrase: string;
+}): Promise<JSX.Element> {
+  const { lines, routes, nearby } = await getStopSurroundings(
+    stop.stop_id,
+    stop.lat,
+    stop.lon,
+    platformIds,
+  ).catch(readFallback("stop-surroundings", NO_SURROUNDINGS));
+  const figures = await getNearbyFigures(stop.stop_id, nearby, range, revalidate).catch(
+    readFallback<Record<string, NearbyFigures>>("nearby-figures", {}),
+  );
+  const homeUnread = summary?.avg_delay_sec == null;
+  const caption = [
+    nearby.length > 0
+      ? `The named dot is this stop and the smaller ones are other stops nearby, each coloured by how early or late arrivals there were on average ${phrase}.`
+      : `The named dot is this stop, coloured by how early or late arrivals here were on average ${phrase}.`,
+    "Early and late cancel out in that average, so a stop with plenty of both can still show as on time.",
+    routes.length > 0 && `${linesWords(routes)}, with arrows showing which way they run.`,
+    nearby.length > 0 && "Pick a dot for its figures.",
+  ].filter(Boolean);
+  return (
+    <>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <SectionHeading>Where it is</SectionHeading>
+        <StopDotKey
+          noReading={homeUnread || nearby.some((s) => !figures[s.id])}
+          lone={homeUnread}
+        />
+      </div>
+      <StopMapWrapper
+        stops={[
+          {
+            stop_id: stop.stop_id,
+            name: stop.name,
+            lat: stop.lat,
+            lon: stop.lon,
+            avg_delay_sec: summary?.avg_delay_sec ?? null,
+            on_time_pct: summary?.on_time_pct ?? null,
+            avg_abs_delay_sec: summary?.avg_abs_delay_sec ?? null,
+            events: summary?.events,
+            routes,
+          },
+          ...nearby.map((s) => ({
+            stop_id: s.id,
+            name: s.name,
+            lat: s.lat,
+            lon: s.lon,
+            avg_delay_sec: figures[s.id]?.avg_delay_sec ?? null,
+            on_time_pct: figures[s.id]?.on_time_pct ?? null,
+            avg_abs_delay_sec: figures[s.id]?.avg_abs_delay_sec ?? null,
+            events: figures[s.id]?.events,
+            routes: s.routes,
+          })),
+        ]}
+        routeLines={lines}
+        homeStopId={stop.stop_id}
+        stopLinks
+        stopDay={stopParams.day}
+        stopWindow={stopParams.window}
+        stopPeriod={stopParams.period}
+        className={MAP_HEIGHT}
+      />
+      <p className="mt-2 text-xs text-at-muted">{caption.join(" ")}</p>
+    </>
   );
 }
 

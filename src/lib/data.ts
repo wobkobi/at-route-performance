@@ -100,6 +100,11 @@ export {
   type StopPage,
 } from "@/lib/data/stop-search";
 export {
+  NO_SURROUNDINGS,
+  getNearbyFigures,
+  getStopSurroundings,
+} from "@/lib/data/stop-surroundings";
+export {
   getStationSiblings,
   getStopIdentity,
   getStopStats,

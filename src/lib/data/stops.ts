@@ -92,16 +92,18 @@ export async function getStationSiblings(id: string): Promise<StationSiblings | 
 
 /** A canonical stop resolved to its underlying platform ids + display position. */
 /**
- * A stop's name alone, for a caller that needs to identify the stop without measuring it. The name
+ * A stop's name and printed number, for a caller that needs to identify the stop without measuring it. The name
  * does not depend on the day, so this reads only the stop (the day-long entry the page already
  * warms), where {@link getStopStats} costs a day-scoped aggregation over every platform's arrivals
  * plus a `resolveShownDay` read.
  * @param id - The canonical stop id from a link (raw stop id or `station:` id).
- * @returns The stop's display name, or null when no such stop exists.
+ * @returns The stop's display name and number, or null when no such stop exists.
  */
-export async function getStopIdentity(id: string): Promise<{ name: string } | null> {
+export async function getStopIdentity(
+  id: string,
+): Promise<{ name: string; code: string | null } | null> {
   const group = await resolveStopGroup(id);
-  return group === null ? null : { name: group.name };
+  return group === null ? null : { name: group.name, code: group.code };
 }
 
 interface StopGroup {
@@ -116,6 +118,8 @@ interface StopGroup {
    */
   scheduleId: string;
   name: string;
+  /** The number printed on the stop's sign; null for a station, whose platforms each have one. */
+  code: string | null;
   lat: number;
   lon: number;
   /**
@@ -172,6 +176,7 @@ async function resolveStopGroup(id: string): Promise<StopGroup | null> {
             ? (first.parentStation ?? first.id)
             : id.slice(STATION_PREFIX.length),
           name: stationNameOf(members),
+          code: null,
           lat: first.lat,
           lon: first.lon,
           platforms: members.map((s) => ({ id: s.id, label: platformLabelOf(s.name, s) })),
@@ -179,7 +184,7 @@ async function resolveStopGroup(id: string): Promise<StopGroup | null> {
       }
       const stop = await prisma.stop.findUnique({
         where: { id },
-        select: { id: true, name: true, lat: true, lon: true },
+        select: { id: true, name: true, code: true, lat: true, lon: true },
       });
       if (!stop) return null;
       return {
@@ -187,12 +192,13 @@ async function resolveStopGroup(id: string): Promise<StopGroup | null> {
         ids: [stop.id],
         scheduleId: stop.id,
         name: stop.name,
+        code: stop.code,
         lat: stop.lat,
         lon: stop.lon,
         platforms: [],
       };
     },
-    ["resolve-stop-group-v4", id],
+    ["resolve-stop-group-v5", id],
     { revalidate: DAY_REVALIDATE },
   )();
 }

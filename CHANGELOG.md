@@ -32,6 +32,15 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.73.0] - 2026-12-25
+
+### Added
+
+- The "Where it is" map on stop pages opens close enough to read the street names, names the stop,
+  and draws the routes that call there with arrows for the way they run. Other stops nearby are
+  shown too, coloured by how early or late they ran. Pick one for its routes and figures, or to open
+  its page. The map used to be one dot with nothing around it.
+
 ## [2.72.0] - 2026-12-25
 
 ### Added
