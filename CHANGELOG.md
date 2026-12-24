@@ -32,6 +32,19 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.73.1] - 2026-12-25
+
+### Changed
+
+- Stop pages show the stop's number under its name, so you can match it to the number on the sign.
+- Minor updates to the tools used to build and check the site (vite 8.4.6, typescript-eslint 8.77,
+  eslint-plugin-jsdoc 65.9.3, lint-staged 17.7.1, globals 17.15.1). Nothing on the site changes.
+
+### Fixed
+
+- Closing a pop-up on a map, or using the zoom buttons, no longer changes the page address or adds
+  an extra step to the back button.
+
 ## [2.73.0] - 2026-12-25
 
 ### Added
