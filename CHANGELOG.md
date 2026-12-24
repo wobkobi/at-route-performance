@@ -32,6 +32,15 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.72.0] - 2026-12-25
+
+### Added
+
+- Stop pages now have an "Hour by hour" chart in the day view, showing how far off the timetable
+  arrivals were in each hour. Pick an hour to see its figures. The "Worst stop hour" card on the
+  home page and the hourly worst stops board open the stop with that hour picked. Before, the card
+  could say 22 minutes late while the stop page said 5, because the page only showed the whole day.
+
 ## [2.71.2] - 2026-12-22
 
 ### Fixed

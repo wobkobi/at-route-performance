@@ -9,7 +9,7 @@ import {
   WorstCardTitle,
   worstSliceEyebrow,
 } from "@/components/ui/WorstCard";
-import { stopHref } from "@/lib/page/hrefs";
+import { stopHourHref, stopHref } from "@/lib/page/hrefs";
 import { dayLinkParam } from "@/lib/time/day-url";
 import type { HourRange } from "@/lib/time/time-of-day";
 import type { ShameDayStop, ShameStop } from "@/types/dashboard";
@@ -73,7 +73,14 @@ export function WorstStopCard({
     return <NoWorst eyebrow="Worst stop" noun="stop" ranked={ranked} when={when} />;
   }
   // Today's `?day` is dropped, as on the route card: the stop page redirects it.
-  const href = hrefProp ?? stopHref(stop.stop_id, { day: dayLinkParam(day) });
+  // An hour's winner opens on that hour, or the page's whole-day average reads
+  // as a contradiction of the card.
+  const query = { day: dayLinkParam(day) };
+  const href =
+    hrefProp ??
+    ("date" in stop || hours
+      ? stopHref(stop.stop_id, query)
+      : stopHourHref(stop.stop_id, stop.hour, query));
   return (
     <WorstCard
       tone="worst"

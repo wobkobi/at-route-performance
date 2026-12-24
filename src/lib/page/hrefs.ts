@@ -32,6 +32,27 @@ export function stopHref(stopId: string, query: LinkQuery = {}): string {
 }
 
 /**
+ * A stop's day page opened at one hour, for a link whose figures are that hour's:
+ * the page marks the hour and says the rest of it covers the whole day.
+ * @param stopId - The stop or station id.
+ * @param hour - Auckland clock hour, 0-23.
+ * @param query - Params the link carries.
+ * @returns The href.
+ */
+export function stopHourHref(stopId: string, hour: number, query: LinkQuery = {}): string {
+  return stopHref(stopId, { ...query, hour: String(hour) });
+}
+
+/**
+ * The hour a {@link stopHourHref} link names.
+ * @param raw - The raw `?hour` value.
+ * @returns The hour, 0-23, or null when absent or not an hour.
+ */
+export function parseStopHour(raw: string | undefined): number | null {
+  return typeof raw === "string" && /^(\d|1\d|2[0-3])$/.test(raw) ? Number(raw) : null;
+}
+
+/**
  * A vehicle's page.
  * @param vehicleId - The feed vehicle id.
  * @param query - Params the link carries.

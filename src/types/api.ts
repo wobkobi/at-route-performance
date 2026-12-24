@@ -109,6 +109,17 @@ export interface StopStats {
    * is always empty: it has no platforms to differ from each other.
    */
   platforms: PlatformRow[];
+  /** Each hour with arrivals, from 4am; empty for a window longer than one day. */
+  hours: StopHour[];
+}
+
+/** A stop's arrivals scheduled within one hour of a service day. */
+export interface StopHour {
+  /** Auckland clock hour, 0-23. */
+  hour: number;
+  events: number;
+  avg_delay_sec: number | null;
+  avg_abs_delay_sec: number;
 }
 
 // One run (trip) of a route on a day, for the "worst bus of the day" ranking.

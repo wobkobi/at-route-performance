@@ -18,6 +18,7 @@ import StopMapWrapper from "@/components/map/StopMapWrapper";
 import { PunctualityStat, StatCell, type PunctualityBreakdown } from "@/components/PunctualityStat";
 import { RankBoard } from "@/components/ranking/RankBoard";
 import { NextDepartures } from "@/components/stop/NextDepartures";
+import { StopHours } from "@/components/stop/StopHours";
 import { StopSchedule } from "@/components/StopSchedule";
 import { CELL_CLASS, DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { NoRecords } from "@/components/ui/EmptyState";
@@ -55,7 +56,7 @@ import { fareZonesOf } from "@/lib/geo/fare-zone-geo";
 import { FARE_ZONE_LABEL } from "@/lib/geo/fare-zones";
 import { parseMode, type Mode } from "@/lib/mode";
 import { cardPath, cardWhenSuffix, pageMetadata, parseStopCard } from "@/lib/og";
-import { routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
+import { parseStopHour, routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
 import { resolveRequestedDay, resolveShownDay } from "@/lib/page/nav";
 import {
   dayRangeNav,
@@ -103,6 +104,8 @@ interface StopSearchParams {
   period?: string;
   /** The mode the reader arrived filtering by, carried to the worst-stops board and other stops. */
   mode?: string;
+  /** The hour (0-23) a worst-stop link was about, picked in the hour-by-hour chart. */
+  hour?: string;
   /** `all` asks the departures board for the whole service day. */
   sched?: string;
   /** A route slug to narrow the departures board to. */
@@ -394,6 +397,20 @@ export default async function StopPage({
           </NoRecords>
         )}
       </Panel>
+
+      {/* The day view only: a week holding one day of data has hours too. School
+          runs count here as in the strip above, where the boards leave them out
+          by default. */}
+      {periodWindow === null && (
+        <StopHours
+          hours={stats.hours}
+          picked={parseStopHour(sp.hour)}
+          mode={dominantStopMode(stats.routes) ?? "BUS"}
+          hrefFor={(hour) =>
+            buildHref(stopPath, { ...sp, hour: hour === null ? undefined : String(hour) })
+          }
+        />
+      )}
 
       {/* Empty unless the platforms earn the space - the gate is in
           platformBreakdown. It sits straight under the strip because what it

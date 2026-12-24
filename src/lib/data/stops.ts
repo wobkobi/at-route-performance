@@ -4,6 +4,7 @@ import { cachedForRange, rangeIsFinal, scheduledAtWindow } from "@/lib/data/cach
 import { aggregateRows } from "@/lib/data/raw";
 import { DAY_REVALIDATE } from "@/lib/data/revalidate";
 import { routeIdsForSlug } from "@/lib/data/routes";
+import { serviceHourExpr } from "@/lib/data/service-hour";
 import { prisma } from "@/lib/db";
 import { realDeviationMatchFor, scoreLastStopStage } from "@/lib/deviation";
 import { unstable_cache } from "@/lib/mem-cache";
@@ -24,8 +25,13 @@ import {
   type StationSiblings,
   siblingsByStation,
 } from "@/lib/stop/station-siblings";
-import { type DateRange, padScanRange, serviceDatesInRange } from "@/lib/time/service-day";
-import type { RouteRow, RouteSummary, StopStats } from "@/types/api";
+import {
+  type DateRange,
+  byServiceHour,
+  padScanRange,
+  serviceDatesInRange,
+} from "@/lib/time/service-day";
+import type { RouteRow, RouteSummary, StopHour, StopStats } from "@/types/api";
 
 /**
  * The other parents AT publishes for the same place as this station, so the page can link them.
@@ -239,6 +245,7 @@ interface StopStatsFacet {
     route_ids: { name: string | null; id: string }[];
   })[];
   routeCount: { n: number }[];
+  hours?: StopHour[];
 }
 
 /**
@@ -263,6 +270,8 @@ export async function getStopStats(
   if (!group) return null;
   return cachedForRange(
     async (classified) => {
+      // Hours only mean something within one day: a week's 8am is seven of them.
+      const oneDay = serviceDatesInRange(range).length === 1;
       const labels = new Map(group.platforms.map((p) => [p.id, p.label]));
 
       const res = await aggregateRows<StopStatsFacet>("ArrivalEvent", [
@@ -398,6 +407,29 @@ export async function getStopStats(
               },
             ],
             routeCount: [{ $group: { _id: "$routeId" } }, { $count: "n" }],
+            ...(oneDay
+              ? {
+                  hours: [
+                    {
+                      $group: {
+                        _id: serviceHourExpr(range),
+                        events: { $sum: 1 },
+                        avg_delay_sec: { $avg: "$deviationSec" },
+                        avg_abs_delay_sec: { $avg: { $abs: "$deviationSec" } },
+                      },
+                    },
+                    {
+                      $project: {
+                        _id: 0,
+                        hour: "$_id",
+                        events: 1,
+                        avg_delay_sec: { $round: ["$avg_delay_sec", 1] },
+                        avg_abs_delay_sec: { $round: ["$avg_abs_delay_sec", 1] },
+                      },
+                    },
+                  ],
+                }
+              : {}),
           },
         },
       ]);
@@ -411,6 +443,7 @@ export async function getStopStats(
         summary: facet?.summary[0] ?? null,
         routes: facet?.routes ?? [],
         routes_count: facet?.routeCount[0]?.n ?? 0,
+        hours: (facet?.hours ?? []).toSorted((a, b) => byServiceHour(a.hour, b.hour)),
         platforms: platformBreakdown(
           (facet?.platforms ?? []).flatMap((p) => {
             const label = labels.get(p.stop_id);
@@ -431,7 +464,7 @@ export async function getStopStats(
         ),
       };
     },
-    ["stop-stats-v5", id, range.start.toISOString(), range.end.toISOString()],
+    ["stop-stats-v6", id, range.start.toISOString(), range.end.toISOString()],
     range,
     revalidate,
   );

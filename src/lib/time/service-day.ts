@@ -453,6 +453,16 @@ export function nzHourLabel(hour: number): string {
 }
 
 /**
+ * Order clock hours through the service day, 4am first and 3am last.
+ * @param a - One hour, 0-23.
+ * @param b - The other.
+ * @returns Negative, zero or positive, for `Array.prototype.sort`.
+ */
+export function byServiceHour(a: number, b: number): number {
+  return ((a + 24 - SERVICE_START_HOUR) % 24) - ((b + 24 - SERVICE_START_HOUR) % 24);
+}
+
+/**
  * The Auckland-local hour of day (0-23) of an instant. Some engines print
  * midnight as "24" under `hour12: false`, so that reads back as 0.
  * @param at - The instant.
