@@ -7,7 +7,7 @@ import { glyphFor } from "@/components/ModeIcon";
 import { cn } from "@/lib/cn";
 import { delayColour } from "@/lib/delay-colour";
 import type { LiveVehicle } from "@/lib/feed/vehicles";
-import { UNKNOWN_VALUE, formatDelay, formatDuration } from "@/lib/format";
+import { UNKNOWN_VALUE, formatCount, formatDelay, formatDuration, formatPct } from "@/lib/format";
 import { arrowPlacements, dropRepeatArrows, type ArrowPlacement } from "@/lib/map/line-arrows";
 import { trackReaderMoves, type ReaderMoves } from "@/lib/map/reader-moved";
 import { MAP_BUTTON, bandColours, cssVar, escapeHtml } from "@/lib/map/style";
@@ -81,6 +81,17 @@ function vehicleTooltip(labels: VehicleLabels): Leaflet.TooltipOptions {
  */
 const STOP_FOCUS_ZOOM = 14;
 
+/** Zoom for a stop's own page: close enough to read street names and the side of the road. */
+const HOME_STOP_ZOOM = 16;
+
+/** Options for the name kept beside the stop a page is about. */
+const HOME_STOP_TOOLTIP: Leaflet.TooltipOptions = {
+  permanent: true,
+  direction: "top",
+  offset: [0, -10],
+  className: "bus-delay-label",
+};
+
 /** Zoom for a map with nothing to frame: the city around its centre. */
 const OVERVIEW_ZOOM = 12;
 
@@ -137,17 +148,21 @@ interface MapColours extends Record<ReadingBand, string> {
  * @param props.stops - The stops drawn.
  * @param props.filterTripId - The trip the live vehicles are narrowed to, if any.
  * @param props.focusVehicle - The vehicle the page is about, if any.
+ * @param props.homeStopId - The stop the page is about, if any.
  * @returns The label.
  */
 function mapLabel({
   stops,
+  homeStopId,
   filterTripId,
   focusVehicle,
 }: {
   stops: MapStop[];
   filterTripId?: string;
   focusVehicle?: FocusVehicle;
+  homeStopId?: string;
 }): string {
+  if (homeStopId) return "Map of the stop, its routes and other stops nearby";
   if (stops.length === 1) return "Map of the stop";
   if (filterTripId || focusVehicle) return "Map of the trip and its stops";
   return "Map of the route and its stops";
@@ -179,6 +194,12 @@ interface MapState {
   arrowLayer: Leaflet.LayerGroup;
   /** The lines and the stops the arrows were last placed from. */
   arrowSource: { lines: RouteLine[]; stops: MapStop[] };
+  /**
+   * Place arrows only around the view, redrawn after each move. For a stop's own
+   * page: at street level, the whole length of every line through a city stop
+   * would take thousands.
+   */
+  arrowsInView: boolean;
   offRouteLayer: Leaflet.LayerGroup;
   stopLayer: Leaflet.LayerGroup;
   vehicleLayer: Leaflet.LayerGroup;
@@ -374,7 +395,7 @@ function drawRouteLayer(state: MapState, routeLines: RouteLine[], stops: MapStop
  * Place the direction arrows for the current zoom: one every
  * {@link ARROW_SPACING_PX} along each line, kept off the stop circles. Placed
  * in projected pixels at the map's zoom, which do not move on a pan, so only a
- * zoom needs a redraw. Each line starts its arrows a different distance in, so
+ * zoom needs a redraw, unless arrows are kept to the view. Each line starts its arrows a different distance in, so
  * the two directions drawn down one road alternate rather than stack.
  * @param state - Live map state.
  */
@@ -385,12 +406,15 @@ function drawArrowLayer(state: MapState): void {
   const zoom = map.getZoom();
   const avoid = stops.map((s) => map.project([s.lat, s.lon], zoom));
   const placed: ArrowPlacement[] = [];
+  // Half a view spare on every side, so a short drag does not reveal bare lines.
+  const view = state.arrowsInView ? map.getBounds().pad(0.5) : null;
   for (const [lineIdx, line] of lines.entries()) {
     const pixels = line.map((pt) => map.project(pt, zoom));
     const offset = ARROW_SPACING_PX * (0.5 + ((lineIdx * 0.37) % 0.5));
-    placed.push(
-      ...arrowPlacements(pixels, ARROW_SPACING_PX, offset, avoid, ARROW_STOP_CLEARANCE_PX),
-    );
+    const along = arrowPlacements(pixels, ARROW_SPACING_PX, offset, avoid, ARROW_STOP_CLEARANCE_PX);
+    for (const a of along) {
+      if (view === null || view.contains(map.unproject([a.x, a.y], zoom))) placed.push(a);
+    }
   }
   // A repeat is anything closer than 60% of the spacing, so two variants down
   // one road leave one arrow per spacing rather than one each.
@@ -441,6 +465,8 @@ function drawOffRouteLayer(state: MapState, points: OffRoutePoint[]): void {
  * @param stopDay - The day those links open on, or undefined for today.
  * @param stopWindow - The week or month window those links open on, or undefined for a day.
  * @param stopPeriod - The period those links open on, or undefined for the rolling default.
+ * @param homeStopId - The stop the page is about: named, larger and on top of the other stops
+ *   around it.
  */
 function drawStopLayer(
   state: MapState,
@@ -450,6 +476,7 @@ function drawStopLayer(
   stopDay: string | undefined,
   stopWindow?: string,
   stopPeriod?: string,
+  homeStopId?: string,
 ): void {
   const { L, stopLayer, colours, markerById } = state;
   stopLayer.clearLayers();
@@ -457,17 +484,22 @@ function drawStopLayer(
   // A readingless stop recedes on a route map, where it is one of many; on a
   // stop's own page it is the only thing on the map, so it keeps the full ring.
   const lone = stops.length === 1;
-  for (const s of stops) {
+  // Later circles paint over earlier ones, so the page's own stop goes last.
+  const ordered = homeStopId
+    ? [...stops].sort((a, b) => Number(a.stop_id === homeStopId) - Number(b.stop_id === homeStopId))
+    : stops;
+  for (const s of ordered) {
+    const home = s.stop_id === homeStopId;
     const hasData = s.avg_delay_sec != null;
     const marker = L.circleMarker(
       [s.lat, s.lon],
-      hasData || lone
+      hasData || lone || home
         ? {
-            radius: 6,
+            radius: home ? 9 : 6,
             color: colours.ink,
             fillColor: hasData ? delayColour(s.avg_delay_sec, mode) : colours.surface,
             fillOpacity: 1,
-            weight: 2,
+            weight: home ? 3 : 2,
           }
         : {
             radius: 4,
@@ -481,28 +513,54 @@ function drawStopLayer(
     // which would contradict the "Avg off by" figure beside it.
     const net =
       s.avg_delay_sec == null ? UNKNOWN_VALUE : formatDelay(s.avg_delay_sec, { thresholdSec: 0 });
-    const name = stopLinks
-      ? `<a href="${escapeHtml(stopHref(s.stop_id, { day: stopDay, window: stopWindow, period: stopPeriod }))}"><strong>${escapeHtml(s.name)}</strong></a>`
-      : `<strong>${escapeHtml(s.name)}</strong>`;
-    const popup =
-      s.avg_abs_delay_sec != null
-        ? `${name}<br>Early or late: ${net}<br>Avg off by: ${formatDuration(s.avg_abs_delay_sec)}`
-        : `${name}<br>Early or late: ${net}`;
-    marker.bindPopup(popup);
+    const name =
+      stopLinks && !home
+        ? `<a href="${escapeHtml(stopHref(s.stop_id, { day: stopDay, window: stopWindow, period: stopPeriod }))}"><strong>${escapeHtml(s.name)}</strong></a>`
+        : `<strong>${escapeHtml(s.name)}</strong>`;
+    const lines = [name];
+    if (s.routes?.length) {
+      lines.push(
+        `${s.routes.length === 1 ? "Route" : "Routes"} ${escapeHtml(s.routes.join(", "))}`,
+      );
+    }
+    if (homeStopId && !hasData) {
+      lines.push("No arrivals recorded");
+    } else {
+      if (homeStopId && s.events) lines.push(`Arrivals: ${formatCount(s.events)}`);
+      lines.push(`Early or late: ${net}`);
+      if (s.avg_abs_delay_sec != null) {
+        lines.push(`Avg off by: ${formatDuration(s.avg_abs_delay_sec)}`);
+      }
+      if (homeStopId) lines.push(`On time: ${formatPct(s.on_time_pct)}`);
+    }
+    marker.bindPopup(lines.join("<br>"));
+    if (home) marker.bindTooltip(escapeHtml(s.name), HOME_STOP_TOOLTIP);
     marker.addTo(stopLayer);
     markerById.set(s.stop_id, marker);
   }
 }
 
 /**
- * Set the initial map viewport: fit all stops and route lines, or a single stop
- * at neighbourhood zoom, or central Auckland when there is nothing to frame.
+ * Set the initial map viewport: the page's own stop at street level when it has
+ * one, else fit all stops and route lines, or a single stop at neighbourhood
+ * zoom, or central Auckland when there is nothing to frame.
  * @param state - Live map state.
  * @param stops - Route stops (lat/lon bounds).
  * @param routeLines - Route path bounds.
+ * @param homeStopId - The stop the page is about, if any.
  */
-function setInitialViewport(state: MapState, stops: MapStop[], routeLines: RouteLine[]): void {
+function setInitialViewport(
+  state: MapState,
+  stops: MapStop[],
+  routeLines: RouteLine[],
+  homeStopId?: string,
+): void {
   const { L, map } = state;
+  const home = homeStopId ? stops.find((s) => s.stop_id === homeStopId) : undefined;
+  if (home) {
+    map.setView([home.lat, home.lon], HOME_STOP_ZOOM);
+    return;
+  }
   const pts: Leaflet.LatLngExpression[] = [
     ...stops.map((s) => [s.lat, s.lon] as [number, number]),
     ...routeLines.flat(),
@@ -530,6 +588,8 @@ function setInitialViewport(state: MapState, stops: MapStop[], routeLines: Route
  * @param root0.mode - Route transport mode, selecting the live-vehicle glyph.
  * @param root0.school - The route is a school service, whose vehicles take the school bus glyph.
  * @param root0.selectedStopId - When set, smoothly pan to this stop and open its popup.
+ * @param root0.homeStopId - The stop the page is about: the map opens on it at street level, names
+ *   it, and draws the other stops smaller.
  * @param root0.filterTripId - When set, only show the live vehicle for this trip.
  * @param root0.focusVehicle - The vehicle the page is about: the map opens on it, haloes it, and
  *   offers a button back to it, while Re-centre still frames everything.
@@ -561,6 +621,7 @@ export default function StopMap({
   stopWindow,
   stopPeriod,
   vehicleLabels = "always",
+  homeStopId,
   className,
 }: {
   stops: MapStop[];
@@ -579,6 +640,7 @@ export default function StopMap({
   stopWindow?: string;
   stopPeriod?: string;
   vehicleLabels?: VehicleLabels;
+  homeStopId?: string;
   className?: string;
 }): JSX.Element {
   const divRef = useRef<HTMLDivElement | null>(null);
@@ -627,6 +689,7 @@ export default function StopMap({
     stopWindow,
     stopPeriod,
     vehicleLabels,
+    homeStopId,
   });
   useLayoutEffect(() => {
     latestRef.current = {
@@ -646,6 +709,7 @@ export default function StopMap({
       stopWindow,
       stopPeriod,
       vehicleLabels,
+      homeStopId,
     };
   });
 
@@ -673,6 +737,7 @@ export default function StopMap({
         routeLayer: L.layerGroup().addTo(map),
         arrowLayer: L.layerGroup().addTo(map),
         arrowSource: { lines: [], stops: [] },
+        arrowsInView: latestRef.current.homeStopId !== undefined,
         offRouteLayer: L.layerGroup().addTo(map),
         stopLayer: L.layerGroup().addTo(map),
         vehicleLayer: L.layerGroup().addTo(map),
@@ -683,6 +748,8 @@ export default function StopMap({
 
       // Draw initial content from the current prop values.
       const { stops: s0, routeLines: rl0, mode: m0 } = latestRef.current;
+      // The view is set first, since arrows kept to the view need one to place.
+      if (state.arrowsInView) setInitialViewport(state, s0, rl0, latestRef.current.homeStopId);
       drawRouteLayer(state, rl0, s0);
       drawOffRouteLayer(state, latestRef.current.offRoute);
       drawStopLayer(
@@ -693,11 +760,12 @@ export default function StopMap({
         latestRef.current.stopDay,
         latestRef.current.stopWindow,
         latestRef.current.stopPeriod,
+        latestRef.current.homeStopId,
       );
 
       // Only a return from a popup link keeps a view: any other visit frames the
       // route afresh, so a zoom left on one visit never carries into the next.
-      setInitialViewport(state, s0, rl0);
+      setInitialViewport(state, s0, rl0, latestRef.current.homeStopId);
       // A vehicle's page opens on the vehicle rather than on everywhere it went.
       // Not animated: an animated zoom starts a frame later, after the vehicle
       // poll listens for moves, and would read as the reader taking over the view.
@@ -706,7 +774,8 @@ export default function StopMap({
       // Arrows were placed at the zoom before the fit; place them again for this
       // one, and after every zoom, so they stay evenly spaced on screen.
       drawArrowLayer(state);
-      map.on("zoomend", () => drawArrowLayer(state));
+      // Leaflet fires `moveend` after a zoom as well as a pan.
+      map.on(state.arrowsInView ? "moveend" : "zoomend", () => drawArrowLayer(state));
 
       /*
         Focus only a stop the caller asked for, never a trip's first stop by
@@ -761,8 +830,8 @@ export default function StopMap({
     if (!state) return;
     drawRouteLayer(state, routeLines, stops);
     drawOffRouteLayer(state, offRoute);
-    drawStopLayer(state, stops, mode, stopLinks, stopDay, stopWindow, stopPeriod);
-  }, [stops, routeLines, mode, offRoute, stopLinks, stopDay, stopWindow, stopPeriod]);
+    drawStopLayer(state, stops, mode, stopLinks, stopDay, stopWindow, stopPeriod, homeStopId);
+  }, [stops, routeLines, mode, offRoute, stopLinks, stopDay, stopWindow, stopPeriod, homeStopId]);
 
   // --- Effect 3: smooth-pan to the selected stop (no map rebuild) ---------------
   // A flyTo with a short duration keeps the context visible while centring.
@@ -887,7 +956,8 @@ export default function StopMap({
   const recentre = (): void => {
     const state = stateRef.current;
     if (!state) return;
-    setInitialViewport(state, latestRef.current.stops, latestRef.current.routeLines);
+    const { stops: s, routeLines: lines, homeStopId: home } = latestRef.current;
+    setInitialViewport(state, s, lines, home);
     movesRef.current?.reset();
     // The pressed button leaves with the reset, so focus goes to the map.
     state.map.getContainer().focus({ preventScroll: true });

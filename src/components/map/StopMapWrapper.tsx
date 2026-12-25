@@ -47,6 +47,11 @@ interface StopMapWrapperProps {
   school?: boolean;
   /** When set, the map centres on this stop and opens its popup. */
   selectedStopId?: string;
+  /**
+   * The stop the page is about: the map opens on it at street level, names it,
+   * and draws the other stops smaller.
+   */
+  homeStopId?: string;
   /** When set, only the live vehicle whose tripId matches is shown. */
   filterTripId?: string;
   /** The vehicle the page is about: the map opens on it and haloes its marker. */

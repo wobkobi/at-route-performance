@@ -13,7 +13,7 @@ import type { JSX } from "react";
  * markers drawn in StopMap.
  * @param props - Component props.
  * @param props.noReading - List the no-reading dot; off where the map cannot show one.
- * @param props.lone - The map holds one stop, which StopMap rings in full even
+ * @param props.lone - That dot is the page's own stop, which StopMap rings in full even
  *   without a reading, so the swatch is ringed to match.
  * @returns The key.
  */

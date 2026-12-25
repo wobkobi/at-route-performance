@@ -4,6 +4,7 @@ import { groupBy, pushTo } from "@/lib/collections";
 import { cachedForDay, cachedForRange, scheduledAtWindow } from "@/lib/data/cache";
 import { aggregateRows } from "@/lib/data/raw";
 import { getRouteModeMap } from "@/lib/data/routes";
+import { serviceHourExpr } from "@/lib/data/service-hour";
 import { type ShameFilter, worstStopRouteIds } from "@/lib/data/shame-filter";
 import { SHAME_RANKED_LIMIT, cachedTripBoardOfDay } from "@/lib/data/shame-trips";
 import {
@@ -24,7 +25,6 @@ import {
 } from "@/lib/stop/worst-stop";
 import {
   type DateRange,
-  NZ_TZ,
   SERVICE_START_HOUR,
   nzServiceDayRange,
   padScanRange,
@@ -141,17 +141,7 @@ export async function getStopBoardOfDay(
         {
           $group: {
             _id: {
-              // A run's tail past the day's 4am end reads as 4am-6am on the
-              // clock, which is this board's first slot; it goes in the last
-              // one instead, with the rest of the day's after-midnight calls.
-              // Compared as epoch ms, so no date literal crosses the raw command.
-              hour: {
-                $cond: [
-                  { $lt: [{ $toLong: "$scheduledAt" }, range.end.getTime()] },
-                  { $hour: { date: "$scheduledAt", timezone: NZ_TZ } },
-                  (SERVICE_START_HOUR + 23) % 24,
-                ],
-              },
+              hour: serviceHourExpr(range),
               stop_id: "$stopId",
             },
             events: { $sum: 1 },
@@ -337,13 +327,7 @@ export async function getStopBoardInHours(
         // The hourly board's bucket, tail rule included (see getStopBoardOfDay).
         {
           $addFields: {
-            hour: {
-              $cond: [
-                { $lt: [{ $toLong: "$scheduledAt" }, range.end.getTime()] },
-                { $hour: { date: "$scheduledAt", timezone: NZ_TZ } },
-                (SERVICE_START_HOUR + 23) % 24,
-              ],
-            },
+            hour: serviceHourExpr(range),
           },
         },
         { $match: { hour: { $in: hourSet } } },

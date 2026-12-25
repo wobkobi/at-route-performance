@@ -3,8 +3,10 @@
 // both `?d=` forms on a trip link, and a redirect that keeps the query.
 import {
   hrefKeepingQuery,
+  parseStopHour,
   redirectKeepingQuery,
   routeHref,
+  stopHourHref,
   stopHref,
   tripHref,
   vehicleHref,
@@ -71,5 +73,21 @@ describe("hrefKeepingQuery", () => {
     expect(() => redirectKeepingQuery("/route/NX1", { dir: "0" })).toThrow(
       "REDIRECT /route/NX1?dir=0",
     );
+  });
+});
+
+describe("stopHourHref", () => {
+  it("opens the stop's day at the hour, midnight included", () => {
+    expect(stopHourHref("6888-a", 14)).toBe("/stop/6888-a?hour=14");
+    expect(stopHourHref("6888-a", 0, { day: "2026-12-24" })).toBe(
+      "/stop/6888-a?day=2026-12-24&hour=0",
+    );
+  });
+
+  it("reads back only a real clock hour", () => {
+    expect(["0", "9", "14", "23"].map(parseStopHour)).toEqual([0, 9, 14, 23]);
+    for (const bad of [undefined, "", "24", "-1", "1.5", "014", "x"]) {
+      expect(parseStopHour(bad)).toBeNull();
+    }
   });
 });

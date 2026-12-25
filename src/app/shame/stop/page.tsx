@@ -33,7 +33,7 @@ import {
 } from "@/lib/data";
 import { formatCount, plural } from "@/lib/format";
 import { cardPath, listShareCard, pageMetadata, parseShameCard, shameHeading } from "@/lib/og";
-import { stopHref } from "@/lib/page/hrefs";
+import { stopHourHref, stopHref } from "@/lib/page/hrefs";
 import {
   fillServiceHours,
   filterLiveHours,
@@ -279,7 +279,7 @@ async function StopDayBoard({
       >
         <ShameRowBody
           subject={
-            <ShameSubjectLink href={stopHref(s.stop_id, { day: linkDay })}>
+            <ShameSubjectLink href={stopHourHref(s.stop_id, s.hour, { day: linkDay })}>
               {s.name}
             </ShameSubjectLink>
           }

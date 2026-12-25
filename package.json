@@ -1,6 +1,6 @@
 {
   "name": "at-route-performance",
-  "version": "2.71.2",
+  "version": "2.73.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -72,11 +72,11 @@
     "eslint": "9.39.5",
     "eslint-config-next": "^16.5.3",
     "eslint-config-prettier": "^10.2.0",
-    "eslint-plugin-jsdoc": "^65.8.8",
+    "eslint-plugin-jsdoc": "^65.9.3",
     "eslint-plugin-prettier": "^5.5.7",
     "eslint-plugin-tailwind-canonical-classes": "^1.6.1",
-    "globals": "^17.15.0",
-    "lint-staged": "^17.7.0",
+    "globals": "^17.15.1",
+    "lint-staged": "^17.7.1",
     "prettier": "^3.10.3",
     "prettier-plugin-organize-imports": "^4.3.0",
     "prettier-plugin-packagejson": "^3.1.0",
@@ -87,8 +87,8 @@
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "6.0.3",
-    "typescript-eslint": "^8.76.0",
-    "vite": "^8.4.4",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
   "engines": {

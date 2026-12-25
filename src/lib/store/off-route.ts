@@ -7,6 +7,7 @@
 import { pushTo } from "@/lib/collections";
 import { SIX_HOUR_REVALIDATE } from "@/lib/data/revalidate";
 import { getRouteModeMap } from "@/lib/data/routes";
+import { readAllShapes } from "@/lib/data/shapes";
 import { DUPLICATE_KEY, prisma, runCommand, throwOnWriteErrors } from "@/lib/db";
 import type { AtTripUpdates } from "@/lib/feed/at";
 import {
@@ -36,11 +37,11 @@ type Path = [number, number][];
  */
 function shapeIndex(): Promise<{ byId: Map<string, Path>; byPrefix: Map<string, Path[]> }> {
   return memCache("off-route-shapes", SIX_HOUR_REVALIDATE, async () => {
-    const shapes = await prisma.shape.findMany({ select: { id: true, points: true } });
+    const shapes = await readAllShapes();
     const byId = new Map<string, Path>();
     const byPrefix = new Map<string, Path[]>();
     for (const s of shapes) {
-      const path = s.points as unknown as Path;
+      const path = s.points as Path;
       byId.set(s.id, path);
       const prefix = shapePrefix(s.id);
       if (prefix) pushTo(byPrefix, prefix, path);

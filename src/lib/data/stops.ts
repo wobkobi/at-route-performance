@@ -4,6 +4,7 @@ import { cachedForRange, rangeIsFinal, scheduledAtWindow } from "@/lib/data/cach
 import { aggregateRows } from "@/lib/data/raw";
 import { DAY_REVALIDATE } from "@/lib/data/revalidate";
 import { routeIdsForSlug } from "@/lib/data/routes";
+import { serviceHourExpr } from "@/lib/data/service-hour";
 import { prisma } from "@/lib/db";
 import { realDeviationMatchFor, scoreLastStopStage } from "@/lib/deviation";
 import { unstable_cache } from "@/lib/mem-cache";
@@ -24,8 +25,13 @@ import {
   type StationSiblings,
   siblingsByStation,
 } from "@/lib/stop/station-siblings";
-import { type DateRange, padScanRange, serviceDatesInRange } from "@/lib/time/service-day";
-import type { RouteRow, RouteSummary, StopStats } from "@/types/api";
+import {
+  type DateRange,
+  byServiceHour,
+  padScanRange,
+  serviceDatesInRange,
+} from "@/lib/time/service-day";
+import type { RouteRow, RouteSummary, StopHour, StopStats } from "@/types/api";
 
 /**
  * The other parents AT publishes for the same place as this station, so the page can link them.
@@ -86,16 +92,18 @@ export async function getStationSiblings(id: string): Promise<StationSiblings | 
 
 /** A canonical stop resolved to its underlying platform ids + display position. */
 /**
- * A stop's name alone, for a caller that needs to identify the stop without measuring it. The name
+ * A stop's name and printed number, for a caller that needs to identify the stop without measuring it. The name
  * does not depend on the day, so this reads only the stop (the day-long entry the page already
  * warms), where {@link getStopStats} costs a day-scoped aggregation over every platform's arrivals
  * plus a `resolveShownDay` read.
  * @param id - The canonical stop id from a link (raw stop id or `station:` id).
- * @returns The stop's display name, or null when no such stop exists.
+ * @returns The stop's display name and number, or null when no such stop exists.
  */
-export async function getStopIdentity(id: string): Promise<{ name: string } | null> {
+export async function getStopIdentity(
+  id: string,
+): Promise<{ name: string; code: string | null } | null> {
   const group = await resolveStopGroup(id);
-  return group === null ? null : { name: group.name };
+  return group === null ? null : { name: group.name, code: group.code };
 }
 
 interface StopGroup {
@@ -110,6 +118,8 @@ interface StopGroup {
    */
   scheduleId: string;
   name: string;
+  /** The number printed on the stop's sign; null for a station, whose platforms each have one. */
+  code: string | null;
   lat: number;
   lon: number;
   /**
@@ -166,6 +176,7 @@ async function resolveStopGroup(id: string): Promise<StopGroup | null> {
             ? (first.parentStation ?? first.id)
             : id.slice(STATION_PREFIX.length),
           name: stationNameOf(members),
+          code: null,
           lat: first.lat,
           lon: first.lon,
           platforms: members.map((s) => ({ id: s.id, label: platformLabelOf(s.name, s) })),
@@ -173,7 +184,7 @@ async function resolveStopGroup(id: string): Promise<StopGroup | null> {
       }
       const stop = await prisma.stop.findUnique({
         where: { id },
-        select: { id: true, name: true, lat: true, lon: true },
+        select: { id: true, name: true, code: true, lat: true, lon: true },
       });
       if (!stop) return null;
       return {
@@ -181,12 +192,13 @@ async function resolveStopGroup(id: string): Promise<StopGroup | null> {
         ids: [stop.id],
         scheduleId: stop.id,
         name: stop.name,
+        code: stop.code,
         lat: stop.lat,
         lon: stop.lon,
         platforms: [],
       };
     },
-    ["resolve-stop-group-v4", id],
+    ["resolve-stop-group-v5", id],
     { revalidate: DAY_REVALIDATE },
   )();
 }
@@ -239,6 +251,7 @@ interface StopStatsFacet {
     route_ids: { name: string | null; id: string }[];
   })[];
   routeCount: { n: number }[];
+  hours?: StopHour[];
 }
 
 /**
@@ -263,6 +276,8 @@ export async function getStopStats(
   if (!group) return null;
   return cachedForRange(
     async (classified) => {
+      // Hours only mean something within one day: a week's 8am is seven of them.
+      const oneDay = serviceDatesInRange(range).length === 1;
       const labels = new Map(group.platforms.map((p) => [p.id, p.label]));
 
       const res = await aggregateRows<StopStatsFacet>("ArrivalEvent", [
@@ -398,6 +413,29 @@ export async function getStopStats(
               },
             ],
             routeCount: [{ $group: { _id: "$routeId" } }, { $count: "n" }],
+            ...(oneDay
+              ? {
+                  hours: [
+                    {
+                      $group: {
+                        _id: serviceHourExpr(range),
+                        events: { $sum: 1 },
+                        avg_delay_sec: { $avg: "$deviationSec" },
+                        avg_abs_delay_sec: { $avg: { $abs: "$deviationSec" } },
+                      },
+                    },
+                    {
+                      $project: {
+                        _id: 0,
+                        hour: "$_id",
+                        events: 1,
+                        avg_delay_sec: { $round: ["$avg_delay_sec", 1] },
+                        avg_abs_delay_sec: { $round: ["$avg_abs_delay_sec", 1] },
+                      },
+                    },
+                  ],
+                }
+              : {}),
           },
         },
       ]);
@@ -411,6 +449,7 @@ export async function getStopStats(
         summary: facet?.summary[0] ?? null,
         routes: facet?.routes ?? [],
         routes_count: facet?.routeCount[0]?.n ?? 0,
+        hours: (facet?.hours ?? []).toSorted((a, b) => byServiceHour(a.hour, b.hour)),
         platforms: platformBreakdown(
           (facet?.platforms ?? []).flatMap((p) => {
             const label = labels.get(p.stop_id);
@@ -431,7 +470,7 @@ export async function getStopStats(
         ),
       };
     },
-    ["stop-stats-v5", id, range.start.toISOString(), range.end.toISOString()],
+    ["stop-stats-v6", id, range.start.toISOString(), range.end.toISOString()],
     range,
     revalidate,
   );

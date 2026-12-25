@@ -29,7 +29,7 @@ export type { FilteredCancellations } from "@/lib/data/filtered-rankings";
 export { getGhostRun, getGhostRunFor } from "@/lib/data/ghost-runs";
 export type { GhostRunRow } from "@/lib/data/ghost-runs";
 export { getUnrecordedLiveTrips } from "@/lib/data/live-stored";
-export { getNetworkLines } from "@/lib/data/network-lines";
+export { getNetworkLinesJson, storeNetworkLines } from "@/lib/data/network-lines";
 export { getDetouredTripIds, getTripDetour } from "@/lib/data/off-route";
 export type { TripDetour } from "@/lib/data/off-route";
 export { getOperatorDirectory, getOperators, type OperatorDirectory } from "@/lib/data/operators";
@@ -99,6 +99,11 @@ export {
   type StopMatch,
   type StopPage,
 } from "@/lib/data/stop-search";
+export {
+  NO_SURROUNDINGS,
+  getNearbyFigures,
+  getStopSurroundings,
+} from "@/lib/data/stop-surroundings";
 export {
   getStationSiblings,
   getStopIdentity,

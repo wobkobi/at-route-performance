@@ -120,23 +120,28 @@ export function currentRouteWhere(newest: Date | null): { lastSeenAt?: Date } {
  * @returns Current routes, ordered by short name.
  */
 export async function getDirectoryRoutes(): Promise<DirectoryRoute[]> {
-  return unstable_cache(
-    async () => {
-      const newest = await prisma.route.findFirst({
-        where: { lastSeenAt: { not: null } },
-        orderBy: { lastSeenAt: "desc" },
-        select: { lastSeenAt: true },
-      });
-      const routes = await prisma.route.findMany({
-        where: currentRouteWhere(newest?.lastSeenAt ?? null),
-        select: { id: true, shortName: true, longName: true, mode: true, colour: true },
-        orderBy: { shortName: "asc" },
-      });
-      return routes.map(({ id, ...route }) => ({ routeId: id, ...route }));
-    },
-    ["directory-routes"],
-    { revalidate: HOUR_REVALIDATE },
-  )();
+  return unstable_cache(readDirectoryRoutes, ["directory-routes"], {
+    revalidate: HOUR_REVALIDATE,
+  })();
+}
+
+/**
+ * The routes {@link getDirectoryRoutes} lists, read straight from the database. For the nightly
+ * jobs, which run minutes after the route sync and would otherwise get the list from before it.
+ * @returns The current routes, by short name.
+ */
+export async function readDirectoryRoutes(): Promise<DirectoryRoute[]> {
+  const newest = await prisma.route.findFirst({
+    where: { lastSeenAt: { not: null } },
+    orderBy: { lastSeenAt: "desc" },
+    select: { lastSeenAt: true },
+  });
+  const routes = await prisma.route.findMany({
+    where: currentRouteWhere(newest?.lastSeenAt ?? null),
+    select: { id: true, shortName: true, longName: true, mode: true, colour: true },
+    orderBy: { shortName: "asc" },
+  });
+  return routes.map(({ id, ...route }) => ({ routeId: id, ...route }));
 }
 
 /**

@@ -32,6 +32,51 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.73.2] - 2026-12-25
+
+### Fixed
+
+- The site no longer runs out of memory and restarts when someone opens the live map. The map draws
+  every route's line in the background, and working those lines out took more memory than the site
+  had to spare. They are now worked out once a night by the separate data collector and saved, so
+  the site only sends the finished result.
+- The nightly job that updates route lines and trip details no longer unpacks AT's timetable file
+  twice at the same time, and the collector has more memory to run it in. It ran out on 25 December,
+  so that night's update was lost.
+- After this update the live map shows vehicles without route lines until the nightly job has run
+  once.
+
+## [2.73.1] - 2026-12-25
+
+### Changed
+
+- Stop pages show the stop's number under its name, so you can match it to the number on the sign.
+- Minor updates to the tools used to build and check the site (vite 8.4.6, typescript-eslint 8.77,
+  eslint-plugin-jsdoc 65.9.3, lint-staged 17.7.1, globals 17.15.1). Nothing on the site changes.
+
+### Fixed
+
+- Closing a pop-up on a map, or using the zoom buttons, no longer changes the page address or adds
+  an extra step to the back button.
+
+## [2.73.0] - 2026-12-25
+
+### Added
+
+- The "Where it is" map on stop pages opens close enough to read the street names, names the stop,
+  and draws the routes that call there with arrows for the way they run. Other stops nearby are
+  shown too, coloured by how early or late they ran. Pick one for its routes and figures, or to open
+  its page. The map used to be one dot with nothing around it.
+
+## [2.72.0] - 2026-12-25
+
+### Added
+
+- Stop pages now have an "Hour by hour" chart in the day view, showing how far off the timetable
+  arrivals were in each hour. Pick an hour to see its figures. The "Worst stop hour" card on the
+  home page and the hourly worst stops board open the stop with that hour picked. Before, the card
+  could say 22 minutes late while the stop page said 5, because the page only showed the whole day.
+
 ## [2.71.2] - 2026-12-22
 
 ### Fixed
