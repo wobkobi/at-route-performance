@@ -26,6 +26,9 @@ vi.mock("@/lib/feed/at-versions", async (importOriginal) => ({
   getFeedWindow,
 }));
 
+const { readStoredDepartures } = vi.hoisted(() => ({ readStoredDepartures: vi.fn() }));
+vi.mock("@/lib/data/timetable", () => ({ readStoredDepartures }));
+
 // The lookup's shaping and its states are under test, not the Data Cache wrapper.
 vi.mock("@/lib/mem-cache", () => ({
   /**
@@ -85,6 +88,7 @@ function row(
 beforeEach(() => {
   vi.clearAllMocks();
   getFeedWindow.mockResolvedValue(WINDOW);
+  readStoredDepartures.mockResolvedValue(null);
 });
 
 describe("serviceDayWindow", () => {
@@ -192,6 +196,51 @@ describe("getStopDepartures", () => {
     getJson.mockResolvedValue({ data: [row("b", 1, "05:30:00")] });
     const result = await getStopDepartures("5906-0bdc14c3", "2026-09-24");
     expect(result).toEqual({ status: "ok", departures: [] });
+  });
+});
+
+describe("getStopDepartures with a stored timetable", () => {
+  it("answers in order from the store, without calling AT", async () => {
+    readStoredDepartures.mockResolvedValue({
+      departures: [dep("24:10:00"), dep("07:00:00")],
+      missingRoutes: [],
+    });
+    const result = await getStopDepartures("5906-0bdc14c3", "2026-09-24");
+    expect(result).toEqual({ status: "ok", departures: [dep("07:00:00"), dep("24:10:00")] });
+    expect(getJson).not.toHaveBeenCalled();
+    expect(getFeedWindow).not.toHaveBeenCalled();
+  });
+
+  it("asks AT when a route the store leaves out calls here", async () => {
+    readStoredDepartures.mockResolvedValue({ departures: [], missingRoutes: ["S454-202"] });
+    getJson.mockResolvedValue({ data: [row("school", 0, "15:20:00")] });
+    const result = await getStopDepartures("5906-0bdc14c3", "2026-09-24");
+    expect(result.status === "ok" && result.departures.map((d) => d.tripId)).toEqual(["school"]);
+  });
+
+  it("keeps the stored departures and names the routes when AT cannot answer", async () => {
+    const stored = { departures: [dep("07:00:00")], missingRoutes: ["S454-202"] };
+    readStoredDepartures.mockResolvedValue(stored);
+    getJson.mockRejectedValue(new Error("held"));
+    expect(await getStopDepartures("5906-0bdc14c3", "2026-09-24")).toEqual({
+      status: "ok",
+      ...stored,
+    });
+  });
+
+  it("does not claim an empty day when only a missing route calls here", async () => {
+    readStoredDepartures.mockResolvedValue({ departures: [], missingRoutes: ["S454-202"] });
+    getJson.mockRejectedValue(new Error("held"));
+    expect(await getStopDepartures("5906-0bdc14c3", "2026-09-24")).toEqual({
+      status: "unavailable",
+    });
+  });
+
+  it("falls back to AT when the store cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    readStoredDepartures.mockRejectedValue(new Error("database down"));
+    getJson.mockResolvedValue({ data: [row("a", 0, "05:20:00")] });
+    expect((await getStopDepartures("5906-0bdc14c3", "2026-09-24")).status).toBe("ok");
   });
 });
 

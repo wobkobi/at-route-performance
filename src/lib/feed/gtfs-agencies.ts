@@ -4,6 +4,7 @@
 // given, so a rename leaves its page address alone, and one AT drops stays
 // listed as not current, so the routes it ran still name it.
 
+import { csvFields } from "@/lib/feed/csv";
 import type { Operator } from "@/lib/operators";
 
 /** The `setting` row holding the operator list as JSON. */
@@ -13,34 +14,6 @@ export const AGENCIES_SETTING = "gtfs-agencies";
 export interface AgencyRecord {
   code: string;
   name: string;
-}
-
-/**
- * Split one CSV line, honouring double-quoted fields (a name with a comma in
- * it) and doubled quotes inside them.
- * @param line - The line.
- * @returns Its fields, trimmed.
- */
-function csvFields(line: string): string[] {
-  const out: string[] = [];
-  let field = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quoted) {
-      if (ch === '"' && line[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (ch === '"') quoted = false;
-      else field += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === ",") {
-      out.push(field.trim());
-      field = "";
-    } else field += ch;
-  }
-  out.push(field.trim());
-  return out;
 }
 
 /**

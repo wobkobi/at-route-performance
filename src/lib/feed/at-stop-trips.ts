@@ -1,11 +1,14 @@
 // src/lib/feed/at-stop-trips.ts
-// Fetches scheduled departures at a stop for a service date from AT's GTFS v3
-// feed, and says which of four things happened, because on this endpoint they
+// Finds scheduled departures at a stop for a service date: from the stored timetable
+// when it covers the date, else from AT's GTFS v3 feed. Says which of four things
+// happened, because on AT's endpoint they
 // are not distinguishable from the response alone: a 404 is returned alike for a
 // stop that does not exist, a stop with nothing scheduled in the window, and a
 // date AT no longer publishes a timetable for.
 
 import { SIX_HOUR_REVALIDATE } from "@/lib/data/revalidate";
+import { readStoredDepartures } from "@/lib/data/timetable";
+import { readFallback } from "@/lib/db";
 import { AtHttpError, getJson } from "@/lib/feed/at-static";
 import { type FeedWindow, getFeedWindow, insideFeedWindow } from "@/lib/feed/at-versions";
 import { unstable_cache } from "@/lib/mem-cache";
@@ -49,7 +52,12 @@ export interface ScheduledDeparture {
  * AT answers all of them with the same 404 body.
  */
 export type StopDepartures =
-  | { status: "ok"; departures: ScheduledDeparture[] }
+  | {
+      status: "ok";
+      departures: ScheduledDeparture[];
+      /** Routes that call here whose times could not be read, as versioned route ids. */
+      missingRoutes?: string[];
+    }
   | { status: "no-service" }
   | { status: "outside-feed"; window: FeedWindow }
   | { status: "unavailable" };
@@ -156,14 +164,14 @@ export function stopTripsTtl(date: string, now: Date = new Date()): number {
 }
 
 /**
- * A stop's departures for a service date, and which of the four states applies. A date outside AT's
+ * AT's own answer for a stop's departures, and which of the four states applies. A date outside AT's
  * published window is answered without calling AT, since the 404 would read as "nothing runs here".
  * Only a real answer is cached; a failure throws through the cache so it retries on the next render.
  * @param stopId - AT stop id, with its version suffix.
  * @param date - Service date as `YYYY-MM-DD`.
  * @returns The departures, or the state that stopped them being read.
  */
-export async function getStopDepartures(stopId: string, date: string): Promise<StopDepartures> {
+async function askForDepartures(stopId: string, date: string): Promise<StopDepartures> {
   const window = await getFeedWindow();
   if (window !== null && !insideFeedWindow(window, date)) {
     return { status: "outside-feed", window };
@@ -183,4 +191,34 @@ export async function getStopDepartures(stopId: string, date: string): Promise<S
     // signal that marker exists for.
     return { status: "unavailable" };
   }
+}
+
+/**
+ * A stop's departures for a service date, and which of the four states applies. The stored
+ * timetable answers first. AT is asked only when it does not cover the date, or when a route it
+ * leaves out (a school route) calls here; if AT cannot answer then, the stored
+ * departures stand and the routes they lack are named.
+ * @param stopId - AT stop id, with its version suffix.
+ * @param date - Service date as `YYYY-MM-DD`.
+ * @returns The departures, or the state that stopped them being read.
+ */
+export async function getStopDepartures(stopId: string, date: string): Promise<StopDepartures> {
+  const stored = await unstable_cache(
+    async () => {
+      const found = await readStoredDepartures(stopId, date);
+      return found && { ...found, departures: found.departures.sort(byServiceDeparture) };
+    },
+    ["stored-departures-v1", stopId, date],
+    { revalidate: stopTripsTtl(date) },
+  )().catch(readFallback("stored-departures", null));
+  if (!stored) return askForDepartures(stopId, date);
+  const { departures, missingRoutes } = stored;
+  if (missingRoutes.length === 0) return { status: "ok", departures };
+  const asked = await askForDepartures(stopId, date);
+  if (asked.status === "ok") return asked;
+  if (asked.status === "no-service") return { status: "ok", departures };
+  // With nothing else to show, "no departures" would be a claim the missing routes may break.
+  return departures.length === 0
+    ? { status: "unavailable" }
+    : { status: "ok", departures, missingRoutes };
 }

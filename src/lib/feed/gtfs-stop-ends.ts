@@ -3,6 +3,7 @@
 // trip AT's way: off the first stop on time, into the last stop on time, plus the whole stop
 // order of the few trips that represent each route's stopping patterns. The file is ~100MB
 // uncompressed, so it is inflated in chunks and read line by line, never held whole.
+import { csvFields } from "@/lib/feed/csv";
 import { gtfsTimeSeconds } from "@/lib/trip/id";
 import { Unzip, UnzipInflate } from "fflate";
 
@@ -66,7 +67,7 @@ interface ChunkSink {
  * Splits `stop_times.txt` text pushed in arbitrary chunks into lines, holding a line split across
  * two chunks until it completes, and hands each line to {@link LineReader.line}.
  */
-abstract class LineReader implements ChunkSink {
+export abstract class LineReader implements ChunkSink {
   private partial = "";
 
   /**
@@ -91,7 +92,8 @@ abstract class LineReader implements ChunkSink {
    */
   private readRaw(raw: string): void {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
-    if (line) this.line(line.split(","));
+    // The plain split is worth keeping for a million lines, which so far hold no quotes.
+    if (line) this.line(line.includes('"') ? csvFields(line) : line.split(","));
   }
 
   /**
@@ -327,7 +329,7 @@ export class StopEndTimesReader extends LineReader {
  * @throws {Error} When the zip has no `stop_times.txt`, it cannot be inflated, or the reader
  *   throws.
  */
-function streamStopTimes(zip: Uint8Array, sink: ChunkSink): void {
+export function streamStopTimes(zip: Uint8Array, sink: ChunkSink): void {
   const decoder = new TextDecoder();
   let found = false;
   // A list rather than a nullable `let`: TypeScript cannot see the callback assign it.

@@ -20,6 +20,7 @@ import {
   fetchTripsAndAgencies,
   routesMissingFromZip,
   type PatternRecord,
+  type TripRecord,
 } from "@/lib/feed/gtfs-trips";
 
 /** Max update operations per bulk `update` command (well under Mongo's 1000 cap). */
@@ -160,12 +161,12 @@ export async function syncShapes(): Promise<{ upserted: number }> {
  * trip_id. The zip omits school routes, so each route the API lists with no zip trip is filled from the
  * API. The same zip carries the operators ({@link syncAgencies}) and each route's stopping patterns,
  * stored in `routePattern` (API-filled routes have none; the route page asks for them itself).
- * @returns Trips upserted, how many of them came from the API, the routes whose
+ * @returns Trips upserted, the ones that came from the API, the routes whose
  *   API call failed, the patterns stored and the operators AT currently lists.
  */
 export async function syncTripMeta(): Promise<{
   upserted: number;
-  fromApi: number;
+  fromApi: TripRecord[];
   failedRoutes: number;
   patterns: number;
   agencies: number;
@@ -210,7 +211,7 @@ export async function syncTripMeta(): Promise<{
   await syncAgencies(agencies);
   return {
     upserted: ops.length,
-    fromApi: api.trips.length,
+    fromApi: api.trips,
     failedRoutes: api.failed,
     patterns: patternOps.length,
     agencies: agencies.length,
