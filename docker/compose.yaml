@@ -45,9 +45,10 @@ services:
     deploy:
       resources:
         limits:
-          # Pages run in ~140 MB; the nightly jobs that peak far higher run in
-          # the collector.
-          memory: 512M
+          # Settles around 350-400 MB in ordinary use, most of it cached pages
+          # and freed memory not yet handed back. The rest is room for heavy
+          # pages; the nightly jobs that peak far higher run in the collector.
+          memory: 1G
     # The image has no wget, so node does the probe. robots.txt rather than
     # /api/health: it is static, so a database outage or a stalled feed (both
     # answer 503 there) does not restart the site, which would fix neither.

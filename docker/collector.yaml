@@ -40,8 +40,9 @@ services:
       resources:
         limits:
           # The nightly shapes job (02:10) unzips AT's GTFS feed in memory and
-          # peaks at 400-850 MB.
-          memory: 1G
+          # adds hundreds of MB to the ~400 MB the collector already holds. At 1G
+          # it was killed partway through.
+          memory: 2G
     healthcheck:
       test:
         [

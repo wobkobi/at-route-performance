@@ -126,21 +126,28 @@ irreversible and the rollup reads the events the cleanup then removes.
   `?date=YYYY-MM-DD` per day (or run `scripts/backfill-aggregate.ts`), or run
   `scripts/rebuild-daily-summaries.ts` (which skips the ghost pass).
 - The shapes job downloads AT's full GTFS zip (~33 MB) and parses `shapes.txt`, so it is the
-  memory-heaviest of them: it peaks at 400-850 MB for about 20 seconds, which is what sets the
-  `website` memory limit in `docker/compose.yaml`; watch `docker stats` around 02:10 for the figure.
-  Use `IngestRun` duration as the standing health signal (an out-of-memory kill lands there as a
-  failed run). **Run it daily anyway.** The geometry does not "rarely change": the nine `IngestRun`
-  rows for 11-19 September 2026 record 44,925 shapes to the 13th, 50,293 on the 14th and 50,269 from
-  the 16th - two changes in nine days, one of them 12% - and every run succeeded in 8 to 29 seconds.
-  A weekly schedule would carry stale geometry for up to seven days after each change, and that
-  degrades silently: `src/lib/route/view.ts` falls back to straight stop-to-stop lines wherever a
-  shape is missing. It also stores each trip's `shapeId`, which the realtime job measures vehicles
-  against to spot detours; until it has run, the realtime job matches a trip to its shape by id
-  prefix instead, which is close but can pick between up to three variants. The same read stores
-  each route's stopping patterns (`routePattern`, one row per versioned route id) from
+  memory-heaviest of them: a freshly started collector peaked at about 900 MB, and one that has been
+  running for hours already holds about 400 MB. That is what sets the `collector` memory limit in
+  `docker/collector.yaml`; watch `docker stats` around 02:10 for the figure. An out-of-memory kill
+  leaves no `IngestRun` row at all, so check for a missing `gtfs/shapes` or `gtfs/lines` row as well
+  as a failed one. **Run it daily anyway.** The geometry does not "rarely change": the nine
+  `IngestRun` rows for 11-19 September 2026 record 44,925 shapes to the 13th, 50,293 on the 14th and
+  50,269 from the 16th - two changes in nine days, one of them 12% - and every run succeeded in 8 to
+  29 seconds. A weekly schedule would carry stale geometry for up to seven days after each change,
+  and that degrades silently: `src/lib/route/view.ts` falls back to straight stop-to-stop lines
+  wherever a shape is missing. It also stores each trip's `shapeId`, which the realtime job measures
+  vehicles against to spot detours; until it has run, the realtime job matches a trip to its shape
+  by id prefix instead, which is close but can pick between up to three variants. The same read
+  stores each route's stopping patterns (`routePattern`, one row per versioned route id) from
   `stop_times.txt`, which the route map draws from. A route without a row (the school routes the zip
   leaves out, or a new feed version before its first sync) asks AT's API for its pattern instead,
   one call per pattern, so a missed run costs API quota rather than the diagram.
+- The same job then builds the live map's route lines and saves them (the `network-lines-v1` row in
+  `setting`), with its own `gtfs/lines` `IngestRun` row. The website only sends that row on.
+  Building the lines takes over 300 MB for a few seconds, so it never happens on the website. Until
+  the job has run once, the live map shows vehicles without route lines, so when a release changes
+  that key, update the collector first and POST `/api/ingest/gtfs/shapes`, then update the website.
+  After a failed sync the stored lines are kept and there is no `gtfs/lines` row.
 - `/api/ingest/at` is idempotent: a unique index on `(tripId, stopId, scheduledAt)` upserts revised
   predictions onto the same stop visit, so overlapping runs are safe.
 - After a deploy, `npx tsx scripts/smoke-test.ts --base-url=https://<site>` visits every page and

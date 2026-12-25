@@ -11,9 +11,10 @@
 // road are set side by side (src/lib/map/shared-roads.ts).
 
 import { aggregateRows } from "@/lib/data/raw";
-import { DAY_REVALIDATE } from "@/lib/data/revalidate";
-import { getDirectoryRoutes } from "@/lib/data/routes";
-import { prisma } from "@/lib/db";
+import { HOUR_REVALIDATE } from "@/lib/data/revalidate";
+import { readDirectoryRoutes } from "@/lib/data/routes";
+import { readAllShapes } from "@/lib/data/shapes";
+import { getSetting, setSetting } from "@/lib/feed/gtfs-settings";
 import { type RouteShape, routePaths } from "@/lib/map/route-branches";
 import { dropSpurs } from "@/lib/map/route-geo";
 import { laneRuns } from "@/lib/map/shared-roads";
@@ -22,6 +23,13 @@ import { routeColour } from "@/lib/route/colour";
 import { lineName } from "@/lib/route/line-name";
 import { routeSlug } from "@/lib/route/slug";
 import type { NetworkLine } from "@/types/api";
+
+/**
+ * The `setting` row holding the built lines. Change the key when {@link NetworkLine} changes shape,
+ * so a new release never sends the browser lines it cannot read; the map then has no lines until
+ * the next nightly run.
+ */
+export const NETWORK_LINES_SETTING = "network-lines-v1";
 
 /**
  * How far from the line a bend may sit before the overlay drops it, in metres.
@@ -82,120 +90,144 @@ async function tripsPerRouteShape(): Promise<RouteShapeTrips[]> {
  * Route slugs the timetable publishes but the realtime feed never reports, so their pages would stay
  * empty. MEX's operator is outside AT's trip updates and EVNT runs only on event days; the stored GTFS
  * cannot tell either apart from a running route. A list rather than an arrival test, because the
- * underlay is cached for a day and a test run before the first train would drop every rail line.
+ * underlay is built once a night and a test run before the first train would drop every rail line.
  */
 const NO_REALTIME_SLUGS: ReadonlySet<string> = new Set(["MEX", "EVNT"]);
 
 /**
  * Every route's road paths, thinned for a whole-network overlay and tagged with its mode and line
- * colour. Cached for a day: shapes and trip metadata only change when the GTFS sync runs.
+ * colour. Building them takes hundreds of megabytes for a few seconds, so only the collector's
+ * nightly job does it ({@link storeNetworkLines}); the website reads the result.
  *
  * Feed-version republishes fold to one line per slug, its shapes becoming paths through
  * {@link routePaths}. School routes and {@link NO_REALTIME_SLUGS} draw no line; every other route with
  * a shaped trip draws whether or not it has run.
  * @returns One {@link NetworkLine} per route, buses first so rail and ferry draw on top.
  */
-export async function getNetworkLines(): Promise<NetworkLine[]> {
-  return unstable_cache(
-    async () => {
-      const [pairs, routes, shapes] = await Promise.all([
-        tripsPerRouteShape(),
-        // Current routes only: a retired line still has trip rows, and would draw
-        // over its successor on the same rails.
-        getDirectoryRoutes(),
-        // The whole collection, as the off-route step reads it: about a thousand
-        // documents, against several hundred ids in a filter.
-        prisma.shape.findMany({ select: { id: true, points: true } }),
-      ]);
-      const routeById = new Map(routes.map((r) => [r.routeId, r]));
-      const pointsById = new Map(shapes.map((s) => [s.id, s.points]));
+export async function buildNetworkLines(): Promise<NetworkLine[]> {
+  const [pairs, routes, shapes] = await Promise.all([
+    tripsPerRouteShape(),
+    // Current routes only: a retired line still has trip rows, and would draw
+    // over its successor on the same rails.
+    readDirectoryRoutes(),
+    // The whole collection, as the off-route step reads it: about a thousand
+    // documents, against several hundred ids in a filter.
+    readAllShapes(),
+  ]);
+  const routeById = new Map(routes.map((r) => [r.routeId, r]));
+  const pointsById = new Map(shapes.map((s) => [s.id, s.points]));
 
-      // Gather every stored shape per slug, only where the route's mode is known:
-      // a line the mode filter cannot place is a line the map cannot hide. The
-      // name and colour come from the version carrying the busiest shape.
-      const bySlug = new Map<string, HeldLine>();
-      for (const { _id, trips } of pairs) {
-        const route = routeById.get(_id.routeId);
-        if (route === undefined || !pointsById.has(_id.shapeId)) continue;
-        const slug = routeSlug(_id.routeId);
-        if (NO_REALTIME_SLUGS.has(slug)) continue;
-        let held = bySlug.get(slug);
-        if (held === undefined || trips > held.top) {
-          // Many long names are only the code again ("125"), which the popup already shows.
-          const name = lineName(route.mode, route.shortName) ?? route.longName;
-          held = {
-            shapes: held?.shapes ?? [],
-            top: trips,
-            name: name && name !== slug ? name : null,
-            mode: route.mode,
-            colour: routeColour(route.mode, route.colour, route.shortName),
-          };
-          bySlug.set(slug, held);
-        }
-        // Two feed versions can publish one shape; their trips add up.
-        const same = held.shapes.find((s) => s.shapeId === _id.shapeId);
-        if (same) same.trips += trips;
-        else held.shapes.push({ shapeId: _id.shapeId, trips });
-      }
-
-      /**
-       * A shape's points as `[lat, lon]`, or none when malformed. Shapes are
-       * stored `[lon, lat]` (GeoJSON order), and `points` is a Json column, so
-       * its shape is checked rather than trusted: one malformed document would
-       * otherwise cost the whole underlay.
-       * @param s - The held shape.
-       * @returns The route shape, with no points when malformed.
-       */
-      const toRouteShape = (s: HeldShape): RouteShape => {
-        const stored = pointsById.get(s.shapeId) as unknown as [number, number][] | null;
-        const points = Array.isArray(stored)
-          ? stored.map(([lon, lat]): [number, number] => [lat, lon])
-          : [];
-        return { points, trips: s.trips };
+  // Gather every stored shape per slug, only where the route's mode is known:
+  // a line the mode filter cannot place is a line the map cannot hide. The
+  // name and colour come from the version carrying the busiest shape.
+  const bySlug = new Map<string, HeldLine>();
+  for (const { _id, trips } of pairs) {
+    const route = routeById.get(_id.routeId);
+    if (route === undefined || !pointsById.has(_id.shapeId)) continue;
+    const slug = routeSlug(_id.routeId);
+    if (NO_REALTIME_SLUGS.has(slug)) continue;
+    let held = bySlug.get(slug);
+    if (held === undefined || trips > held.top) {
+      // Many long names are only the code again ("125"), which the popup already shows.
+      const name = lineName(route.mode, route.shortName) ?? route.longName;
+      held = {
+        shapes: held?.shapes ?? [],
+        top: trips,
+        name: name && name !== slug ? name : null,
+        mode: route.mode,
+        colour: routeColour(route.mode, route.colour, route.shortName),
       };
+      bySlug.set(slug, held);
+    }
+    // Two feed versions can publish one shape; their trips add up.
+    const same = held.shapes.find((s) => s.shapeId === _id.shapeId);
+    if (same) same.trips += trips;
+    else held.shapes.push({ shapeId: _id.shapeId, trips });
+  }
 
-      // Rail and ferry first, then by slug: the first route along a road decides
-      // which side of it is left, so a fixed order keeps the lanes from swapping
-      // sides between one day's build and the next.
-      const held = [...bySlug]
-        .map(([slug, h]) => ({ slug, ...h, paths: routePaths(h.shapes.map(toRouteShape)) }))
-        .filter((h) => h.paths.length > 0)
-        .sort((a, b) => MODE_ORDER[b.mode] - MODE_ORDER[a.mode] || a.slug.localeCompare(b.slug));
+  /**
+   * A shape's points as `[lat, lon]`, or none when malformed. Shapes are
+   * stored `[lon, lat]` (GeoJSON order), and `points` is a Json column, so
+   * its shape is checked rather than trusted: one malformed document would
+   * otherwise cost the whole underlay.
+   * @param s - The held shape.
+   * @returns The route shape, with no points when malformed.
+   */
+  const toRouteShape = (s: HeldShape): RouteShape => {
+    const stored = pointsById.get(s.shapeId) as [number, number][] | null;
+    const points = Array.isArray(stored)
+      ? stored.map(([lon, lat]): [number, number] => [lat, lon])
+      : [];
+    return { points, trips: s.trips };
+  };
 
-      // Lanes are found on the full-detail paths and each stretch thinned after,
-      // since two routes on one road can thin to paths a street's width apart.
-      // Each path goes in on its own, and its runs come back to its route.
-      const inputs = held.flatMap((h) =>
-        h.paths.map((points) => ({
-          colour: h.colour,
-          mode: h.mode,
-          points: dropSpurs(points, OVERVIEW_TOLERANCE_M, SPUR_REACH_M),
-        })),
-      );
-      const lanes = laneRuns(inputs, OVERVIEW_TOLERANCE_M);
-      let next = 0;
-      const lines: NetworkLine[] = held.map((h) => {
-        const runs = lanes.slice(next, next + h.paths.length).flat();
-        next += h.paths.length;
-        return {
-          slug: h.slug,
-          name: h.name,
-          mode: h.mode,
-          colour: h.colour,
-          runs: runs.map((run) => ({
-            slot: run.slot,
-            path: run.points.flatMap(([lat, lon]) => [
-              Math.round(lat * WIRE_SCALE) / WIRE_SCALE,
-              Math.round(lon * WIRE_SCALE) / WIRE_SCALE,
-            ]),
-          })),
-        };
-      });
-      return lines
-        .filter((l) => l.runs.length > 0)
-        .sort((a, b) => MODE_ORDER[a.mode] - MODE_ORDER[b.mode]);
-    },
-    ["network-lines-v16"],
-    { revalidate: DAY_REVALIDATE },
+  // Rail and ferry first, then by slug: the first route along a road decides
+  // which side of it is left, so a fixed order keeps the lanes from swapping
+  // sides between one day's build and the next.
+  const held = [...bySlug]
+    .map(([slug, h]) => ({ slug, ...h, paths: routePaths(h.shapes.map(toRouteShape)) }))
+    .filter((h) => h.paths.length > 0)
+    .sort((a, b) => MODE_ORDER[b.mode] - MODE_ORDER[a.mode] || a.slug.localeCompare(b.slug));
+
+  // Lanes are found on the full-detail paths and each stretch thinned after,
+  // since two routes on one road can thin to paths a street's width apart.
+  // Each path goes in on its own, and its runs come back to its route.
+  const inputs = held.flatMap((h) =>
+    h.paths.map((points) => ({
+      colour: h.colour,
+      mode: h.mode,
+      points: dropSpurs(points, OVERVIEW_TOLERANCE_M, SPUR_REACH_M),
+    })),
+  );
+  const lanes = laneRuns(inputs, OVERVIEW_TOLERANCE_M);
+  let next = 0;
+  const lines: NetworkLine[] = held.map((h) => {
+    const runs = lanes.slice(next, next + h.paths.length).flat();
+    next += h.paths.length;
+    return {
+      slug: h.slug,
+      name: h.name,
+      mode: h.mode,
+      colour: h.colour,
+      runs: runs.map((run) => ({
+        slot: run.slot,
+        path: run.points.flatMap(([lat, lon]) => [
+          Math.round(lat * WIRE_SCALE) / WIRE_SCALE,
+          Math.round(lon * WIRE_SCALE) / WIRE_SCALE,
+        ]),
+      })),
+    };
+  });
+  return lines
+    .filter((l) => l.runs.length > 0)
+    .sort((a, b) => MODE_ORDER[a.mode] - MODE_ORDER[b.mode]);
+}
+
+/**
+ * Build the lines and store them for the website. A build with no lines at all means the shapes or
+ * trips could not be matched, so it throws and leaves the stored ones in use.
+ * @returns How many routes were stored.
+ * @throws {Error} When there is nothing to draw, or a read or the write fails.
+ */
+export async function storeNetworkLines(): Promise<number> {
+  const lines = await buildNetworkLines();
+  if (lines.length === 0) throw new Error("no route has a line to draw");
+  await setSetting(NETWORK_LINES_SETTING, JSON.stringify(lines));
+  return lines.length;
+}
+
+/**
+ * The stored lines, as the JSON array of {@link NetworkLine} they were saved as: they go to the
+ * browser untouched, so nothing here parses them. Held for an hour, then served once more while a
+ * fresh copy is read, which also keeps the map's lines up while the database is down. An absent row is read again each time, so the first nightly
+ * run shows at once.
+ * @returns The JSON, or null before the first nightly run.
+ */
+export async function getNetworkLinesJson(): Promise<string | null> {
+  const held = await unstable_cache(
+    () => getSetting(NETWORK_LINES_SETTING),
+    [NETWORK_LINES_SETTING],
+    { revalidate: HOUR_REVALIDATE },
   )();
+  return held ?? getSetting(NETWORK_LINES_SETTING);
 }

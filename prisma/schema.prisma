@@ -200,7 +200,7 @@ model TripDelay {
 // has stopped).
 model IngestRun {
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
-  endpoint    String // "at" | "gtfs/sync" | "gtfs/shapes" | "aggregate" | "cleanup"
+  endpoint    String // "at" | "gtfs/sync" | "gtfs/shapes" | "gtfs/lines" | "aggregate" | "cleanup"
   startedAt   DateTime
   completedAt DateTime @default(now())
   success     Boolean
