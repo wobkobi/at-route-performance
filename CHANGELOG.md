@@ -32,6 +32,19 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.74.2] - 2026-12-26
+
+### Changed
+
+- Installing packages now warns or stops when two of them do not work together. A setting used to
+  hide those clashes.
+
+### Removed
+
+- Files nothing uses any more: a spare copy of one font, and three scripts that filled in figures
+  for days before the current records began on 24 December.
+- AT's two brand guide PDFs are no longer part of the project's files.
+
 ## [2.74.1] - 2026-12-26
 
 ### Fixed

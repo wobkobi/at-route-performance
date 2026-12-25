@@ -63,3 +63,6 @@ public/everything/
 
 # Local-only deployment notes (names the NAS layout)
 docs/self-host.md
+
+# AT brand PDFs, kept on this PC for reference only
+docs/brand/

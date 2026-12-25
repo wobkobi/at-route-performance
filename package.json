@@ -1,11 +1,10 @@
 {
   "name": "at-route-performance",
-  "version": "2.74.1",
+  "version": "2.74.2",
   "private": true,
   "type": "module",
   "scripts": {
     "analyze": "next experimental-analyze",
-    "backfill:trips": "tsx --env-file=.env.local scripts/backfill-trip-punctuality.ts",
     "build": "next build",
     "db:push": "prisma db push",
     "dev": "next dev",
