@@ -15,6 +15,13 @@ import { recordIngestRun } from "@/lib/feed/ingest-run";
 import { syncLeftOutPatterns, syncTimetable } from "@/lib/feed/timetable-sync";
 import { after, NextResponse } from "next/server";
 
+/** The trips of the routes AT's zip leaves out, as read from its API. */
+interface LeftOutTrips {
+  trips: TripRecord[];
+  /** Whether every such route was read. */
+  complete: boolean;
+}
+
 /**
  * Run the shapes + trip-meta sync and record the outcome. Invoked via `after`
  * so the 202 response is sent first.
@@ -24,8 +31,8 @@ import { after, NextResponse } from "next/server";
  */
 async function runShapesSync(
   startTime: number,
-): Promise<{ synced: boolean; leftOut: TripRecord[] }> {
-  let leftOut: TripRecord[] = [];
+): Promise<{ synced: boolean; leftOut: LeftOutTrips }> {
+  let leftOut: LeftOutTrips = { trips: [], complete: false };
   try {
     console.log("[SHAPES] Starting GTFS shapes + trip meta sync", {
       timestamp: new Date().toISOString(),
@@ -36,7 +43,7 @@ async function runShapesSync(
     // without fresh patterns the route pages spend an AT call each.
     const [shapesRun] = await Promise.allSettled([syncShapes()]);
     const tripMeta = await syncTripMeta();
-    leftOut = tripMeta.fromApi;
+    leftOut = { trips: tripMeta.fromApi, complete: tripMeta.failedRoutes === 0 };
     if (shapesRun.status === "rejected") throw shapesRun.reason;
     const shapes = shapesRun.value;
     console.log("[SHAPES] Complete", {
@@ -99,11 +106,11 @@ async function runNetworkLines(synced: boolean): Promise<void> {
  * failure hides or stops the other.
  * @param leftOut - The trips of the routes AT's zip leaves out.
  */
-async function runTimetableSync(leftOut: TripRecord[]): Promise<void> {
+async function runTimetableSync(leftOut: LeftOutTrips): Promise<void> {
   const startedAt = new Date();
   try {
     const result = await syncTimetable();
-    const leftOutPatterns = await syncLeftOutPatterns(leftOut);
+    const leftOutPatterns = await syncLeftOutPatterns(leftOut.trips, leftOut.complete);
     console.log("[TIMETABLE] Complete", {
       ...result,
       leftOutPatterns,

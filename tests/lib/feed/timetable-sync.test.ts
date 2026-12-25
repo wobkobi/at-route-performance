@@ -168,7 +168,7 @@ describe("syncLeftOutPatterns", () => {
       trip("t2", "S2-202", "x"),
       trip("t3", "S2-202", "x"),
     ];
-    expect(await syncLeftOutPatterns(trips)).toEqual({ stored: 1, left: 0 });
+    expect(await syncLeftOutPatterns(trips, true)).toEqual({ stored: 1, left: 0 });
     expect(fetchAll).toHaveBeenCalledTimes(1);
     expect(runCommandRaw.mock.calls[0]![0]).toMatchObject({
       update: "LeftOutPattern",
@@ -182,14 +182,22 @@ describe("syncLeftOutPatterns", () => {
     const many = Array.from({ length: LEFT_OUT_LOOKUPS + 5 }, (_, i) =>
       trip(`t${i}`, "S1", `s${i}`),
     );
-    expect(await syncLeftOutPatterns(many)).toEqual({ stored: LEFT_OUT_LOOKUPS, left: 5 });
+    expect(await syncLeftOutPatterns(many, true)).toEqual({ stored: LEFT_OUT_LOOKUPS, left: 5 });
     fetchAll.mockClear().mockRejectedValue(new AtCallHeldError("sync", "used"));
-    expect((await syncLeftOutPatterns(many)).stored).toBe(0);
+    expect((await syncLeftOutPatterns(many, true)).stored).toBe(0);
     expect(fetchAll).toHaveBeenCalledTimes(1);
   });
 
+  it("deletes ended routes only when every route was read", async () => {
+    const trips = [trip("t1", "S1", "x")];
+    await syncLeftOutPatterns(trips, false);
+    expect(patterns.deleteMany).not.toHaveBeenCalled();
+    await syncLeftOutPatterns(trips, true);
+    expect(patterns.deleteMany).toHaveBeenCalledWith({ where: { routeId: { notIn: ["S1"] } } });
+  });
+
   it("deletes nothing when the API gave no trips", async () => {
-    await syncLeftOutPatterns([]);
+    await syncLeftOutPatterns([], true);
     expect(patterns.deleteMany).not.toHaveBeenCalled();
   });
 });

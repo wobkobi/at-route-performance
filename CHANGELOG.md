@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.74.1] - 2026-12-26
+
+### Fixed
+
+- When the nightly job can only read some of the school routes, the site now remembers which stops
+  the others serve. It would have treated them as withdrawn, and stop pages could have left them out
+  until a later night filled them back in.
+
 ## [2.74.0] - 2026-12-25
 
 ### Added

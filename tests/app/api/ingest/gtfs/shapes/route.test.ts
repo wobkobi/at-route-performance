@@ -101,7 +101,7 @@ describe("POST /api/ingest/gtfs/shapes", () => {
       ["gtfs/timetable", true],
     ]);
     expect(m.syncTripMeta).toHaveBeenCalledOnce();
-    expect(m.syncLeftOutPatterns).toHaveBeenCalledWith(LEFT_OUT);
+    expect(m.syncLeftOutPatterns).toHaveBeenCalledWith(LEFT_OUT, true);
     expect(m.storeNetworkLines).not.toHaveBeenCalled();
   });
 
@@ -122,6 +122,17 @@ describe("POST /api/ingest/gtfs/shapes", () => {
       ["gtfs/lines", false],
       ["gtfs/timetable", true],
     ]);
+  });
+
+  it("says when some left-out routes could not be read", async () => {
+    m.syncTripMeta.mockResolvedValue({
+      upserted: 3,
+      fromApi: LEFT_OUT,
+      failedRoutes: 1,
+      patterns: 1,
+    });
+    await runJob();
+    expect(m.syncLeftOutPatterns).toHaveBeenCalledWith(LEFT_OUT, false);
   });
 
   it("records a failed timetable without failing the rest", async () => {

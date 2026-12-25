@@ -260,12 +260,15 @@ export async function syncTimetable(now: Date = new Date()): Promise<TimetableSy
 
 /**
  * Store which stops the left-out routes call at, one trip per stopping pattern not yet known, up
- * to {@link LEFT_OUT_LOOKUPS} a run. Patterns of routes AT no longer runs are deleted.
- * @param trips - Every trip of the left-out routes, as the nightly sync read them from the API.
+ * to {@link LEFT_OUT_LOOKUPS} a run. Patterns of routes AT no longer runs are deleted, but only when
+ * every left-out route was read: a route whose call failed has no trips either.
+ * @param trips - The trips of the left-out routes, as the nightly sync read them from the API.
+ * @param complete - Whether every left-out route was read.
  * @returns Patterns stored, and how many are still to look up.
  */
 export async function syncLeftOutPatterns(
   trips: readonly TripRecord[],
+  complete: boolean,
 ): Promise<{ stored: number; left: number }> {
   // No trips at all means the API could not be read, not that every school route has ended.
   if (trips.length === 0) return { stored: 0, left: 0 };
@@ -299,8 +302,10 @@ export async function syncLeftOutPatterns(
     }
   }
   await bulkUpsert("LeftOutPattern", ops);
-  await prisma.leftOutPattern.deleteMany({
-    where: { routeId: { notIn: [...new Set(trips.map((t) => t.routeId))] } },
-  });
+  if (complete) {
+    await prisma.leftOutPattern.deleteMany({
+      where: { routeId: { notIn: [...new Set(trips.map((t) => t.routeId))] } },
+    });
+  }
   return { stored: ops.length, left: wanted.length - ops.length };
 }
