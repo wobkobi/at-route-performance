@@ -9,6 +9,8 @@ const m = vi.hoisted(() => ({
   syncTripMeta: vi.fn(),
   storeNetworkLines: vi.fn(),
   getNetworkLinesJson: vi.fn(),
+  syncTimetable: vi.fn(),
+  syncLeftOutPatterns: vi.fn(),
   recordIngestRun: vi.fn(),
 }));
 vi.mock("next/server", async (importOriginal) => ({
@@ -32,7 +34,14 @@ vi.mock("@/lib/data", () => ({
   storeNetworkLines: m.storeNetworkLines,
   getNetworkLinesJson: m.getNetworkLinesJson,
 }));
+vi.mock("@/lib/feed/timetable-sync", () => ({
+  syncTimetable: m.syncTimetable,
+  syncLeftOutPatterns: m.syncLeftOutPatterns,
+}));
 vi.mock("@/lib/feed/ingest-run", () => ({ recordIngestRun: m.recordIngestRun }));
+
+/** Stands in for the trips of the routes AT's zip leaves out. */
+const LEFT_OUT = [{ id: "school-trip" }];
 
 /**
  * Send the request and run what it left for after the response.
@@ -50,9 +59,16 @@ beforeEach(() => {
   vi.resetAllMocks();
   m.jobs.length = 0;
   m.syncShapes.mockResolvedValue({ upserted: 2 });
-  m.syncTripMeta.mockResolvedValue({ upserted: 3, fromApi: 0, failedRoutes: 0, patterns: 1 });
+  m.syncTripMeta.mockResolvedValue({
+    upserted: 3,
+    fromApi: LEFT_OUT,
+    failedRoutes: 0,
+    patterns: 1,
+  });
   m.storeNetworkLines.mockResolvedValue(4);
   m.getNetworkLinesJson.mockResolvedValue("[]");
+  m.syncTimetable.mockResolvedValue({ outcome: "stored", trips: 5 });
+  m.syncLeftOutPatterns.mockResolvedValue({ stored: 1, left: 0 });
   for (const level of ["log", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation(() => undefined);
   }
@@ -69,18 +85,23 @@ describe("POST /api/ingest/gtfs/shapes", () => {
     });
     m.syncTripMeta.mockImplementation(() => {
       expect(running).toBe(false);
-      return Promise.resolve({ upserted: 3, fromApi: 0, failedRoutes: 0, patterns: 1 });
+      return Promise.resolve({ upserted: 3, fromApi: LEFT_OUT, failedRoutes: 0, patterns: 1 });
     });
     expect(await runJob()).toEqual([
       ["gtfs/shapes", true],
       ["gtfs/lines", true],
+      ["gtfs/timetable", true],
     ]);
   });
 
   it("still syncs the trips when the shapes fail, and keeps the stored lines", async () => {
     m.syncShapes.mockRejectedValue(new Error("timed out"));
-    expect(await runJob()).toEqual([["gtfs/shapes", false]]);
+    expect(await runJob()).toEqual([
+      ["gtfs/shapes", false],
+      ["gtfs/timetable", true],
+    ]);
     expect(m.syncTripMeta).toHaveBeenCalledOnce();
+    expect(m.syncLeftOutPatterns).toHaveBeenCalledWith(LEFT_OUT, true);
     expect(m.storeNetworkLines).not.toHaveBeenCalled();
   });
 
@@ -90,6 +111,7 @@ describe("POST /api/ingest/gtfs/shapes", () => {
     expect(await runJob()).toEqual([
       ["gtfs/shapes", false],
       ["gtfs/lines", true],
+      ["gtfs/timetable", true],
     ]);
   });
 
@@ -98,6 +120,27 @@ describe("POST /api/ingest/gtfs/shapes", () => {
     expect(await runJob()).toEqual([
       ["gtfs/shapes", true],
       ["gtfs/lines", false],
+      ["gtfs/timetable", true],
+    ]);
+  });
+
+  it("says when some left-out routes could not be read", async () => {
+    m.syncTripMeta.mockResolvedValue({
+      upserted: 3,
+      fromApi: LEFT_OUT,
+      failedRoutes: 1,
+      patterns: 1,
+    });
+    await runJob();
+    expect(m.syncLeftOutPatterns).toHaveBeenCalledWith(LEFT_OUT, false);
+  });
+
+  it("records a failed timetable without failing the rest", async () => {
+    m.syncTimetable.mockRejectedValue(new Error("GTFS zip 503"));
+    expect(await runJob()).toEqual([
+      ["gtfs/shapes", true],
+      ["gtfs/lines", true],
+      ["gtfs/timetable", false],
     ]);
   });
 });

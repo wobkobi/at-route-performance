@@ -4,6 +4,7 @@ import { cachedForRange, scheduledAtWindow } from "@/lib/data/cache";
 import { aggregateRows, dateWindow, toIso } from "@/lib/data/raw";
 import { DAY_REVALIDATE, LIVE_DAY_REVALIDATE, SIX_HOUR_REVALIDATE } from "@/lib/data/revalidate";
 import { routeIdsForSlug } from "@/lib/data/routes";
+import { readStoredTrip } from "@/lib/data/timetable";
 import { prisma } from "@/lib/db";
 import {
   isGhostDeviation,
@@ -376,8 +377,9 @@ export interface ScheduledStop {
 }
 
 /**
- * Scheduled stop sequence for a trip from the AT GTFS static feed, joined with
- * stop names and coordinates from the database. Cached for a day - the schedule
+ * Scheduled stop sequence for a trip, from the stored timetable or, for a trip it
+ * does not hold (a school route, or one since retired), from AT. Joined with stop
+ * names and coordinates from the database. Cached for a day - the schedule
  * does not change during a trip's service day. An AT failure throws out of the
  * cache rather than storing an empty schedule for the day; the trip page treats
  * it as no schedule for that request only.
@@ -392,9 +394,14 @@ export async function getTripScheduledStops(tripId: string): Promise<ScheduledSt
   }
   return unstable_cache(
     async () => {
-      const stoptimes = await fetchAll<RawStopTime>(
-        `/trips/${encodeURIComponent(tripId)}/stoptimes`,
-      );
+      const stored = await readStoredTrip(tripId);
+      const stoptimes: RawStopTime[] = stored
+        ? stored.map((c, i) => ({
+            stop_id: c.stopId,
+            stop_sequence: i + 1,
+            departure_time: c.departureTime,
+          }))
+        : await fetchAll<RawStopTime>(`/trips/${encodeURIComponent(tripId)}/stoptimes`);
       if (stoptimes.length === 0) return [];
       const ordered = stoptimes.slice().sort((a, b) => a.stop_sequence - b.stop_sequence);
       const stopIds = ordered.map((s) => s.stop_id);

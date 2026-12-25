@@ -87,7 +87,7 @@ function noticeFor(
   routeName: string | null,
 ): string | null {
   if (result.status === "unavailable") {
-    return "Could not reach AT's timetable just now.";
+    return "This stop's timetable is not available right now.";
   }
   if (result.status === "outside-feed") {
     // Generated from the live window rather than written down: AT publishes
@@ -102,11 +102,30 @@ function noticeFor(
   // The day has departures but none of them are ahead of the reader. Said as a
   // fact about the rest of today, with the whole-day chip still beside it.
   if (shown === 0) {
+    // The line under the list names the routes whose times are missing.
+    if (!routeName && result.missingRoutes?.length) return "No other route has more to come today.";
     return routeName
       ? `Nothing more is scheduled here today on route ${routeName}.`
       : "Nothing more is scheduled here today.";
   }
   return null;
+}
+
+/** The most missing routes named before the sentence only counts them. */
+const MAX_NAMED_MISSING = 6;
+
+/**
+ * Say which routes the list leaves out.
+ * @param names - The routes' short names, one or more.
+ * @returns The sentence.
+ */
+export function missingRoutesText(names: string[]): string {
+  const sorted = names.toSorted(compareRouteNumbers);
+  const which =
+    names.length > MAX_NAMED_MISSING
+      ? `${names.length} other routes`
+      : `${names.length === 1 ? "Route" : "Routes"} ${new Intl.ListFormat("en-NZ").format(sorted)}`;
+  return `${which} can also stop here, but ${names.length === 1 ? "its" : "their"} times are not available right now.`;
 }
 
 /**
@@ -181,6 +200,7 @@ export function StopSchedule({
   // rather than drawn as a column of blanks.
   const showLive =
     live !== undefined && nowSeconds !== null && departures.some((d) => live.has(d.tripId));
+  const missing = result.status === "ok" ? (result.missingRoutes ?? []) : [];
   const columns = 3 + (showPlatform ? 1 : 0) + (showLive ? 1 : 0);
 
   return (
@@ -317,6 +337,11 @@ export function StopSchedule({
             })}
           </tbody>
         </DataTable>
+      )}
+      {missing.length > 0 && (
+        <p className="text-sm text-at-muted">
+          {missingRoutesText(missing.map((id) => routeNames.get(id) ?? routeSlug(id)))}
+        </p>
       )}
     </section>
   );

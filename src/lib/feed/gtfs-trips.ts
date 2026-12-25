@@ -5,6 +5,7 @@
 // same read builds each zip route's stopping patterns, so the route page need not ask AT.
 import { groupBy } from "@/lib/collections";
 import { fetchAll } from "@/lib/feed/at-static";
+import { csvFields } from "@/lib/feed/csv";
 import { parseAgencies, type AgencyRecord } from "@/lib/feed/gtfs-agencies";
 import { readStopTimes } from "@/lib/feed/gtfs-stop-ends";
 import { patternVariants, topPatternGroups, type PatternGroup } from "@/lib/route/pattern-groups";
@@ -13,7 +14,7 @@ import type { RouteVariant } from "@/types/api";
 import { strFromU8, unzipSync, type UnzipFileInfo } from "fflate";
 
 /** AT's full GTFS feed (zip); `trips.txt` holds headsign, direction and shape per trip_id. */
-const GTFS_ZIP_URL = process.env.AT_GTFS_ZIP_URL ?? "https://gtfs.at.govt.nz/gtfs.zip";
+export const GTFS_ZIP_URL = process.env.AT_GTFS_ZIP_URL ?? "https://gtfs.at.govt.nz/gtfs.zip";
 
 /**
  * Routes fetched from the API at once. AT has no bulk trips endpoint (`/trips` is a 404), so
@@ -60,9 +61,9 @@ export interface TripRecord {
  * @param txt - The decompressed `trips.txt` contents.
  * @returns One {@link TripRecord} per row.
  */
-function parseTrips(txt: string): TripRecord[] {
+export function parseTrips(txt: string): TripRecord[] {
   const lines = txt.split(/\r?\n/);
-  const header = lines[0]?.split(",").map((h) => h.trim()) ?? [];
+  const header = csvFields(lines[0] ?? "");
   const iId = header.indexOf("trip_id");
   const iRoute = header.indexOf("route_id");
   const iHeadsign = header.indexOf("trip_headsign");
@@ -74,7 +75,8 @@ function parseTrips(txt: string): TripRecord[] {
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
-    const c = line.split(",");
+    // Some headsigns are quoted because they hold commas.
+    const c = csvFields(line);
     const id = c[iId]?.trim();
     const routeId = c[iRoute]?.trim();
     if (!id || !routeId) continue;

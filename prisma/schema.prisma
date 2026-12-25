@@ -112,6 +112,52 @@ model RoutePattern {
   @@map("routePattern")
 }
 
+// One trip of AT's published timetable with every call it makes, from the nightly
+// read of the GTFS zip (src/lib/feed/timetable-sync.ts). The lists line up, one
+// entry per call in stop order. Rows of a new timetable sit beside the old ones
+// until all are written; the `gtfs-timetable` setting names the feed in use.
+model TripTimetable {
+  id            String   @id @map("_id") // "<feed>|<trip id>"
+  feed          String // short hash of the zip it came from
+  tripId        String
+  routeId       String
+  serviceId     String
+  headsign      String?
+  directionId   Int?
+  stopIds       String[]
+  departs       Int[] // GTFS seconds; -1 where the stop has no time
+  pickups       Int[] // pickup_type: 0 when a rider can board
+  stopHeadsigns String[]
+
+  // One stop's departures on a day: the services that run, calling at its ids.
+  @@index([feed, stopIds, serviceId])
+}
+
+// The days one service of the published timetable runs, keyed like TripTimetable.
+model TimetableService {
+  id        String   @id @map("_id") // "<feed>|<service id>"
+  feed      String
+  serviceId String
+  weekdays  Int[] // 0 for Sunday to 6 for Saturday
+  start     String // YYYY-MM-DD
+  end       String
+  added     String[]
+  removed   String[]
+
+  @@index([feed])
+}
+
+// The stops on one stopping pattern of a route AT's zip leaves out (a school route),
+// looked up a few a night, so a stop page knows such a route calls there before any
+// of its buses has been recorded.
+model LeftOutPattern {
+  id      String   @id @map("_id") // "<route id>|<direction>|<shape id>"
+  routeId String
+  stopIds String[]
+
+  @@index([stopIds])
+}
+
 // One row per observed stop arrival: the scheduled vs actual time and the signed
 // deviation (deviationSec) every on-time stat is built from. `source` records how
 // it was derived ("AT_GTFSRT" with a real delay, or "AT_GTFSRT_NO_DELAY" for a
@@ -200,7 +246,7 @@ model TripDelay {
 // has stopped).
 model IngestRun {
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
-  endpoint    String // "at" | "gtfs/sync" | "gtfs/shapes" | "gtfs/lines" | "aggregate" | "cleanup"
+  endpoint    String // "at" | "gtfs/sync" | "gtfs/shapes" | "gtfs/lines" | "gtfs/timetable" | "aggregate" | "cleanup"
   startedAt   DateTime
   completedAt DateTime @default(now())
   success     Boolean

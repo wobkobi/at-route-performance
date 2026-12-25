@@ -31,15 +31,15 @@ curl.exe -X POST -H "Authorization: Bearer $env:CRON_SECRET" https://<site>/api/
 All endpoints are **POST**. The table is `JOBS` in `scripts/scheduler.ts`; change both together. The
 scheduler is copied into the image at build time, so a schedule change ships with the next image.
 
-| Job              | URL path                  | Schedule (NZ local) | Purpose                           |
-| ---------------- | ------------------------- | ------------------- | --------------------------------- |
-| Realtime ingest  | `/api/ingest/at`          | every even minute   | Capture GTFS-RT arrival events    |
-| Backup load      | `/api/ingest/backup`      | every odd minute    | Load polls saved during an outage |
-| GTFS static sync | `/api/ingest/gtfs/sync`   | daily 02:00         | Refresh routes + stops            |
-| GTFS shapes sync | `/api/ingest/gtfs/shapes` | daily 02:10         | Refresh route geometry (shapes)   |
-| Daily aggregate  | `/api/ingest/aggregate`   | daily 02:30         | Roll up DailyRouteSummary         |
-| Cleanup          | `/api/ingest/cleanup`     | daily 03:00         | Apply retention                   |
-| Cache pre-warm   | `/api/warm`               | daily 04:10         | Pre-compute the last week's days  |
+| Job              | URL path                  | Schedule (NZ local) | Purpose                            |
+| ---------------- | ------------------------- | ------------------- | ---------------------------------- |
+| Realtime ingest  | `/api/ingest/at`          | every even minute   | Capture GTFS-RT arrival events     |
+| Backup load      | `/api/ingest/backup`      | every odd minute    | Load polls saved during an outage  |
+| GTFS static sync | `/api/ingest/gtfs/sync`   | daily 02:00         | Refresh routes + stops             |
+| GTFS shapes sync | `/api/ingest/gtfs/shapes` | daily 02:10         | Refresh route shapes and timetable |
+| Daily aggregate  | `/api/ingest/aggregate`   | daily 02:30         | Roll up DailyRouteSummary          |
+| Cleanup          | `/api/ingest/cleanup`     | daily 03:00         | Apply retention                    |
+| Cache pre-warm   | `/api/warm`               | daily 04:10         | Pre-compute the last week's days   |
 
 The jobs run on **Auckland wall-clock time**, so the UTC hour they fire at moves with daylight
 saving: 02:00 NZ is 14:00 UTC in winter (NZST, UTC+12) and 13:00 UTC in summer (NZDT, UTC+13).
@@ -126,28 +126,37 @@ irreversible and the rollup reads the events the cleanup then removes.
   `?date=YYYY-MM-DD` per day (or run `scripts/backfill-aggregate.ts`), or run
   `scripts/rebuild-daily-summaries.ts` (which skips the ghost pass).
 - The shapes job downloads AT's full GTFS zip (~33 MB) and parses `shapes.txt`, so it is the
-  memory-heaviest of them: a freshly started collector peaked at about 900 MB, and one that has been
-  running for hours already holds about 400 MB. That is what sets the `collector` memory limit in
+  memory-heaviest of them: a freshly started collector peaked at about 1.1 GB, and a second run
+  straight after it at about 1.3 GB. That is what sets the `collector` memory limit in
   `docker/collector.yaml`; watch `docker stats` around 02:10 for the figure. An out-of-memory kill
-  leaves no `IngestRun` row at all, so check for a missing `gtfs/shapes` or `gtfs/lines` row as well
-  as a failed one. **Run it daily anyway.** The geometry does not "rarely change": the nine
-  `IngestRun` rows for 11-19 September 2026 record 44,925 shapes to the 13th, 50,293 on the 14th and
-  50,269 from the 16th - two changes in nine days, one of them 12% - and every run succeeded in 8 to
-  29 seconds. A weekly schedule would carry stale geometry for up to seven days after each change,
-  and that degrades silently: `src/lib/route/view.ts` falls back to straight stop-to-stop lines
-  wherever a shape is missing. It also stores each trip's `shapeId`, which the realtime job measures
-  vehicles against to spot detours; until it has run, the realtime job matches a trip to its shape
-  by id prefix instead, which is close but can pick between up to three variants. The same read
-  stores each route's stopping patterns (`routePattern`, one row per versioned route id) from
-  `stop_times.txt`, which the route map draws from. A route without a row (the school routes the zip
-  leaves out, or a new feed version before its first sync) asks AT's API for its pattern instead,
-  one call per pattern, so a missed run costs API quota rather than the diagram.
+  leaves no `IngestRun` row at all, so check for a missing `gtfs/shapes`, `gtfs/lines` or
+  `gtfs/timetable` row as well as a failed one. **Run it daily anyway.** The geometry does not
+  "rarely change": the nine `IngestRun` rows for 11-19 September 2026 record 44,925 shapes to the
+  13th, 50,293 on the 14th and 50,269 from the 16th - two changes in nine days, one of them 12% -
+  and every run succeeded in 8 to 29 seconds. A weekly schedule would carry stale geometry for up to
+  seven days after each change, and that degrades silently: `src/lib/route/view.ts` falls back to
+  straight stop-to-stop lines wherever a shape is missing. It also stores each trip's `shapeId`,
+  which the realtime job measures vehicles against to spot detours; until it has run, the realtime
+  job matches a trip to its shape by id prefix instead, which is close but can pick between up to
+  three variants. The same read stores each route's stopping patterns (`routePattern`, one row per
+  versioned route id) from `stop_times.txt`, which the route map draws from. A route without a row
+  (the school routes the zip leaves out, or a new feed version before its first sync) asks AT's API
+  for its pattern instead, one call per pattern, so a missed run costs API quota rather than the
+  diagram.
 - The same job then builds the live map's route lines and saves them (the `network-lines-v1` row in
   `setting`), with its own `gtfs/lines` `IngestRun` row. The website only sends that row on.
   Building the lines takes over 300 MB for a few seconds, so it never happens on the website. Until
   the job has run once, the live map shows vehicles without route lines, so when a release changes
   that key, update the collector first and POST `/api/ingest/gtfs/shapes`, then update the website.
   After a failed sync the stored lines are kept and there is no `gtfs/lines` row.
+- Last, the job stores AT's published timetable (`TripTimetable` and `TimetableService`, about
+  39,000 trips and 80 MB with its index), which the stop and trip pages read instead of asking AT.
+  It has its own `gtfs/timetable` `IngestRun` row. A night with no new timetable writes no trips and
+  counts 0. A new one is written beside the old, switched to by the `gtfs-timetable` setting, and
+  only then is the old one deleted, so a failed run leaves the pages on the old timetable. The job
+  creates its own indexes, so this needs no `prisma db push`. It also looks up which stops the
+  left-out school routes call at (`LeftOutPattern`), at most 100 AT calls a night until all are
+  known.
 - `/api/ingest/at` is idempotent: a unique index on `(tripId, stopId, scheduledAt)` upserts revised
   predictions onto the same stop visit, so overlapping runs are safe.
 - After a deploy, `npx tsx scripts/smoke-test.ts --base-url=https://<site>` visits every page and
@@ -166,10 +175,10 @@ caps.)
 | ----------- | --------------------------------------------------------------- | --------- |
 | `poll`      | The two-minute poll, two calls each time (1,440 a day)          | none      |
 | `retry`     | A poll trying again after AT fails or says to slow down         | 150       |
-| `sync`      | The nightly timetable jobs, an estimated 350                    | 450       |
+| `sync`      | The nightly timetable jobs, up to about 450                     | 450       |
 | `live`      | Vehicle positions, only when no poll has shared its own lately  | 200       |
 | `alerts`    | Service alerts, 576 with the site and the collector both asking | 600       |
-| `timetable` | Stop, trip and route pages' scheduled departures                | 400       |
+| `timetable` | Departures the stored timetable lacks, such as school routes    | 400       |
 
 - The live map shows the vehicles the last poll read, so it normally makes no calls.
 - Today's counts are under `atCalls` in `/api/health`. A capped count can read past its cap: the

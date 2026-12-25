@@ -785,7 +785,8 @@ async function loadStopBoard(
 ): Promise<StopBoardData> {
   const result = await getStopDepartures(scheduleStopId, serviceDate);
   const departures = result.status === "ok" ? result.departures : [];
-  const routeIds = [...new Set(departures.map((d) => d.routeId))];
+  const missing = result.status === "ok" ? (result.missingRoutes ?? []) : [];
+  const routeIds = [...new Set([...departures.map((d) => d.routeId), ...missing])];
   const nowSeconds = serviceClockNow(serviceDate);
   const soon =
     nowSeconds === null

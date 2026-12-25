@@ -75,6 +75,9 @@ export class AtCallHeldError extends Error {
 // Epoch ms until which AT is known to be refusing the key, 0 when it is not.
 let quotaOutUntil = 0;
 
+// The service day each source was last found to be past its cap.
+const spentOn = new Map<AtCallSource, string>();
+
 // This process's own counts, used when the database cannot give the shared one.
 const local = new Map<string, number>();
 
@@ -209,10 +212,19 @@ export async function atFetch(
         `the key is out of quota until ${new Date(quotaOutUntil).toISOString()}`,
       );
     }
+    // Once past the cap, the rest of the day is refused without counting: a busy day asks
+    // thousands of times, and each count is a database write.
+    const day = nzServiceDayString();
+    if (spentOn.get(source) === day) {
+      throw new AtCallHeldError(source, `the day's ${cap} calls are used`);
+    }
     const asked = await countCall(source);
     // Logged once a day, by whichever process asks for the first call past the cap.
     if (asked === cap + 1) console.warn("[AT-CALLS] Daily cap reached", { source, cap });
-    if (asked > cap) throw new AtCallHeldError(source, `the day's ${cap} calls are used`);
+    if (asked > cap) {
+      spentOn.set(source, day);
+      throw new AtCallHeldError(source, `the day's ${cap} calls are used`);
+    }
   }
 
   const res = await fetch(url, {
@@ -233,7 +245,7 @@ export async function atFetch(
 
 /**
  * Today's calls by source, for the health page. A capped source can read past its
- * cap: the calls over it were asked for but never sent.
+ * cap by a few: each process counts the first call it was refused, then stops counting.
  * @returns Source > calls asked for since 4am.
  */
 export async function atCallsToday(): Promise<Record<string, number>> {

@@ -73,14 +73,15 @@ function pickCurrentFeed(
 }
 
 /**
- * Fetch the feed version AT is currently publishing.
+ * Fetch the feed version AT is publishing for today's calendar date. The nightly sync asks at
+ * 2am, when the service day is still yesterday's but the version it stores is for the day ahead.
  * @returns The version string, or null when the endpoint lists none.
  */
 export async function fetchCurrentGtfsVersion(): Promise<string | null> {
   const page = await getJson<GtfsVersionAttr>("/versions", undefined, "sync");
   return pickCurrentVersion(
     page.data.map((d) => d.attributes),
-    nzServiceDayString(new Date()),
+    nzServiceDayString(new Date(), 0),
   );
 }
 

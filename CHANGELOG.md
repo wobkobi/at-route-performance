@@ -32,6 +32,37 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.74.1] - 2026-12-26
+
+### Fixed
+
+- When the nightly job can only read some of the school routes, the site now remembers which stops
+  the others serve. It would have treated them as withdrawn, and stop pages could have left them out
+  until a later night filled them back in.
+
+## [2.74.0] - 2026-12-25
+
+### Added
+
+- The site now keeps its own copy of AT's timetable, checked for a new version every night, so the
+  schedule on a stop page and the planned stops on a trip page no longer need to ask AT each time.
+  The site limits itself to 400 timetable lookups a day, and once those ran out every stop page went
+  without its timetable until the next day.
+- AT leaves most school routes out of the timetable it publishes. When one of those routes calls at
+  a stop, the site still asks AT about it, and if it cannot, the page shows every other departure
+  and names the route whose times are missing.
+
+### Changed
+
+- When a stop's timetable is missing, the page says it is not available right now. It used to say AT
+  could not be reached, when the usual cause was the site's own daily limit.
+- Lookups refused because the daily limit has run out are no longer counted as if they were made.
+
+### Fixed
+
+- Trips whose destination name contains a comma, such as some on route 72C, are now stored with the
+  full name, direction and line on the map.
+
 ## [2.73.2] - 2026-12-25
 
 ### Fixed

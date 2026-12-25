@@ -62,6 +62,18 @@ describe("atFetch", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("stops counting a source past its cap until the next service day", async () => {
+    const { atFetch, DAILY_CAPS } = await load();
+    countIs(DAILY_CAPS.timetable! + 1);
+    await expect(atFetch(URL, "timetable")).rejects.toThrow(/calls are used/);
+    await expect(atFetch(URL, "timetable")).rejects.toThrow(/calls are used/);
+    expect(runCommandRaw).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(Date.parse("2026-12-25T00:00:00Z"));
+    countIs(1);
+    await atFetch(URL, "timetable");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("never holds a poll, whatever the count", async () => {
     const { atFetch } = await load();
     countIs(1_000_000);
