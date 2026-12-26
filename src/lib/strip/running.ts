@@ -1,8 +1,8 @@
 // Which of a route's versions ran, or are still due, on one day, so the route diagram can leave out
 // the ones with nothing to show: S-C on a holiday timetable runs from Pukekohe and never Manukau.
-import type { RouteStrip, StripInput } from "@/lib/strip/route-strip";
 import type { StopSplitRow } from "@/lib/strip/stop-split";
 import { splitStopFigures, type SplitContext } from "@/lib/strip/stop-split";
+import type { RouteStrip, StripInput } from "@/lib/strip/types";
 
 /** The first and last stop of a trip timetabled for the day, as raw stop ids. */
 export type TripEnds = readonly [first: string, last: string];

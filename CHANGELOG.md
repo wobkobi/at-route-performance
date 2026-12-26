@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.77.2] - 2026-12-27
+
+### Changed
+
+- Split the code behind the line diagram into smaller files, so it is easier to work on. Nothing on
+  the site looks or works differently.
+
 ## [2.77.1] - 2026-12-27
 
 ### Changed

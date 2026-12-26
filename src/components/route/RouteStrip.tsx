@@ -2,7 +2,7 @@
 // src/components/route/RouteStrip.tsx
 // The route diagram as a strip map: one line down the page carrying both directions, each stop a
 // ring split between them, with its name and a figure column per direction beside it. The line
-// and rings are one svg behind each column, drawn 1:1 from lib/strip/route-strip.ts; the names and
+// and rings are one svg behind each column, drawn 1:1 from lib/strip/geometry.ts; the names and
 // figures are the rows of a list on the same 32px pitch, so CSS wraps or cuts a name to fit and
 // the figure columns size to their widest figure.
 
@@ -17,20 +17,18 @@ import { midSentence } from "@/lib/format";
 import { stopHref } from "@/lib/page/hrefs";
 import { useUrlParam } from "@/lib/page/use-url-param";
 import { DETOUR_STROKE, ROUTE_LINE_STROKE } from "@/lib/route/colour";
+import { bypassSpan, layoutStrip, pickBreaks } from "@/lib/strip/geometry";
 import type { StripMarks } from "@/lib/strip/marks";
+import type { StopSplit } from "@/lib/strip/stop-split";
 import {
   BYPASS_OFF,
-  bypassSpan,
-  layoutStrip,
-  pickBreaks,
   STRIP_LANE,
   STRIP_ROW,
   type SegmentMark,
   type StripColumn,
   type RouteStrip as StripData,
   type StripSide,
-} from "@/lib/strip/route-strip";
-import type { StopSplit } from "@/lib/strip/stop-split";
+} from "@/lib/strip/types";
 import { stripView, type HalfTone, type StripView } from "@/lib/strip/view";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";

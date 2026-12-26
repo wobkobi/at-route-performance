@@ -1,8 +1,9 @@
 // tests/lib/strip/view.test.ts
 import { UNKNOWN_VALUE } from "@/lib/format";
 import { stripMarks, type DayClosure } from "@/lib/strip/marks";
-import { buildStrip, type RouteStrip } from "@/lib/strip/route-strip";
+import { buildStrip } from "@/lib/strip/route-strip";
 import type { StopSplit } from "@/lib/strip/stop-split";
+import type { RouteStrip } from "@/lib/strip/types";
 import { stripView } from "@/lib/strip/view";
 import type { RouteVariant } from "@/types/api";
 import { describe, expect, it } from "vitest";

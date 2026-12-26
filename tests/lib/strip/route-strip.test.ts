@@ -1,18 +1,14 @@
 // tests/lib/strip/route-strip.test.ts
+import { layoutStrip, pickBreaks, stripSegments } from "@/lib/strip/geometry";
+import { mergeOrder } from "@/lib/strip/order";
+import { buildStrip, closedRuns, rowFigure } from "@/lib/strip/route-strip";
 import {
-  buildStrip,
-  closedRuns,
-  layoutStrip,
-  mergeOrder,
-  pickBreaks,
-  rowFigure,
   STRIP_LANE,
   STRIP_ROW,
-  stripSegments,
   type RouteStrip,
   type StripRow,
   type StripSegment,
-} from "@/lib/strip/route-strip";
+} from "@/lib/strip/types";
 import type { RouteVariant } from "@/types/api";
 import { describe, expect, it } from "vitest";
 import rawViews from "../fixtures/route-views.json";
