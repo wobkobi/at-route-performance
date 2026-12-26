@@ -32,6 +32,18 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.76.0] - 2026-12-27
+
+### Added
+
+- Tapping a road on the live map now lists every route that runs along it. It used to list only a
+  few of them on a busy road.
+
+### Changed
+
+- The pointer showing which way a vehicle is heading is bigger, on every map.
+- Route lines on the live map are thinner when you zoom in.
+
 ## [2.75.0] - 2026-12-27
 
 ### Added

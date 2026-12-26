@@ -14,15 +14,17 @@ import { glyphFor } from "@/components/ModeIcon";
 import { cn } from "@/lib/cn";
 import type { LiveMapVehicle } from "@/lib/live-routes";
 import { coreBounds } from "@/lib/map/frame";
-import { lanePolylineClass, laneRings, type LanePolylineClass } from "@/lib/map/lane-polyline";
+import { lanePolylineClass, type LanePolylineClass } from "@/lib/map/lane-polyline";
 import { currentPositions, newestSeenAt, stalenessNote } from "@/lib/map/live-staleness";
 import { nearbyFrame } from "@/lib/map/near-frame";
 import { trackReaderMoves, type ReaderMoves } from "@/lib/map/reader-moved";
-import { shiftPixels } from "@/lib/map/shared-roads";
-import { MAP_BUTTON, bandColours, bandTextColours, cssVar, escapeHtml } from "@/lib/map/style";
+import { BASE_ZOOM, drawRoads } from "@/lib/map/road-layer";
+import { MAP_BUTTON, bandColours, bandTextColours, cssVar } from "@/lib/map/style";
 import { AUCKLAND_CENTRE, MAP_POLL_MS, createBaseMap } from "@/lib/map/tiles";
 import { usePopupLinkRouting, viewOf } from "@/lib/map/use-popup-links";
 import {
+  DOT_ICON_ZOOM,
+  ICON_ZOOM,
   readGlyphs,
   vehicleDotIcon,
   vehicleIcon,
@@ -32,7 +34,6 @@ import { instantWheelZoom } from "@/lib/map/wheel";
 import type { Mode } from "@/lib/mode";
 import type { ReadingBand } from "@/lib/on-time";
 import { operatorOf, type Operator } from "@/lib/operators";
-import { routeHref } from "@/lib/page/hrefs";
 import { PALETTE } from "@/lib/palette";
 import { vehicleStatus } from "@/lib/vehicle/status";
 import { startVisiblePoll } from "@/lib/visible-poll";
@@ -63,42 +64,6 @@ const AGE_TICK_MS = 60_000;
 /** Closest a located reader is framed, so a dot beside them does not fill the screen. */
 const NEAR_MAX_ZOOM = 16;
 
-/** The zoom the map opens at, where road paths draw at their base weight. */
-const BASE_ZOOM = 11;
-
-/**
- * From this zoom the dots become the route maps' vehicle marker: the mode's icon
- * in a delay-coloured ring, with a heading chevron. That makes them DOM markers,
- * so only the vehicles in view are drawn: at street level a screen holds a few
- * dozen, where the whole region's thousand would stall the page.
- */
-const ICON_ZOOM = 15;
-
-/**
- * From this zoom up to {@link ICON_ZOOM} the canvas dots become bigger filled
- * dots with the mode's glyph in white. They are DOM markers too, drawn as they
- * come into view; a suburb's view holds a few hundred at most, where the whole
- * region's thousand stay on the canvas as plain dots.
- */
-const DOT_ICON_ZOOM = 13;
-
-/**
- * A road path's stroke at a zoom. Rail and ferry lines are few and long, so they
- * carry more weight than the bus roads, which overlap and stay hairlines at the
- * whole-region view. Zoomed in, the roads spread apart, so every path thickens
- * by a third of its base weight per level and firms up, capped at street level;
- * zoomed out past the opening view they stay at base.
- * @param mode - The route's mode.
- * @param zoom - The map's zoom.
- * @param hover - Whether the pointer is on the path, which draws it bold.
- * @returns Stroke weight and opacity.
- */
-function lineStyle(mode: Mode, zoom: number, hover = false): { weight: number; opacity: number } {
-  const levels = Math.min(Math.max(zoom - BASE_ZOOM, 0), 6);
-  const weight = (mode === "BUS" ? 1.5 : 2.5) * (1 + levels / 3);
-  return hover ? { weight: weight + 2, opacity: 0.9 } : { weight, opacity: 0.4 + levels * 0.05 };
-}
-
 /**
  * A vehicle's popup, in the layout the route maps use.
  * @param v - The vehicle.
@@ -117,34 +82,6 @@ function popupHtml(v: LiveMapVehicle, detail: string, operators: readonly Operat
     detail,
     operator: operatorOf(v.operatorCode, operators),
   });
-}
-
-/**
- * A tapped road's popup: every route drawn within reach of the tap, nearest
- * first, each with its colour, name and how many of the dots are on it, so a
- * reader can pick one route out of a shared road.
- * @param hits - The routes under the tap.
- * @param vehicles - The last poll's vehicles, or null before the first lands.
- * @returns Popup HTML.
- */
-function linePopupHtml(
-  hits: readonly NetworkLine[],
-  vehicles: readonly LiveMapVehicle[] | null,
-): string {
-  const rows = hits.map((line) => {
-    const running = vehicles?.filter((v) => v.slug === line.slug).length ?? 0;
-    const count =
-      vehicles === null ? "" : ` &middot; ${running === 0 ? "none" : running} on a trip`;
-    // A square of the line's own colour, so a reader can match the row to the road.
-    const swatch = `<span style="display:inline-block;width:0.6rem;height:0.6rem;margin-right:0.35rem;background:${escapeHtml(line.colour)}"></span>`;
-    return (
-      `${swatch}<a href="${escapeHtml(routeHref(line.slug))}"><strong>Route ${escapeHtml(line.slug)}</strong></a>` +
-      (line.name ? ` ${escapeHtml(line.name)}` : "") +
-      count
-    );
-  });
-  const heading = hits.length > 1 ? `${hits.length} routes here<br>` : "";
-  return heading + rows.join("<br>");
 }
 
 /**
@@ -412,153 +349,20 @@ export default function LiveMap({
     const { L, map, lineLayer, renderer, Lane } = m;
     lineLayer.clearLayers();
     if (!showLines) return;
-    // One polyline per stretch, keyed back to its route so a hover lights the
-    // whole route and a tap can name it.
-    const drawn: { path: Leaflet.Polyline; line: NetworkLine }[] = [];
-    // The routes drawn bold, read by each path's stroke at every redraw so a zoom
-    // keeps them bold, and by a move so it only restyles the ones that change.
-    let lit = new Set<string>();
-    /**
-     * Pixels between neighbouring lanes at a zoom: a bus line's width plus a
-     * pixel, so lanes stay side by side however far in the reader is.
-     * @param zoom - The map's zoom.
-     * @returns The spacing in pixels.
-     */
-    const spacingAt = (zoom: number): number => lineStyle("BUS", zoom).weight + 1;
-    /**
-     * Light every stretch of the given routes and put the rest back.
-     * @param slugs - The routes under the pointer.
-     */
-    const light = (slugs: Set<string>): void => {
-      const zoom = map.getZoom();
-      for (const d of drawn) {
-        const on = slugs.has(d.line.slug);
-        if (on !== lit.has(d.line.slug)) d.path.setStyle(lineStyle(d.line.mode, zoom, on));
-      }
-      lit = slugs;
-    };
-    /**
-     * Every route drawn within reach of a point, nearest first. A shared road
-     * hides all but the top line from the canvas's own hit test, so each stretch
-     * near the point is measured here instead.
-     * @param at - The point, in layer pixels.
-     * @returns The routes' slugs with their distances, nearest first.
-     */
-    const within = (at: Leaflet.Point): [string, number][] => {
-      const reach = 6 + lineStyle("BUS", map.getZoom()).weight;
-      const near = L.bounds(at.subtract([reach, reach]), at.add([reach, reach]));
-      const nearest = new Map<string, number>();
-      for (const d of drawn) {
-        // Measured on the projected points, which already sit in their lane.
-        const drawnAt = laneRings(d.path);
-        if (!drawnAt?.box.intersects(near)) continue;
-        const pts = drawnAt.ring;
-        let best = Infinity;
-        for (let i = 0; i + 1 < pts.length; i++) {
-          const a = pts[i] as Leaflet.Point;
-          const b = pts[i + 1] as Leaflet.Point;
-          best = Math.min(best, L.LineUtil.pointToSegmentDistance(at, a, b));
-        }
-        if (best <= reach && best < (nearest.get(d.line.slug) ?? Infinity)) {
-          nearest.set(d.line.slug, best);
-        }
-      }
-      return [...nearest].sort((a, b) => a[1] - b[1]);
-    };
-    // One measure per frame however fast the pointer moves. The hover is heard on
-    // the map rather than on each path: the canvas only reports the topmost path
-    // under the pointer, so a path's own mouseout fired whenever the pointer
-    // crossed onto a neighbour or left a hairline by a pixel, and the lit routes
-    // flickered. Measuring every move against within() lights exactly the
-    // routes in reach and clears them once none are.
-    let frame = 0;
-    /**
-     * Light every route within reach of the pointer, or none.
-     * @param e - The pointer over the map.
-     */
-    const hover = (e: Leaflet.LeafletMouseEvent): void => {
-      const at = e.layerPoint;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => light(new Set(within(at).map(([slug]) => slug))));
-    };
-    /** Put every lit route back once the pointer leaves the map. */
-    const leave = (): void => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => light(new Set()));
-    };
-    /**
-     * Open a popup naming every route drawn within reach of a tap.
-     * @param e - The tap on a line.
-     */
-    const pick = (e: Leaflet.LeafletMouseEvent): void => {
-      const hits = within(e.layerPoint)
-        .map(([slug]) => lines.find((l) => l.slug === slug))
-        .filter((l): l is NetworkLine => l !== undefined);
-      if (hits.length === 0) return;
-      // Built on the tap, so the counts read the latest poll.
-      L.popup()
-        .setLatLng(e.latlng)
-        .setContent(linePopupHtml(hits, vehiclesRef.current))
-        .openOn(map);
-    };
-    // Walked from the top of the draw order down, since each path is sent to the
-    // back as it lands: the list comes buses first, and they must end up lowest.
-    for (const line of [...lines].reverse()) {
-      if (!modes.has(line.mode)) continue;
-      if (route !== null && line.slug !== route) continue;
-      for (const run of line.runs) {
-        const at: Leaflet.LatLng[] = [];
-        for (let i = 0; i + 1 < run.path.length; i += 2) {
-          const lat = run.path[i];
-          const lon = run.path[i + 1];
-          if (lat === undefined || lon === undefined) continue;
-          at.push(L.latLng(lat, lon));
-        }
-        if (at.length < 2) continue;
-        // A route shown alone keeps to the road's centre: its slots make room for
-        // routes that are not drawn, and stepped between them at every junction.
-        const slot = route === null ? run.slot : 0;
-        // The left-of-travel directions do not change with zoom, so they are
-        // found once here: shiftPixels at distance 1 moves each point by its own.
-        let dir: [number, number][] | null = null;
-        if (slot !== 0) {
-          const px = at.map((ll): [number, number] => {
-            const p = map.project(ll, 0);
-            return [p.x, p.y];
-          });
-          dir = shiftPixels(px, 1).map(([x, y], i): [number, number] => {
-            const [bx, by] = px[i] as [number, number];
-            return [x - bx, y - by];
-          });
-        }
-        const path = new Lane(at, {
-          renderer,
-          color: line.colour,
-          dir,
-          slot,
-          /**
-           * The route's stroke, bold while it is lit.
-           * @param zoom - The map's zoom.
-           * @returns Stroke weight and opacity.
-           */
-          strokeAt: (zoom) => lineStyle(line.mode, zoom, lit.has(line.slug)),
-          spacingAt,
-        });
-        path.on("click", pick);
-        path.addTo(lineLayer).bringToBack();
-        drawn.push({ path, line });
-      }
-    }
-    map.on("mousemove", hover);
-    // The container's own leave, not the map's mouseout: Leaflet also fires
-    // mouseout on the map whenever the pointer leaves a canvas path.
-    const box = map.getContainer();
-    box.addEventListener("mouseleave", leave);
-    return () => {
-      cancelAnimationFrame(frame);
-      map.off("mousemove", hover);
-      box.removeEventListener("mouseleave", leave);
-    };
+    return drawRoads({
+      L,
+      map,
+      layer: lineLayer,
+      renderer,
+      Lane,
+      lines: lines.filter((l) => modes.has(l.mode) && (route === null || l.slug === route)),
+      centred: route !== null,
+      /**
+       * The latest poll's vehicles, for a tapped road's counts.
+       * @returns The vehicles, or null before the first poll lands.
+       */
+      vehicles: () => vehiclesRef.current,
+    });
   }, [lines, modes, ready, showLines, route]);
 
   // Redraw on each poll, on a mode change and on a toggle. An open popup closes
