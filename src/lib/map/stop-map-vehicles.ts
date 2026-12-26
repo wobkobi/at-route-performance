@@ -3,7 +3,6 @@
 
 import { glyphFor } from "@/components/ModeIcon";
 import type { MapState, ShownVehicle, VehicleLabels, VehicleTier } from "@/lib/map/stop-map-state";
-import { bandTextColours } from "@/lib/map/style";
 import {
   DOT_ICON_ZOOM,
   ICON_ZOOM,
@@ -110,8 +109,7 @@ export function syncVehicles(
             focus,
           })
         : vehicleDotIcon(L, {
-            // The dark early green, as on the live map: white reads on it.
-            fill: status.band === "early" ? bandTextColours().early : colours[status.band],
+            fill: colours[status.band],
             glyph: tier === "glyphDot" ? glyph : null,
             glyphFill: "#fff",
             size: tier === "glyphDot" ? 26 : 12,

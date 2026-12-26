@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.78.1] - 2026-12-27
+
+### Fixed
+
+- Early buses, trains and ferries on the maps now have the same dark green ring as the key and the
+  stops. They used to be a bright lime that matched nothing else.
+
 ## [2.78.0] - 2026-12-27
 
 ### Added

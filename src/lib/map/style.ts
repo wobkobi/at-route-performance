@@ -33,31 +33,18 @@ export function escapeHtml(s: string): string {
 }
 
 /**
- * A live vehicle's mark colour for each reading band. Dots and rings are filled
- * marks, so early takes the bright green the site's other filled marks use (the
- * darker green is for text and thin lines); no reading stays muted so it never
- * reads as on time. The palette backs each token for a page whose stylesheet has
- * not applied.
+ * A live vehicle's mark colour for each reading band, for rings and dots alike.
+ * Early takes the darker green the map's key and the rest of the site use: the
+ * bright one holds a white glyph at only 2.1:1, the dark one at 5.3:1. No reading
+ * stays muted so it never reads as on time. The palette backs each token for a
+ * page whose stylesheet has not applied.
  * @returns Colour per band.
  */
 export function bandColours(): Record<ReadingBand, string> {
   return {
     late: cssVar("--color-at-late") || PALETTE.late,
-    early: cssVar("--color-at-early") || PALETTE.early,
+    early: cssVar("--color-at-early-strong") || PALETTE["early-strong"],
     ontime: cssVar("--color-at-ontime") || PALETTE.ontime,
     none: cssVar("--color-at-muted") || PALETTE.muted,
-  };
-}
-
-/**
- * A reading band's colour for text, or for a fill that carries a white glyph.
- * The same as {@link bandColours} but for early, whose bright green is too pale
- * for either and takes the darker green the site's early text uses.
- * @returns Colour per band.
- */
-export function bandTextColours(): Record<ReadingBand, string> {
-  return {
-    ...bandColours(),
-    early: cssVar("--color-at-early-strong") || PALETTE["early-strong"],
   };
 }

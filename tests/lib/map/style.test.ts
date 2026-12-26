@@ -1,7 +1,7 @@
 // tests/lib/map/style.test.ts
 // The maps' colour reads and popup escaping. Tests run in node, so the document
 // and its computed style are stubbed per test.
-import { bandColours, bandTextColours, cssVar, escapeHtml } from "@/lib/map/style";
+import { bandColours, cssVar, escapeHtml } from "@/lib/map/style";
 import { PALETTE } from "@/lib/palette";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -35,7 +35,7 @@ describe("bandColours", () => {
   it("reads each band's token", () => {
     stubTokens({
       "--color-at-late": "#111",
-      "--color-at-early": "#222",
+      "--color-at-early-strong": "#222",
       "--color-at-ontime": "#333",
       "--color-at-muted": "#444",
     });
@@ -46,17 +46,10 @@ describe("bandColours", () => {
     stubTokens({});
     expect(bandColours()).toEqual({
       late: PALETTE.late,
-      early: PALETTE.early,
+      early: PALETTE["early-strong"],
       ontime: PALETTE.ontime,
       none: PALETTE.muted,
     });
-  });
-});
-
-describe("bandTextColours", () => {
-  it("swaps only early for the darker green", () => {
-    stubTokens({});
-    expect(bandTextColours()).toEqual({ ...bandColours(), early: PALETTE["early-strong"] });
   });
 });
 

@@ -19,7 +19,7 @@ import { currentPositions, newestSeenAt, stalenessNote } from "@/lib/map/live-st
 import { nearbyFrame } from "@/lib/map/near-frame";
 import { trackReaderMoves, type ReaderMoves } from "@/lib/map/reader-moved";
 import { BASE_ZOOM, drawRoads } from "@/lib/map/road-layer";
-import { MAP_BUTTON, bandColours, bandTextColours, cssVar } from "@/lib/map/style";
+import { MAP_BUTTON, bandColours, cssVar } from "@/lib/map/style";
 import { AUCKLAND_CENTRE, MAP_POLL_MS, createBaseMap } from "@/lib/map/tiles";
 import { usePopupLinkRouting, viewOf } from "@/lib/map/use-popup-links";
 import {
@@ -373,10 +373,6 @@ export default function LiveMap({
     if (!m || !vehicles) return;
     const { L, map, layer, renderer } = m;
     const colour = bandColours();
-    const bandText = bandTextColours();
-    // Dots in the dark early green, as the map's key shows them: the bright one
-    // takes a white glyph at only 2.1:1, the dark one at 5.3:1.
-    const dotFill = { ...colour, early: bandText.early };
     const glyphs = readGlyphs(glyphRef.current);
     const shown = vehicles.filter(
       (v) => modes.has(v.mode) && v.stored && (route === null || v.slug === route),
@@ -411,7 +407,7 @@ export default function LiveMap({
             radius: v.mode === "BUS" ? 4 : 6,
             weight: 1,
             color: PALETTE.surface,
-            fillColor: dotFill[status.band],
+            fillColor: colour[status.band],
             fillOpacity: 0.9,
           })
             .bindPopup(() => popupHtml(v, status.detail, operatorsRef.current))
@@ -429,7 +425,7 @@ export default function LiveMap({
                 bearing: v.bearing,
               })
             : vehicleDotIcon(L, {
-                fill: dotFill[status.band],
+                fill: colour[status.band],
                 glyph,
                 glyphFill: "#fff",
                 size: v.mode === "BUS" ? 26 : 30,
