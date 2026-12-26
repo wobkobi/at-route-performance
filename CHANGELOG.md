@@ -32,6 +32,20 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.77.0] - 2026-12-27
+
+### Added
+
+- The map on a stop's page now works like a small live map. Tap a line to see which routes run along
+  it, and see the buses, trains and ferries on those routes as they move.
+
+### Changed
+
+- On that map, routes with an AT colour of their own keep it and the rest are grey, so the stops
+  stand out from the lines.
+- The arrows showing which way a route runs are now solid arrowheads, all the same width, with fewer
+  of them when you zoom in.
+
 ## [2.76.0] - 2026-12-27
 
 ### Added

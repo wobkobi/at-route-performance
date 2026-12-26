@@ -58,6 +58,24 @@ export function routeColour(
   return brandColour(colour, shortName) ?? MODE_ICON_HEX[modeOrBus(mode)];
 }
 
+/** The grey of a route with no brand colour on a stop's map: clear of the tiles, quieter than the stops. */
+const PLAIN_LINE_HEX = "#6b7b8a";
+
+/**
+ * A route's line on a stop's own map: its AT brand colour, or grey when it has
+ * none. The mode colour of a plain bus is the blue of an on-time stop, so in that
+ * colour the stops on the line would sink into it.
+ * @param colour - The route's stored colour.
+ * @param shortName - Its short name.
+ * @returns `#rrggbb`.
+ */
+export function stopMapColour(
+  colour: string | null | undefined,
+  shortName?: string | null,
+): string {
+  return brandColour(colour, shortName) ?? PLAIN_LINE_HEX;
+}
+
 /**
  * The line a single route is drawn along (route and stop maps, the route strip,
  * the trip line): Shore for every route, so the delay colours of the stops on it

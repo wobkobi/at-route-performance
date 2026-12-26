@@ -1,14 +1,18 @@
 // The route lines and nearby stops drawn around a stop on its own page. Read
 // from the database alone, so it costs no calls to AT.
 import { cachedForRange, scheduledAtWindow } from "@/lib/data/cache";
+import { NO_REALTIME_SLUGS, inDrawOrder, lineLabel, wireRuns } from "@/lib/data/network-lines";
 import { aggregateRows } from "@/lib/data/raw";
 import { DAY_REVALIDATE } from "@/lib/data/revalidate";
-import { getRouteNames } from "@/lib/data/routes";
+import { getDirectoryRoutes, getRouteNames } from "@/lib/data/routes";
 import { prisma } from "@/lib/db";
 import { realDeviationMatchFor, scoreLastStopStage } from "@/lib/deviation";
 import { M_PER_DEG } from "@/lib/geo/distance";
+import { laneRuns } from "@/lib/map/shared-roads";
 import { unstable_cache } from "@/lib/mem-cache";
 import { onTimePerEventSum } from "@/lib/on-time";
+import { stopMapColour } from "@/lib/route/colour";
+import { compareRouteNumbers, routeSlug } from "@/lib/route/slug";
 import { STATION_PREFIX, isLegacyStationId } from "@/lib/stop/station";
 import {
   NEARBY_M,
@@ -19,7 +23,11 @@ import {
   nearestStops,
 } from "@/lib/stop/surroundings";
 import { type DateRange, padScanRange, serviceDatesInRange } from "@/lib/time/service-day";
+import type { NetworkLine } from "@/types/api";
 import { createHash } from "node:crypto";
+
+/** How far a drawn line may stray from its path when thinned, in metres. */
+const LINE_TOLERANCE_M = 2;
 
 /** A nearby stop with what its popup says about it on any day. */
 export interface NearbyStopInfo extends NearbyStop {
@@ -29,8 +37,8 @@ export interface NearbyStopInfo extends NearbyStop {
 
 /** What the stop page's map draws around the stop. */
 export interface StopSurroundings {
-  /** Each line calling here, end to end, as `[lat, lon]` in travel order. */
-  lines: [number, number][][];
+  /** Each route calling here, end to end in travel order, in lanes on the roads they share. */
+  lines: NetworkLine[];
   /** The names of the routes those lines belong to, in number order. */
   routes: string[];
   /** Other stops within a short walk, nearest first. */
@@ -101,10 +109,12 @@ export async function getStopSurroundings(
       });
 
       const served = new Set(patterns.flatMap((p) => p.variants.flatMap((v) => v.stopIds)));
-      const shapeRoutes = new Map<string, string>();
+      const shapeRoutes = new Map<string, Set<string>>();
       for (const { id: routeId, variants } of patterns) {
         for (const v of variants) {
-          if (v.shapeId && v.stopIds.some((s) => own.has(s))) shapeRoutes.set(v.shapeId, routeId);
+          if (!v.shapeId || !v.stopIds.some((s) => own.has(s))) continue;
+          const on = shapeRoutes.get(v.shapeId) ?? new Set();
+          shapeRoutes.set(v.shapeId, on.add(routeId));
         }
       }
       const shapes =
@@ -115,7 +125,10 @@ export async function getStopSurroundings(
             })
           : [];
 
-      const lines: [number, number][][] = [];
+      // Each route's shapes gathered under its slug, so two feed versions of one
+      // route draw as one line.
+      const directory = new Map((await getDirectoryRoutes()).map((r) => [r.routeId, r]));
+      const bySlug = new Map<string, Omit<NetworkLine, "runs"> & { paths: [number, number][][] }>();
       const drawn = new Set<string>();
       for (const shape of shapes) {
         // Shapes are stored `[lon, lat]` (GeoJSON order); a map wants `[lat, lon]`.
@@ -123,9 +136,37 @@ export async function getStopSurroundings(
           ([x, y]): [number, number] => [y, x],
         );
         if (points.length < 2) continue;
-        lines.push(points);
-        drawn.add(shapeRoutes.get(shape.id)!);
+        for (const routeId of shapeRoutes.get(shape.id) ?? []) {
+          const route = directory.get(routeId);
+          if (!route) continue;
+          const slug = routeSlug(routeId);
+          if (NO_REALTIME_SLUGS.has(slug)) continue;
+          const held = bySlug.get(slug) ?? {
+            slug,
+            ...lineLabel(route),
+            colour: stopMapColour(route.colour, route.shortName),
+            paths: [],
+          };
+          held.paths.push(points);
+          bySlug.set(slug, held);
+          drawn.add(routeId);
+        }
       }
+      // In number order, since the first route along a road decides which side of
+      // it is left, and the lanes should not swap sides from one day to the next.
+      const held = [...bySlug.values()].sort((a, b) => compareRouteNumbers(a.slug, b.slug));
+      const lanes = laneRuns(
+        held.flatMap((h) => h.paths.map((points) => ({ colour: h.colour, mode: h.mode, points }))),
+        LINE_TOLERANCE_M,
+      );
+      let next = 0;
+      const lines = inDrawOrder(
+        held.map(({ paths, ...line }): NetworkLine => {
+          const runs = lanes.slice(next, next + paths.length).flat();
+          next += paths.length;
+          return { ...line, runs: wireRuns(runs) };
+        }),
+      );
       const nearest = nearestStops(
         around.filter((s) => own.has(s.id) || served.has(s.id)),
         [lat, lon],
@@ -172,7 +213,7 @@ export async function getStopSurroundings(
         }),
       };
     },
-    ["stop-surroundings-v5", id],
+    ["stop-surroundings-v9", id],
     { revalidate: DAY_REVALIDATE },
   )();
 }

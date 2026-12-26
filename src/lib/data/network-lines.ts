@@ -12,12 +12,12 @@
 
 import { aggregateRows } from "@/lib/data/raw";
 import { HOUR_REVALIDATE } from "@/lib/data/revalidate";
-import { readDirectoryRoutes } from "@/lib/data/routes";
+import { type DirectoryRoute, readDirectoryRoutes } from "@/lib/data/routes";
 import { readAllShapes } from "@/lib/data/shapes";
 import { getSetting, setSetting } from "@/lib/feed/gtfs-settings";
 import { type RouteShape, routePaths } from "@/lib/map/route-branches";
 import { dropSpurs } from "@/lib/map/route-geo";
-import { laneRuns } from "@/lib/map/shared-roads";
+import { type LaneRun, laneRuns } from "@/lib/map/shared-roads";
 import { unstable_cache } from "@/lib/mem-cache";
 import { routeColour } from "@/lib/route/colour";
 import { lineName } from "@/lib/route/line-name";
@@ -48,6 +48,45 @@ const WIRE_SCALE = 1e5;
 
 /** Draw order, bottom first: the many bus roads under the few rail and ferry lines. */
 const MODE_ORDER: Record<NetworkLine["mode"], number> = { BUS: 0, FERRY: 1, TRAIN: 2 };
+
+/**
+ * What a map says of a route's line: its name, mode and colour.
+ * @param route - The route, off the directory.
+ * @returns The fields a {@link NetworkLine} takes from it.
+ */
+export function lineLabel(route: DirectoryRoute): Pick<NetworkLine, "name" | "mode" | "colour"> {
+  // Many long names are only the code again ("125"), which the popup already shows.
+  const name = lineName(route.mode, route.shortName) ?? route.longName;
+  return {
+    name: name && name !== routeSlug(route.routeId) ? name : null,
+    mode: route.mode,
+    colour: routeColour(route.mode, route.colour, route.shortName),
+  };
+}
+
+/**
+ * Lane stretches as the browser takes them, flat and rounded.
+ * @param runs - The stretches of one route.
+ * @returns The route's `runs`.
+ */
+export function wireRuns(runs: readonly LaneRun[]): NetworkLine["runs"] {
+  return runs.map((run) => ({
+    slot: run.slot,
+    path: run.points.flatMap(([lat, lon]) => [
+      Math.round(lat * WIRE_SCALE) / WIRE_SCALE,
+      Math.round(lon * WIRE_SCALE) / WIRE_SCALE,
+    ]),
+  }));
+}
+
+/**
+ * Lines in draw order, bottom first: buses under the few rail and ferry lines.
+ * @param lines - The lines.
+ * @returns A sorted copy.
+ */
+export function inDrawOrder(lines: readonly NetworkLine[]): NetworkLine[] {
+  return [...lines].sort((a, b) => MODE_ORDER[a.mode] - MODE_ORDER[b.mode]);
+}
 
 /** How many published trips of one route follow one shape. */
 interface RouteShapeTrips {
@@ -92,7 +131,7 @@ async function tripsPerRouteShape(): Promise<RouteShapeTrips[]> {
  * cannot tell either apart from a running route. A list rather than an arrival test, because the
  * underlay is built once a night and a test run before the first train would drop every rail line.
  */
-const NO_REALTIME_SLUGS: ReadonlySet<string> = new Set(["MEX", "EVNT"]);
+export const NO_REALTIME_SLUGS: ReadonlySet<string> = new Set(["MEX", "EVNT"]);
 
 /**
  * Every route's road paths, thinned for a whole-network overlay and tagged with its mode and line
@@ -128,15 +167,7 @@ export async function buildNetworkLines(): Promise<NetworkLine[]> {
     if (NO_REALTIME_SLUGS.has(slug)) continue;
     let held = bySlug.get(slug);
     if (held === undefined || trips > held.top) {
-      // Many long names are only the code again ("125"), which the popup already shows.
-      const name = lineName(route.mode, route.shortName) ?? route.longName;
-      held = {
-        shapes: held?.shapes ?? [],
-        top: trips,
-        name: name && name !== slug ? name : null,
-        mode: route.mode,
-        colour: routeColour(route.mode, route.colour, route.shortName),
-      };
+      held = { shapes: held?.shapes ?? [], top: trips, ...lineLabel(route) };
       bySlug.set(slug, held);
     }
     // Two feed versions can publish one shape; their trips add up.
@@ -189,18 +220,10 @@ export async function buildNetworkLines(): Promise<NetworkLine[]> {
       name: h.name,
       mode: h.mode,
       colour: h.colour,
-      runs: runs.map((run) => ({
-        slot: run.slot,
-        path: run.points.flatMap(([lat, lon]) => [
-          Math.round(lat * WIRE_SCALE) / WIRE_SCALE,
-          Math.round(lon * WIRE_SCALE) / WIRE_SCALE,
-        ]),
-      })),
+      runs: wireRuns(runs),
     };
   });
-  return lines
-    .filter((l) => l.runs.length > 0)
-    .sort((a, b) => MODE_ORDER[a.mode] - MODE_ORDER[b.mode]);
+  return inDrawOrder(lines.filter((l) => l.runs.length > 0));
 }
 
 /**

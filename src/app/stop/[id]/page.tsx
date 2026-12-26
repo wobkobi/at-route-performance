@@ -13,7 +13,7 @@
 import { AlertBanner } from "@/components/AlertBanner";
 import { RangeControls } from "@/components/date/RangeControls";
 import { LoadingBlock } from "@/components/Loading";
-import { StopDotKey } from "@/components/map/MapLegend";
+import { MapMarkKey, StopDotKey } from "@/components/map/MapLegend";
 import StopMapWrapper from "@/components/map/StopMapWrapper";
 import { ModeIcon } from "@/components/ModeIcon";
 import { PunctualityStat, StatCell, type PunctualityBreakdown } from "@/components/PunctualityStat";
@@ -58,7 +58,7 @@ import { getStopDepartures, type StopDepartures } from "@/lib/feed/at-stop-trips
 import { formatCount, formatDuration, formatPct, UNKNOWN_VALUE } from "@/lib/format";
 import { fareZonesOf } from "@/lib/geo/fare-zone-geo";
 import { FARE_ZONE_LABEL } from "@/lib/geo/fare-zones";
-import { parseMode, type Mode } from "@/lib/mode";
+import { modeOrBus, parseMode, type Mode } from "@/lib/mode";
 import { cardPath, cardWhenSuffix, pageMetadata, parseStopCard } from "@/lib/og";
 import { parseStopHour, routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
 import { resolveRequestedDay, resolveShownDay } from "@/lib/page/nav";
@@ -483,6 +483,8 @@ export default async function StopPage({
               revalidate={revalidate}
               stopParams={rangeParams}
               phrase={phrase}
+              live={!pastWindow}
+              mode={modeOrBus(dominantStopMode(stats.routes))}
             />
           </Suspense>
         </Panel>
@@ -534,6 +536,8 @@ const MAP_HEIGHT = "h-[min(25rem,60svh)] lg:h-auto lg:min-h-80 lg:flex-1";
  * @param root0.revalidate - Cache lifetime of those figures, in seconds.
  * @param root0.stopParams - The window the nearby stops' links open on.
  * @param root0.phrase - The window as words ("today", "over the last 7 days").
+ * @param root0.live - Whether the window reaches now, so the map shows the routes' vehicles.
+ * @param root0.mode - The stop's main mode, for the vehicle in the map's key.
  * @returns The heading, map and caption.
  */
 async function StopLocation({
@@ -544,6 +548,8 @@ async function StopLocation({
   revalidate,
   stopParams,
   phrase,
+  live,
+  mode,
 }: {
   stop: StopStats["stop"];
   summary: StopStats["summary"];
@@ -552,6 +558,8 @@ async function StopLocation({
   revalidate: number;
   stopParams: ReturnType<typeof rangeViewParams>;
   phrase: string;
+  live: boolean;
+  mode: Mode;
 }): Promise<JSX.Element> {
   const { lines, routes, nearby } = await getStopSurroundings(
     stop.stop_id,
@@ -568,7 +576,8 @@ async function StopLocation({
       ? `The named dot is this stop and the smaller ones are other stops nearby, each coloured by how early or late arrivals there were on average ${phrase}.`
       : `The named dot is this stop, coloured by how early or late arrivals here were on average ${phrase}.`,
     "Early and late cancel out in that average, so a stop with plenty of both can still show as on time.",
-    routes.length > 0 && `${linesWords(routes)}, with arrows showing which way they run.`,
+    routes.length > 0 &&
+      `${linesWords(routes)}, with arrows showing which way ${routes.length === 1 ? "it runs" : "they run"}. Coloured lines are routes with an AT colour of their own. Pick a line to see every route on that road.`,
     nearby.length > 0 && "Pick a dot for its figures.",
   ].filter(Boolean);
   return (
@@ -605,7 +614,9 @@ async function StopLocation({
             routes: s.routes,
           })),
         ]}
-        routeLines={lines}
+        roads={lines}
+        live={live && lines.length > 0}
+        vehicleLabels="hover"
         homeStopId={stop.stop_id}
         stopLinks
         stopDay={stopParams.day}
@@ -613,6 +624,7 @@ async function StopLocation({
         stopPeriod={stopParams.period}
         className={MAP_HEIGHT}
       />
+      <MapMarkKey live={live && lines.length > 0} mode={mode} labelsOnDemand />
       <p className="mt-2 text-xs text-at-muted">{caption.join(" ")}</p>
     </>
   );

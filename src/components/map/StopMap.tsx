@@ -8,21 +8,34 @@ import { cn } from "@/lib/cn";
 import { delayColour } from "@/lib/delay-colour";
 import type { LiveVehicle } from "@/lib/feed/vehicles";
 import { UNKNOWN_VALUE, formatCount, formatDelay, formatDuration, formatPct } from "@/lib/format";
+import type { LiveMapVehicle } from "@/lib/live-routes";
 import { tripFrameExtras } from "@/lib/map/frame";
-import { arrowPlacements, dropRepeatArrows, type ArrowPlacement } from "@/lib/map/line-arrows";
+import { lanePolylineClass, type LanePolylineClass } from "@/lib/map/lane-polyline";
+import {
+  arrowPlacements,
+  dropRepeatArrows,
+  markTwoWay,
+  type ArrowPlacement,
+} from "@/lib/map/line-arrows";
+import { currentPositions } from "@/lib/map/live-staleness";
 import { trackReaderMoves, type ReaderMoves } from "@/lib/map/reader-moved";
-import { MAP_BUTTON, bandColours, cssVar, escapeHtml } from "@/lib/map/style";
+import { drawRoads, pathPoints } from "@/lib/map/road-layer";
+import { laneRuns } from "@/lib/map/shared-roads";
+import { MAP_BUTTON, bandColours, bandTextColours, cssVar, escapeHtml } from "@/lib/map/style";
 import { AUCKLAND_CENTRE, MAP_POLL_MS, createBaseMap, reducedMotion } from "@/lib/map/tiles";
 import { usePopupLinkRouting, viewOf } from "@/lib/map/use-popup-links";
 import {
+  DOT_ICON_ZOOM,
+  ICON_ZOOM,
   readGlyphs,
+  vehicleDotIcon,
   vehicleIcon,
   vehiclePopupHtml,
   type MarkerGlyph,
 } from "@/lib/map/vehicle-marker";
 import type { Mode } from "@/lib/mode";
 import type { ReadingBand } from "@/lib/on-time";
-import type { Operator } from "@/lib/operators";
+import { operatorOf, type Operator } from "@/lib/operators";
 import { stopHref } from "@/lib/page/hrefs";
 import { PALETTE } from "@/lib/palette";
 import { ROUTE_LINE_HEX } from "@/lib/route/colour";
@@ -31,6 +44,7 @@ import type { MapStop } from "@/lib/route/view";
 import { vehicleName } from "@/lib/vehicle/detail";
 import { vehicleStatus, vehiclesOnMap } from "@/lib/vehicle/status";
 import { startVisiblePoll } from "@/lib/visible-poll";
+import type { NetworkLine } from "@/types/api";
 import type * as Leaflet from "leaflet";
 import type { JSX } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -103,34 +117,74 @@ export interface FocusVehicle {
   lon: number;
 }
 
+/** The one-way arrowhead in a 24x24 box, pointing up: the vehicle pointer's notched shape. */
+const ONE_WAY_ARROW = "M12 5.5 L18.5 18.5 L12 15.5 L5.5 18.5 Z";
+
 /**
- * A direction marker sitting on a route line: a disc in the line's colour with
- * a white ring and a white chevron pointing the way of travel. A bare chevron in
- * the line's colour sinks into the line, leaving only its wings showing as
- * barbs; the ring sets the disc off the line and the white chevron reads at a
- * glance.
+ * Two arrowheads back to back in the same box, for a road the route runs both ways:
+ * each as wide as {@link ONE_WAY_ARROW}, so neither marker looks the more important.
+ */
+const TWO_WAY_ARROW = "M12 2 L18.5 11 L5.5 11 Z M12 22 L18.5 13 L5.5 13 Z";
+
+/**
+ * A direction marker sitting on a route line: a solid arrowhead in the line's
+ * colour, pointing the way of travel, or a pair where the road is run both ways.
+ * The white edge sets it off the line, which it would otherwise sink into, and
+ * having no disc keeps it from passing for a stop.
  * @param L - The Leaflet module.
- * @param angle - Degrees clockwise from screen up.
+ * @param arrow - The arrow's heading and whether it points both ways.
+ * @param colour - The fill colour.
  * @returns A Leaflet divIcon.
  */
-function arrowIcon(L: typeof import("leaflet"), angle: number): Leaflet.DivIcon {
+function arrowIcon(
+  L: typeof import("leaflet"),
+  arrow: ArrowPlacement,
+  colour: string,
+): Leaflet.DivIcon {
   const html =
-    `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">` +
-    `<circle cx="8" cy="8" r="7" fill="${ROUTE_LINE_HEX}" stroke="#fff" stroke-width="1.5"/>` +
-    `<path d="M5 9.5 L8 6 L11 9.5" transform="rotate(${Math.round(angle)} 8 8)" fill="none" ` +
-    `stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  return L.divIcon({ className: "route-arrow", html, iconSize: [16, 16], iconAnchor: [8, 8] });
+    `<svg viewBox="0 0 24 24" width="24" height="24" overflow="visible" aria-hidden="true">` +
+    `<path d="${arrow.twoWay ? TWO_WAY_ARROW : ONE_WAY_ARROW}" ` +
+    `transform="rotate(${Math.round(arrow.angle)} 12 12)" fill="${colour}" ` +
+    `stroke="#fff" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/></svg>`;
+  return L.divIcon({ className: "route-arrow", html, iconSize: [24, 24], iconAnchor: [12, 12] });
 }
 
-/** Screen pixels between direction arrows on a route line, at every zoom. */
+/** Screen pixels between direction arrows on a route line, up to {@link ARROW_SPREAD_ZOOM}. */
 const ARROW_SPACING_PX = 140;
+
+/** The zoom past which the arrows spread out: closer in, a screen holds only a few streets. */
+const ARROW_SPREAD_ZOOM = 13;
+
+/**
+ * Screen pixels between direction arrows at a zoom. Each level past
+ * {@link ARROW_SPREAD_ZOOM} adds half the base again, up to two and a half
+ * times it at street level, so a street carries an arrow or two, not a row.
+ * @param zoom - The map's zoom.
+ * @returns The spacing in pixels.
+ */
+function arrowSpacing(zoom: number): number {
+  const levels = Math.min(Math.max(zoom - ARROW_SPREAD_ZOOM, 0), 3);
+  return ARROW_SPACING_PX * (1 + levels / 2);
+}
 
 /**
  * Screen pixels an arrow keeps from the centre of a stop circle: the circle's
- * 8px (radius and ring) plus the arrow disc's own 8px radius, so the two never
- * overlap.
+ * 7px (radius and half its ring) plus half an arrow's 18px length, so the two
+ * never overlap.
  */
 const ARROW_STOP_CLEARANCE_PX = 16;
+
+/**
+ * Screen pixels an opposed line may sit from an arrow and still be the same
+ * road: about the drawn line's own width.
+ */
+const TWO_WAY_TOLERANCE_PX = 6;
+
+/** The pane a stop page's routes are drawn in. */
+const ROAD_PANE = "roads";
+
+/** How far a merged route line may stray from its path when thinned, in metres. */
+const LINE_TOLERANCE_M = 2;
 
 /** AT palette colours resolved once from CSS custom properties: each reading band's, then the rest. */
 interface MapColours extends Record<ReadingBand, string> {
@@ -193,8 +247,15 @@ interface MapState {
   routeLayer: Leaflet.LayerGroup;
   /** Direction arrows, redrawn on every zoom so they stay evenly spaced on screen. */
   arrowLayer: Leaflet.LayerGroup;
-  /** The lines and the stops the arrows were last placed from. */
-  arrowSource: { lines: RouteLine[]; stops: MapStop[] };
+  /** The lines and the stops the arrows were last placed from, and the arrows' colour. */
+  arrowSource: { lines: RouteLine[]; stops: MapStop[]; colour: string };
+  /** The canvas a stop page's routes are drawn on, under the stops so those take a tap first. */
+  roadCanvas: Leaflet.Canvas;
+  Lane: LanePolylineClass;
+  /** Stops the drawn roads listening to the pointer; unset when none are drawn. */
+  stopRoads?: () => void;
+  /** The vehicles a tapped road's popup counts, from the last good poll; null while none are shown. */
+  roadVehicles: LiveMapVehicle[] | null;
   /**
    * Place arrows only around the view, redrawn after each move. For a stop's own
    * page: at street level, the whole length of every line through a city stop
@@ -214,10 +275,39 @@ interface MapState {
   tripVehicle?: FocusVehicle | null;
 }
 
+/** A live vehicle with the facts of its own route, since a stop's map shows several. */
+type ShownVehicle = Pick<
+  LiveVehicle,
+  "vehicleId" | "label" | "routeId" | "tripId" | "lat" | "lon" | "delaySec" | "bearing" | "cars"
+> & {
+  /** Its route's mode, which sets the glyph and the on-time window. */
+  mode: Mode;
+  /** Whether its route is a school service, which takes the school bus glyph. */
+  school: boolean;
+  /** Its route's operator, for the popup's "Run by" line; null when unrecorded. */
+  operator: Operator | null;
+};
+
+/** How a vehicle is drawn: the full marker, a filled dot with its glyph, or a plain dot. */
+type VehicleTier = "marker" | "glyphDot" | "dot";
+
+/**
+ * How vehicles are drawn at a zoom. A single route's map always has room for the
+ * full marker; a stop's page can carry dozens of routes, so it steps down to dots
+ * as the live map does.
+ * @param zoom - The map's zoom.
+ * @param many - Whether the map shows many routes' vehicles.
+ * @returns The tier.
+ */
+function vehicleTier(zoom: number, many: boolean): VehicleTier {
+  if (!many || zoom >= ICON_ZOOM) return "marker";
+  return zoom >= DOT_ICON_ZOOM ? "glyphDot" : "dot";
+}
+
 /** A live vehicle's marker and what it last showed, so a poll changes only what moved. */
 interface VehicleEntry {
   marker: Leaflet.Marker;
-  /** Band, glyph and heading the icon was built from; a new icon only when they change. */
+  /** Tier, band, glyph and heading the icon was built from; a new icon only when they change. */
   iconKey: string;
   label: string | null;
 }
@@ -281,45 +371,49 @@ function glide(marker: Leaflet.Marker): void {
  * is removed, and a new one is added.
  * @param state - The map state holding the vehicle layer and markers.
  * @param vehicles - The vehicles to show, already filtered to this map.
- * @param route - The route the map shows.
- * @param route.mode - Its mode, which sets the glyph and the on-time window.
- * @param route.school - Whether it is a school service, which takes the school bus glyph.
- * @param op - The route's operator, for the popup's "Run by" line; null when unrecorded.
  * @param focusId - The vehicle the page is about, drawn with a halo; undefined for none.
  * @param labels - Whether each delay label is pinned or shown only on hover, focus or tap.
+ * @param tier - How the vehicles are drawn at this zoom.
  */
 function syncVehicles(
   state: MapState,
-  vehicles: LiveVehicle[],
-  { mode, school }: { mode: Mode; school: boolean },
-  op: Operator | null,
+  vehicles: readonly ShownVehicle[],
   focusId: string | undefined,
   labels: VehicleLabels,
+  tier: VehicleTier,
 ): void {
   const { L, colours } = state;
   const tooltip = vehicleTooltip(labels);
-  const { label: glyphLabel } = glyphFor(mode, school);
-  const glyph = state.glyphs.get(glyphLabel) ?? null;
   const seen = new Set<string>();
   for (const veh of vehicles) {
     seen.add(veh.vehicleId);
     // One verdict for the ring, the label and the popup, on the same mode-aware
     // window as every figure on the page.
-    const status = vehicleStatus(veh.delaySec, mode);
+    const status = vehicleStatus(veh.delaySec, veh.mode);
+    const { label: glyphLabel } = glyphFor(veh.mode, veh.school);
+    const glyph = state.glyphs.get(glyphLabel) ?? null;
     const bearing = veh.bearing == null ? null : Math.round(veh.bearing);
     const focus = veh.vehicleId === focusId;
-    const iconKey = `${status.band}|${glyphLabel}|${bearing}|${focus}`;
+    const iconKey = `${tier}|${status.band}|${glyphLabel}|${bearing}|${focus}`;
     /**
      * The marker's icon, built only for a new marker or a changed key.
      * @returns The icon.
      */
     const icon = (): Leaflet.DivIcon =>
-      vehicleIcon(L, {
-        ring: colours[status.band],
-        glyph,
-        bearing,
-        focus,
-      });
+      tier === "marker"
+        ? vehicleIcon(L, {
+            ring: colours[status.band],
+            glyph,
+            bearing,
+            focus,
+          })
+        : vehicleDotIcon(L, {
+            // The dark early green, as on the live map: white reads on it.
+            fill: status.band === "early" ? bandTextColours().early : colours[status.band],
+            glyph: tier === "glyphDot" ? glyph : null,
+            glyphFill: "#fff",
+            size: tier === "glyphDot" ? 26 : 12,
+          });
     const slug = routeSlug(veh.routeId);
     const popup = vehiclePopupHtml({
       slug,
@@ -329,7 +423,7 @@ function syncVehicles(
       cars: veh.cars,
       tripId: veh.tripId,
       detail: status.detail,
-      operator: op,
+      operator: veh.operator,
     });
     // Leaflet makes each marker a focusable button, and the icon's svg is hidden
     // from assistive tech, so the name has to be set on the element itself.
@@ -392,6 +486,19 @@ function clearVehicles(state: MapState): void {
 }
 
 /**
+ * Pull the variants of one road onto a single path, so the route draws at one
+ * width however far apart AT's shapes trace it. All lines share one colour, so
+ * {@link laneRuns} gives them all the centre lane.
+ * @param lines - Per-variant coordinate sequences.
+ * @returns The lines to draw; a lone line comes back as it is.
+ */
+function mergeRoads(lines: RouteLine[]): RouteLine[] {
+  if (lines.length < 2) return lines;
+  const inputs = lines.map((points) => ({ colour: ROUTE_LINE_HEX, points }));
+  return laneRuns(inputs, LINE_TOLERANCE_M).flatMap((runs) => runs.map((r) => r.points));
+}
+
+/**
  * Redraw the route polylines (in {@link ROUTE_LINE_HEX}) and their direction
  * arrows, clearing what was there before. Separated from the stop layer so direction-filter changes can
  * update one without touching the other.
@@ -402,49 +509,91 @@ function clearVehicles(state: MapState): void {
 function drawRouteLayer(state: MapState, routeLines: RouteLine[], stops: MapStop[]): void {
   const { L, routeLayer } = state;
   routeLayer.clearLayers();
-  for (const line of routeLines) {
+  const lines = mergeRoads(routeLines);
+  for (const line of lines) {
     if (line.length < 2) continue;
+    // Opaque, so overlapping variants do not darken the line, and barely
+    // smoothed, so Leaflet does not thin two of them into different paths.
     L.polyline(line, {
       color: ROUTE_LINE_HEX,
-      weight: 4,
-      opacity: 0.8,
-      smoothFactor: 1.5,
+      weight: 5,
+      opacity: 1,
+      smoothFactor: 0.5,
     }).addTo(routeLayer);
   }
-  state.arrowSource = { lines: routeLines, stops };
+  state.arrowSource = { lines, stops, colour: ROUTE_LINE_HEX };
+  drawArrowLayer(state);
+}
+
+/**
+ * Redraw a stop page's routes as the live map draws them: each in its own colour
+ * and lane, lit under the pointer, and all listed when their road is tapped. The
+ * arrows are in grey, since one stands for every route on its road.
+ * @param state - Live map state.
+ * @param roads - The routes calling at the stop.
+ * @param stops - Stops to keep arrows clear of.
+ */
+function drawRoadLayer(state: MapState, roads: NetworkLine[], stops: MapStop[]): void {
+  state.stopRoads?.();
+  state.stopRoads = drawRoads({
+    L: state.L,
+    map: state.map,
+    layer: state.routeLayer,
+    renderer: state.roadCanvas,
+    Lane: state.Lane,
+    lines: roads,
+    opaque: true,
+    /**
+     * The last poll's vehicles on these routes.
+     * @returns The vehicles, or null while none are shown.
+     */
+    vehicles: () => state.roadVehicles,
+  });
+  const lines = roads.flatMap((r) => r.runs.map((run) => pathPoints(run.path)));
+  const [first, ...rest] = new Set(roads.map((r) => r.colour));
+  const colour = first !== undefined && rest.length === 0 ? first : state.colours.muted;
+  state.arrowSource = { lines, stops, colour };
   drawArrowLayer(state);
 }
 
 /**
  * Place the direction arrows for the current zoom: one every
- * {@link ARROW_SPACING_PX} along each line, kept off the stop circles. Placed
+ * {@link arrowSpacing} along each line, kept off the stop circles. Placed
  * in projected pixels at the map's zoom, which do not move on a pan, so only a
- * zoom needs a redraw, unless arrows are kept to the view. Each line starts its arrows a different distance in, so
- * the two directions drawn down one road alternate rather than stack.
+ * zoom needs a redraw, unless arrows are kept to the view. Each line
+ * starts its arrows a different distance in, so two that cross or run close do
+ * not stack theirs.
  * @param state - Live map state.
  */
 function drawArrowLayer(state: MapState): void {
   const { L, map, arrowLayer } = state;
-  const { lines, stops } = state.arrowSource;
+  const { lines, stops, colour } = state.arrowSource;
   arrowLayer.clearLayers();
   const zoom = map.getZoom();
+  const spacing = arrowSpacing(zoom);
   const avoid = stops.map((s) => map.project([s.lat, s.lon], zoom));
   const placed: ArrowPlacement[] = [];
+  const drawn: Leaflet.Point[][] = [];
   // Half a view spare on every side, so a short drag does not reveal bare lines.
   const view = state.arrowsInView ? map.getBounds().pad(0.5) : null;
   for (const [lineIdx, line] of lines.entries()) {
     const pixels = line.map((pt) => map.project(pt, zoom));
-    const offset = ARROW_SPACING_PX * (0.5 + ((lineIdx * 0.37) % 0.5));
-    const along = arrowPlacements(pixels, ARROW_SPACING_PX, offset, avoid, ARROW_STOP_CLEARANCE_PX);
+    drawn.push(pixels);
+    const offset = spacing * (0.5 + ((lineIdx * 0.37) % 0.5));
+    const along = arrowPlacements(pixels, spacing, offset, avoid, ARROW_STOP_CLEARANCE_PX);
     for (const a of along) {
       if (view === null || view.contains(map.unproject([a.x, a.y], zoom))) placed.push(a);
     }
   }
   // A repeat is anything closer than 60% of the spacing, so two variants down
-  // one road leave one arrow per spacing rather than one each.
-  for (const a of dropRepeatArrows(placed, ARROW_SPACING_PX * 0.6)) {
+  // one road leave one arrow per spacing rather than one each. Dropped once
+  // before the two-way test, which walks every line per arrow, and again after,
+  // when a road's two directions have become repeats of each other.
+  const radius = spacing * 0.6;
+  const marked = markTwoWay(dropRepeatArrows(placed, radius), drawn, TWO_WAY_TOLERANCE_PX);
+  for (const a of dropRepeatArrows(marked, radius)) {
     L.marker(map.unproject([a.x, a.y], zoom), {
-      icon: arrowIcon(L, a.angle),
+      icon: arrowIcon(L, a, colour),
       interactive: false,
       keyboard: false,
     }).addTo(arrowLayer);
@@ -645,6 +794,8 @@ function setInitialViewport(
  * @param root0 - Props object.
  * @param root0.stops - Stops to plot.
  * @param root0.routeLines - Per-variant stop-coordinate sequences for the path.
+ * @param root0.roads - The routes through the page's stop, drawn and tapped as on the live map, in
+ *   place of `routeLines`.
  * @param root0.routeId - Route id, keying the live-vehicle poll.
  * @param root0.live - Poll and plot live vehicles; only for a view that covers now.
  * @param root0.mode - Route transport mode, selecting the live-vehicle glyph.
@@ -671,6 +822,7 @@ function setInitialViewport(
 export default function StopMap({
   stops,
   routeLines = [],
+  roads,
   routeId,
   live = false,
   mode = "BUS",
@@ -691,6 +843,7 @@ export default function StopMap({
 }: {
   stops: MapStop[];
   routeLines?: RouteLine[];
+  roads?: NetworkLine[];
   routeId?: string;
   live?: boolean;
   mode?: Mode;
@@ -709,6 +862,7 @@ export default function StopMap({
   homeStopId?: string;
   className?: string;
 }): JSX.Element {
+  const hasRoads = roads !== undefined;
   const divRef = useRef<HTMLDivElement | null>(null);
   // The route glyphs rendered once, hidden, so a vehicle marker can copy their SVG.
   const glyphRef = useRef<HTMLDivElement | null>(null);
@@ -741,6 +895,7 @@ export default function StopMap({
   const latestRef = useRef({
     stops,
     routeLines,
+    roads,
     routeId,
     live,
     mode,
@@ -762,6 +917,7 @@ export default function StopMap({
     latestRef.current = {
       stops,
       routeLines,
+      roads,
       routeId,
       live,
       mode,
@@ -797,6 +953,10 @@ export default function StopMap({
       const colours = readColours();
       const map = createBaseMap(L, divRef.current, mapLabel(latestRef.current));
 
+      // Just under the overlay pane (400), so a stop circle takes a tap before the
+      // road beneath it.
+      map.createPane(ROAD_PANE).style.zIndex = "390";
+
       const state: MapState = {
         L,
         map,
@@ -804,7 +964,10 @@ export default function StopMap({
         glyphs: readGlyphs(glyphRef.current),
         routeLayer: L.layerGroup().addTo(map),
         arrowLayer: L.layerGroup().addTo(map),
-        arrowSource: { lines: [], stops: [] },
+        arrowSource: { lines: [], stops: [], colour: ROUTE_LINE_HEX },
+        roadCanvas: L.canvas({ pane: ROAD_PANE, tolerance: 6, padding: 0.5 }),
+        Lane: lanePolylineClass(L),
+        roadVehicles: null,
         arrowsInView: latestRef.current.homeStopId !== undefined,
         offRouteLayer: L.layerGroup().addTo(map),
         stopLayer: L.layerGroup().addTo(map),
@@ -818,7 +981,9 @@ export default function StopMap({
       const { stops: s0, routeLines: rl0, mode: m0 } = latestRef.current;
       // The view is set first, since arrows kept to the view need one to place.
       if (state.arrowsInView) setInitialViewport(state, s0, rl0, latestRef.current.homeStopId);
-      drawRouteLayer(state, rl0, s0);
+      const { roads: roads0 } = latestRef.current;
+      if (roads0) drawRoadLayer(state, roads0, s0);
+      else drawRouteLayer(state, rl0, s0);
       drawOffRouteLayer(state, latestRef.current.offRoute);
       drawStopLayer(
         state,
@@ -888,6 +1053,7 @@ export default function StopMap({
       dead = true;
       movesRef.current?.stop();
       movesRef.current = null;
+      stateRef.current?.stopRoads?.();
       stateRef.current?.map.remove();
       stateRef.current = null;
       // So the vehicle poll starts again once the page is shown and the map is
@@ -903,10 +1069,22 @@ export default function StopMap({
   useEffect(() => {
     const state = stateRef.current;
     if (!state) return;
-    drawRouteLayer(state, routeLines, stops);
+    if (roads) drawRoadLayer(state, roads, stops);
+    else drawRouteLayer(state, routeLines, stops);
     drawOffRouteLayer(state, offRoute);
     drawStopLayer(state, stops, mode, stopLinks, stopDay, stopWindow, stopPeriod, homeStopId);
-  }, [stops, routeLines, mode, offRoute, stopLinks, stopDay, stopWindow, stopPeriod, homeStopId]);
+  }, [
+    stops,
+    routeLines,
+    roads,
+    mode,
+    offRoute,
+    stopLinks,
+    stopDay,
+    stopWindow,
+    stopPeriod,
+    homeStopId,
+  ]);
 
   // --- Effect 3: smooth-pan to the selected stop (no map rebuild) ---------------
   // A flyTo with a short duration keeps the context visible while centring.
@@ -925,12 +1103,21 @@ export default function StopMap({
 
   // --- Effect 4: poll live vehicles while the view covers now ------------------
   // A past day's map shows where vehicles are right now, not where they were, so
-  // only a live view polls. Keyed on `live` and `routeId`, so a view that turns
+  // only a live view polls. A stop's page reads the whole network's vehicles, which
+  // the live map shares, and keeps its own routes'. Keyed on `live` and `routeId`, so a view that turns
   // live after mount starts polling, and one that stops being live clears its
   // vehicles.
   useEffect(() => {
     const state = stateRef.current;
-    if (!ready || !state || !live || !routeId) return;
+    if (!ready || !state || !live || (!routeId && !hasRoads)) return;
+    // The last poll's vehicles, so a zoom can redraw them at its own size.
+    let shown: ShownVehicle[] = [];
+    /** Draw the last poll's vehicles for the current zoom, changing only what differs. */
+    const sync = (): void => {
+      const { focusVehicle: focus, frameVehicle: frame, vehicleLabels: labels } = latestRef.current;
+      const tier = vehicleTier(state.map.getZoom(), hasRoads);
+      syncVehicles(state, shown, frame ? undefined : focus?.vehicleId, labels, tier);
+    };
     // Whether the one-time centre on the focused vehicle is used up: by the first
     // poll that settles, or by the reader moving the map before it does.
     let centred = restoredRef.current;
@@ -953,16 +1140,35 @@ export default function StopMap({
         filterDirectionIds: pollFDirs,
         mode: pollMode,
         school: pollSchool,
-        vehicleLabels: pollLabels,
+        roads: pollRoads,
       } = latestRef.current;
       try {
-        const res = await fetch(`/api/routes/${encodeURIComponent(routeId)}/vehicles`, {
-          cache: "no-store",
-          signal,
-        });
+        const url = routeId ? `/api/routes/${encodeURIComponent(routeId)}/vehicles` : "/api/live";
+        const res = await fetch(url, { cache: "no-store", signal });
         if (signal.aborted) return;
         if (!res.ok) {
           setVehiclesFailed(true);
+          return;
+        }
+        if (!routeId) {
+          const live = (await res.json()) as {
+            vehicles: LiveMapVehicle[];
+            operators?: Operator[];
+          };
+          if (signal.aborted) return;
+          setVehiclesFailed(false);
+          const slugs = new Set(pollRoads?.map((r) => r.slug));
+          const here = currentPositions(live.vehicles, Date.now()).filter((v) => slugs.has(v.slug));
+          state.roadVehicles = here;
+          shown = here
+            .filter((v) => v.stored)
+            .map((v) => ({
+              ...v,
+              vehicleId: v.id,
+              routeId: v.slug,
+              operator: operatorOf(v.operatorCode, live.operators ?? []),
+            }));
+          sync();
           return;
         }
         const data = (await res.json()) as { vehicles: LiveVehicle[]; operator?: Operator | null };
@@ -975,14 +1181,13 @@ export default function StopMap({
           lines: pollLines,
           stops: pollStops,
         });
-        syncVehicles(
-          state,
-          vehicles,
-          { mode: pollMode, school: pollSchool },
-          data.operator ?? null,
-          pollFrame ? undefined : pollFocus?.vehicleId,
-          pollLabels,
-        );
+        shown = vehicles.map((v) => ({
+          ...v,
+          mode: pollMode,
+          school: pollSchool,
+          operator: data.operator ?? null,
+        }));
+        sync();
         const [tripVehicle] = vehicles;
         if (pollFrame) state.tripVehicle = tripVehicle ?? null;
         const focus = focusOf(state, latestRef.current);
@@ -1025,6 +1230,7 @@ export default function StopMap({
 
     const stopPoll = startVisiblePoll(poll, MAP_POLL_MS);
     state.map.on("zoomstart", stopGlides);
+    if (hasRoads) state.map.on("zoomend", sync);
     // Any move is the reader taking over the view: a drag, a zoom, a keyboard pan,
     // Re-centre or "Show the vehicle". The opening view is set without animation,
     // so it has finished before this listens.
@@ -1033,13 +1239,15 @@ export default function StopMap({
     return () => {
       stopPoll();
       state.map.off("zoomstart", stopGlides);
+      state.map.off("zoomend", sync);
       state.map.off("movestart", claim);
       clearVehicles(state);
+      state.roadVehicles = null;
       setVehiclesFailed(false);
       state.tripVehicle = undefined;
       setFocusFound(null);
     };
-  }, [ready, live, routeId]);
+  }, [ready, live, routeId, hasRoads]);
 
   /** Frame the route again after the reader has panned or zoomed away from it. */
   const recentre = (): void => {
