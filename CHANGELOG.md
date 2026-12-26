@@ -16,8 +16,8 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Service day** - a transport day, which runs 4am to 4am rather than midnight to midnight, so a
   bus leaving at 11:30pm and finishing at 12:40am counts under the day it left. (Before 1.27.0 the
   day ran 5am to 5am.)
-- **On-time window** - how early or late an arrival can be and still count as on time: up to 5
-  minutes late, and up to 1 minute early (5 minutes early for ferries).
+- **On-time window** - how early or late an arrival can be and still count as on time: less than 5
+  minutes late, and less than 1 minute early (5 minutes early for ferries).
 - **Off schedule** / **off by** - how far an arrival was from its timetable, early or late alike.
 - **Flagged cancelled** - a trip AT's feed marked as cancelled. Some of these never run, some are
   cut short part way, and some are reinstated and run anyway.
@@ -31,6 +31,18 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Card** - the preview image a chat app or social site shows when someone shares a link.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
+
+## [2.74.6] - 2026-12-27
+
+### Changed
+
+- Exactly 5 minutes late now counts as late, and exactly 1 minute early (5 for ferries) counts as
+  early. On time means less than that. Before, an arrival right on the limit still counted as on
+  time.
+- Blue means on time everywhere. "Most off-schedule" lists coloured every route by whether it ran
+  early or late, even one inside the on-time limits, and live departures a few minutes behind but
+  still on time were plain black.
+- Updated one of the tools that checks the code before release (`eslint-plugin-jsdoc`).
 
 ## [2.74.5] - 2026-12-26
 

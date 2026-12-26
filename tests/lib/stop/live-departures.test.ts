@@ -75,8 +75,8 @@ describe("liveStatusText", () => {
     expect(liveStatusText({ kind: "delay", delaySec: -120 }, "BUS").text).toBe("2 min early");
   });
 
-  it("colours a delay inside the on-time window as plain ink", () => {
-    expect(liveStatusText({ kind: "delay", delaySec: 180 }, "BUS").tone).toBe("ink");
+  it("colours a delay inside the on-time window as on time", () => {
+    expect(liveStatusText({ kind: "delay", delaySec: 180 }, "BUS").tone).toBe("ontime");
     expect(liveStatusText({ kind: "delay", delaySec: 600 }, "BUS").tone).toBe("late");
   });
 });

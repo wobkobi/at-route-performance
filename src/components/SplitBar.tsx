@@ -5,7 +5,7 @@
 
 import { cn } from "@/lib/cn";
 import { onTimeWindowMinutes, onTimeWindowPhrase } from "@/lib/copy";
-import { formatPct, shareFraction } from "@/lib/format";
+import { formatPct, sentenceStart, shareFraction } from "@/lib/format";
 import { useEffect, useId, useState, type FocusEvent, type JSX, type PointerEvent } from "react";
 
 /**
@@ -37,9 +37,9 @@ function bandMeaning(mode: string | undefined): Record<BandKey, string> {
   const ferry = mode === undefined ? ` (ferries ${onTimeWindowMinutes("FERRY").early})` : "";
   const ferries = mode === undefined ? ` (ferries: ${onTimeWindowPhrase("FERRY")})` : "";
   return {
-    onTime: `Within ${onTimeWindowPhrase(mode)}${ferries}.`,
-    late: `More than ${late} min late, so riders waited longer than the timetable said.`,
-    early: `More than ${early} min early${ferry}, so a rider who arrived on time could have missed it.`,
+    onTime: `${sentenceStart(onTimeWindowPhrase(mode))}${ferries}.`,
+    late: `${late} min late or more, so riders waited longer than the timetable said.`,
+    early: `${early} min early or more${ferry}, so a rider who arrived on time could have missed it.`,
   };
 }
 

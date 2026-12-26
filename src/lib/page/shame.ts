@@ -278,13 +278,13 @@ export function pickWorst<H extends { avg_abs_delay_sec: number }>(rows: H[]): H
 
 /**
  * Whether the worst row is bad enough to crown - its average absolute deviation
- * is beyond the on-time late bound. On quiet days every entry is within the
+ * reaches the on-time late bound, on the rounded seconds the page prints. On quiet days every entry is within the
  * on-time window, so nothing is crowned.
  * @param worst - The worst row, or null.
  * @returns True when the row clears the on-time late threshold.
  */
 export function isCrownable(worst: { avg_abs_delay_sec: number } | null): boolean {
-  return worst != null && worst.avg_abs_delay_sec > ON_TIME_LATE_SEC;
+  return worst != null && Math.round(worst.avg_abs_delay_sec) >= ON_TIME_LATE_SEC;
 }
 
 /** What a board crowns, for the home card that names the same thing. */

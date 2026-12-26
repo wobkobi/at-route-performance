@@ -69,7 +69,8 @@ describe("non-finite guards", () => {
   });
   it("still words a finite value", () => {
     expect(formatDuration(75)).toBe("1m 15s");
-    expect(formatDelay(-60, { mode: "BUS" })).toBe("on time");
+    expect(formatDelay(-59, { mode: "BUS" })).toBe("on time");
+    expect(formatDelay(-60, { mode: "BUS" })).toBe("1m early");
   });
 });
 
@@ -101,20 +102,9 @@ describe("offScheduleValue", () => {
   it("colours on the rounded value, so one printed figure has one colour", () => {
     // Both sides of the 300s boundary round to the same text, so they must not
     // read as two different verdicts - and must match delayBand's pin colour.
-    expect(offScheduleValue(299.6, 299.6, "BUS")).toEqual({ text: "5m late", tone: "ontime" });
-    expect(offScheduleValue(300.4, 300.4, "BUS")).toEqual({ text: "5m late", tone: "ontime" });
-    expect(offScheduleValue(300.6, 300.6, "BUS")).toEqual({ text: "5m 1s late", tone: "late" });
-  });
-
-  it("tones by direction alone when asked, whatever the band", () => {
-    const byDir = { toneBy: "direction" } as const;
-    expect(offScheduleValue(250, 290, "BUS", byDir)).toEqual({ text: "4m 50s late", tone: "late" });
-    expect(offScheduleValue(-120, 120, "FERRY", byDir)).toEqual({
-      text: "2m early",
-      tone: "early",
-    });
-    expect(offScheduleValue(30, 310, "BUS", byDir)).toEqual({ text: "5m 10s off", tone: "mixed" });
-    expect(offScheduleValue(0.2, 0.2, "BUS", byDir)).toEqual({ text: "on time", tone: "ontime" });
+    expect(offScheduleValue(299.4, 299.4, "BUS")).toEqual({ text: "4m 59s late", tone: "ontime" });
+    expect(offScheduleValue(299.6, 299.6, "BUS")).toEqual({ text: "5m late", tone: "late" });
+    expect(offScheduleValue(300.4, 300.4, "BUS")).toEqual({ text: "5m late", tone: "late" });
   });
 
   it("reads on time only at exactly zero, and a dash with no figures", () => {

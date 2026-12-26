@@ -31,8 +31,8 @@ export type LiveDepartureStatus =
   /** Signed seconds off the timetable: negative early, positive late. */
   | { kind: "delay"; delaySec: number };
 
-/** How a live status is coloured: the on-time bands, plus plain ink and the cancelled red. */
-export type LiveTone = "ontime" | "early" | "late" | "ink" | "cancelled";
+/** How a live status is coloured: the on-time bands, plus the cancelled red. */
+export type LiveTone = "ontime" | "early" | "late" | "cancelled";
 
 /**
  * The departures still to come within {@link LIVE_HORIZON_SEC} of now, the only
@@ -91,8 +91,8 @@ export function mergeLiveStatus(
  * A live status as a rider reads it: "Cancelled", "On time", "3 min late" or
  * "2 min early". The words count whole minutes, so anything under half a minute
  * either way reads "On time"; the colour follows the mode's on-time window, so a
- * run three minutes behind inside that window is plain ink rather than red or
- * green, which would contradict either the words or the site's own measure.
+ * run three minutes behind inside that window takes the on-time blue, as it does
+ * on every other list.
  * @param status - The departure's status.
  * @param mode - The route's mode, which sets the early tolerance.
  * @returns The text and its tone.
@@ -104,9 +104,9 @@ export function liveStatusText(
   if (status.kind === "cancelled") return { text: "Cancelled", tone: "cancelled" };
   const mins = Math.round(Math.abs(status.delaySec) / 60);
   const band = delayBand(status.delaySec, mode);
-  if (mins === 0) return { text: "On time", tone: band === "ontime" ? "ontime" : band };
+  if (mins === 0) return { text: "On time", tone: band };
   const text = `${mins} min ${status.delaySec < 0 ? "early" : "late"}`;
-  return { text, tone: band === "ontime" ? "ink" : band };
+  return { text, tone: band };
 }
 
 /** Text colour for each {@link LiveTone}. */
@@ -114,7 +114,6 @@ export const LIVE_TONE_CLASS: Record<LiveTone, string> = {
   ontime: "text-at-ontime",
   early: "text-at-early-strong",
   late: "text-at-late",
-  ink: "text-at-ink",
   cancelled: "text-at-late",
 };
 

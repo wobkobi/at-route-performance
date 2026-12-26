@@ -1,28 +1,29 @@
 // src/lib/on-time.ts
 // Single source of truth for the on-time window and delay banding,
 // free of server-only imports so both client and Mongo callers share it. The
-// window is deliberately asymmetric (up to 5 min late counts on time) and
+// window is deliberately asymmetric (less than 5 min late counts on time) and
 // mode-specific (buses and trains hold at timepoints so they get only 1 min of
-// early tolerance; ferries get the full 5). Aggregation pipelines that only learn
+// early tolerance; ferries get the full 5). Both edges sit outside the window: exactly
+// 5 min late is late and exactly the early tolerance is early. Aggregation pipelines that only learn
 // a group's mode after a later `$lookup` get paired strict/ferry accumulators to
 // pick between once the mode is known; pipelines that already resolved the mode
 // in JS get a single-mode accumulator. Banding rounds first so the colour matches
 // the displayed, rounded delay.
 
-/** Late tolerance in seconds: a service up to this late still counts on time. */
+/** Late bound in seconds: a service this late or later is late, anything under it is on time. */
 export const ON_TIME_LATE_SEC = 5 * 60;
 
 /**
  * How a cancelled trip enters the on-time split, shared by every surface that
  * shows the split or a ranking built from it. Cancellations are inside the
  * split: `applyPenalty` in `rider-wait.ts` turns each missed stop into a visit
- * carrying the wait for the next trip, filed late only when that wait passes
+ * carrying the wait for the next trip, filed late only when that wait reaches
  * {@link ON_TIME_LATE_SEC}. A penalty visit is never early.
  */
 export const CANCELLED_SPLIT_COPY =
   `A cancelled trip records no arrival, so each stop it missed is counted by the wait for the ` +
-  `next trip on that route: on time when that wait is ${ON_TIME_LATE_SEC / 60} minutes or less, ` +
-  `late when it is longer.`;
+  `next trip on that route: on time when that wait is under ${ON_TIME_LATE_SEC / 60} minutes, ` +
+  `late when it is ${ON_TIME_LATE_SEC / 60} minutes or longer.`;
 
 /**
  * Which population a punctuality figure was computed over, so a surface states
@@ -43,7 +44,7 @@ export const CANCELLED_EXCLUDED_COPY =
   `judged here only on the trips it ran.`;
 
 /**
- * Early tolerance in seconds, by mode. Buses/trains hold at timepoints (1 min);
+ * Early bound in seconds, by mode: this early or earlier is early. Buses/trains hold at timepoints (1 min);
  * ferries get the full 5 minutes. Unknown modes fall back to the bus rule.
  */
 export const EARLY_TOLERANCE_SEC: Record<string, number> = {
@@ -58,7 +59,7 @@ const BUS_EARLY_SEC = 60;
 /**
  * Early tolerance (seconds) for a mode.
  * @param mode - Route mode (Mode).
- * @returns Seconds early a service may run and still count on time.
+ * @returns Seconds early at which a service stops counting on time.
  */
 export function earlyToleranceFor(mode: string): number {
   return EARLY_TOLERANCE_SEC[mode] ?? BUS_EARLY_SEC;
@@ -69,10 +70,10 @@ export function earlyToleranceFor(mode: string): number {
  * positive late).
  * @param deviationSec - Signed deviation in seconds.
  * @param mode - Route mode.
- * @returns True when within the mode's early..late on-time window.
+ * @returns True when strictly inside the mode's early..late on-time window.
  */
 export function isOnTime(deviationSec: number, mode: string): boolean {
-  return deviationSec <= ON_TIME_LATE_SEC && deviationSec >= -earlyToleranceFor(mode);
+  return deviationSec < ON_TIME_LATE_SEC && deviationSec > -earlyToleranceFor(mode);
 }
 
 /** How a stop/trip/route reads against the on-time window. */
@@ -88,11 +89,11 @@ export type ReadingBand = DelayBand | "none";
  * @returns The band the deviation falls in.
  */
 export function delayBand(deviationSec: number, mode: string): DelayBand {
-  // Round first so the colour matches the rounded, displayed delay (e.g. 300.3s
-  // shows "on time" and must get the on-time colour, not a late/red dot).
+  // Round first so the colour matches the rounded, displayed delay (e.g. 299.6s
+  // shows "5m late" and must get the late colour, not an on-time/blue dot).
   const d = Math.round(deviationSec);
-  if (d > ON_TIME_LATE_SEC) return "late";
-  if (d < -earlyToleranceFor(mode)) return "early";
+  if (d >= ON_TIME_LATE_SEC) return "late";
+  if (d <= -earlyToleranceFor(mode)) return "early";
   return "ontime";
 }
 
@@ -143,8 +144,8 @@ export function onTimeTwoCounts(when?: object): { on_time_strict: object; on_tim
     on_time_strict: countWhen(
       {
         $and: [
-          { $gte: ["$deviationSec", -BUS_EARLY_SEC] },
-          { $lte: ["$deviationSec", ON_TIME_LATE_SEC] },
+          { $gt: ["$deviationSec", -BUS_EARLY_SEC] },
+          { $lt: ["$deviationSec", ON_TIME_LATE_SEC] },
         ],
       },
       when,
@@ -152,8 +153,8 @@ export function onTimeTwoCounts(when?: object): { on_time_strict: object; on_tim
     on_time_ferry: countWhen(
       {
         $and: [
-          { $gte: ["$deviationSec", -ON_TIME_LATE_SEC] },
-          { $lte: ["$deviationSec", ON_TIME_LATE_SEC] },
+          { $gt: ["$deviationSec", -ON_TIME_LATE_SEC] },
+          { $lt: ["$deviationSec", ON_TIME_LATE_SEC] },
         ],
       },
       when,
@@ -167,26 +168,26 @@ export const pickOnTimeByRouteMode = {
 };
 
 /**
- * A `$sum` accumulator counting events that ran late (beyond the 5-minute late
+ * A `$sum` accumulator counting events that ran late (at or beyond the 5-minute late
  * bound). Mode-independent, so it needs no later mode pick.
  * @param when - Optional gate a row must also meet to be counted.
  * @returns A `$sum` of 1/0 per event.
  */
 export function lateSum(when?: object): object {
-  return countWhen({ $gt: ["$deviationSec", ON_TIME_LATE_SEC] }, when);
+  return countWhen({ $gte: ["$deviationSec", ON_TIME_LATE_SEC] }, when);
 }
 
 /**
  * Two `$sum` accumulators for the early count under each rule, for pipelines that
  * learn a group's mode only after a later `$lookup` (pick with
- * {@link pickEarlyByRouteMode}). Early = ahead of the mode's early tolerance.
+ * {@link pickEarlyByRouteMode}). Early = at or ahead of the mode's early tolerance.
  * @param when - Optional gate a row must also meet to be counted.
  * @returns `{ early_strict, early_ferry }` accumulator expressions.
  */
 export function earlyTwoCounts(when?: object): { early_strict: object; early_ferry: object } {
   return {
-    early_strict: countWhen({ $lt: ["$deviationSec", -BUS_EARLY_SEC] }, when),
-    early_ferry: countWhen({ $lt: ["$deviationSec", -ON_TIME_LATE_SEC] }, when),
+    early_strict: countWhen({ $lte: ["$deviationSec", -BUS_EARLY_SEC] }, when),
+    early_ferry: countWhen({ $lte: ["$deviationSec", -ON_TIME_LATE_SEC] }, when),
   };
 }
 
@@ -199,11 +200,11 @@ export const pickEarlyByRouteMode = {
  * A single early `$sum` accumulator for a known, fixed mode (single-route
  * pipelines that already resolved the route's mode in JS).
  * @param mode - The route's mode.
- * @returns A `$sum` of 1/0 per event ahead of that mode's early tolerance.
+ * @returns A `$sum` of 1/0 per event at or ahead of that mode's early tolerance.
  */
 export function earlySingleModeSum(mode: string): object {
   const early = earlyToleranceFor(mode);
-  return { $sum: { $cond: [{ $lt: ["$deviationSec", -early] }, 1, 0] } };
+  return { $sum: { $cond: [{ $lte: ["$deviationSec", -early] }, 1, 0] } };
 }
 
 /**
@@ -217,9 +218,9 @@ export function onTimePerEventSum(): object {
       $cond: [
         {
           $and: [
-            { $lte: ["$deviationSec", ON_TIME_LATE_SEC] },
+            { $lt: ["$deviationSec", ON_TIME_LATE_SEC] },
             {
-              $gte: [
+              $gt: [
                 "$deviationSec",
                 { $cond: [{ $eq: ["$route.mode", "FERRY"] }, -ON_TIME_LATE_SEC, -BUS_EARLY_SEC] },
               ],
@@ -245,10 +246,7 @@ export function onTimeSingleModeSum(mode: string): object {
     $sum: {
       $cond: [
         {
-          $and: [
-            { $gte: ["$deviationSec", -early] },
-            { $lte: ["$deviationSec", ON_TIME_LATE_SEC] },
-          ],
+          $and: [{ $gt: ["$deviationSec", -early] }, { $lt: ["$deviationSec", ON_TIME_LATE_SEC] }],
         },
         1,
         0,

@@ -148,7 +148,7 @@ export function riderWaitPenalties(
     const p = (routes[f.route] ??= { events: 0, delaySec: 0, lateEvents: 0 });
     p.events += events;
     p.delaySec += waitSec * events;
-    if (waitSec > ON_TIME_LATE_SEC) p.lateEvents += events;
+    if (waitSec >= ON_TIME_LATE_SEC) p.lateEvents += events;
   }
   return { routes, trips };
 }
@@ -173,7 +173,7 @@ export function penaltiesInHours(
     const p = (out[t.route] ??= { events: 0, delaySec: 0, lateEvents: 0 });
     p.events += t.events;
     p.delaySec += t.waitSec * t.events;
-    if (t.waitSec > ON_TIME_LATE_SEC) p.lateEvents += t.events;
+    if (t.waitSec >= ON_TIME_LATE_SEC) p.lateEvents += t.events;
   }
   return out;
 }
