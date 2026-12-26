@@ -35,6 +35,7 @@ export const unstable_cache: typeof nextCache = (cb, keyParts, options) =>
 
 interface Entry<T> {
   value: T;
+  /** When the entry expires, on the `performance.now()` clock. */
   expiresAt: number;
 }
 
@@ -51,7 +52,7 @@ const inflight: Map<string, Promise<unknown>> = (g.__memInflight ??= new Map());
  * Drop every expired entry. Keys that carry a date are never asked for again once the
  * day turns over, so without a sweep they would stay in memory for the life of the
  * process.
- * @param now - The current time, in epoch milliseconds.
+ * @param now - The current time, in `performance.now()` milliseconds.
  */
 function sweepExpired(now: number): void {
   for (const [key, entry] of store) if (entry.expiresAt <= now) store.delete(key);
@@ -61,6 +62,8 @@ function sweepExpired(now: number): void {
  * In-process TTL cache for values the Next.js Data Cache cannot hold: non-JSON types (Map, Set), and
  * values built from per-day Data Cache reads, which a nested entry would skip. Expired entries are
  * swept on each write, and concurrent in-flight fetches for a key are deduplicated to one upstream call.
+ * Timed on `performance.now()`: a page may call this while it is prerendered, where Next.js refuses a
+ * `Date.now()` read.
  * @param key - Stable string cache key.
  * @param ttlSec - Seconds before the entry expires and is re-fetched, or a function of the
  *   fetched value giving them, so an empty answer can be held for less time than a full one.
@@ -72,20 +75,20 @@ export async function memCache<T>(
   ttlSec: number | ((value: T) => number),
   fn: () => Promise<T>,
 ): Promise<T> {
-  const now = Date.now();
+  const now = performance.now();
   const hit = store.get(key) as Entry<T> | undefined;
   if (hit && hit.expiresAt > now) return hit.value;
 
   const existing = inflight.get(key) as Promise<T> | undefined;
   if (existing) return existing;
 
-  const missAt = Date.now();
+  const missAt = performance.now();
   const promise = fn()
     .then((value) => {
       if (process.env.NODE_ENV === "development" || READ_TIMING) {
-        console.log(`[MEM-CACHE] miss ${key} (${Date.now() - missAt}ms)`);
+        console.log(`[MEM-CACHE] miss ${key} (${Math.round(performance.now() - missAt)}ms)`);
       }
-      const settledAt = Date.now();
+      const settledAt = performance.now();
       sweepExpired(settledAt);
       const ttl = typeof ttlSec === "function" ? ttlSec(value) : ttlSec;
       store.set(key, { value, expiresAt: settledAt + ttl * 1000 });

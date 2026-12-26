@@ -41,6 +41,7 @@ import {
   type TableSort,
 } from "@/lib/page/table-sort";
 import { routeDisplayName, routeSlug, routeSubtitle } from "@/lib/route/slug";
+import { requestNow } from "@/lib/time/request-now";
 import { buildHref, stripUnset } from "@/lib/utils";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -251,6 +252,8 @@ function pct(n: number, total: number): string | null {
  * @returns The strip.
  */
 async function LiveFigures({ mode }: { mode: Mode | null }): Promise<JSX.Element> {
+  // The feed's age check reads the clock, which only a real request may do.
+  await requestNow();
   let rows: LiveRouteRow[];
   try {
     rows = await loadRows(mode, null);
@@ -373,6 +376,7 @@ async function LiveTable({
   all: boolean;
   mapRoute: string | null;
 }): Promise<JSX.Element> {
+  await requestNow();
   let rows: LiveRouteRow[];
   // Slug > directory row, for the line name and for AT's line colour on the icon.
   let routes: Map<string, DirectoryRoute>;
