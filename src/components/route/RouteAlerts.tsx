@@ -3,12 +3,18 @@
 // up, folded behind a single collapsed "Alerts (N)" summary so neither list
 // pushes the page's figures down on a phone. Renders nothing when there are none.
 
-import { ALERTS_HREF, AlertIcon, AlertItem } from "@/components/AlertBanner";
+import { AlertIcon, AlertItem, ALERTS_HREF } from "@/components/AlertBanner";
 import { ChevronDown } from "@/components/icons";
 import { badgeClass } from "@/components/ui/Badge";
 import { MoreLink } from "@/components/ui/MoreLink";
 import { cn } from "@/lib/cn";
-import { hasSevereAlert, type ServiceAlert } from "@/lib/feed/at-alerts";
+import { getRouteNames } from "@/lib/data";
+import {
+  alertsForRoute,
+  getUpcomingAlerts,
+  hasSevereAlert,
+  type ServiceAlert,
+} from "@/lib/feed/at-alerts";
 import { formatCount } from "@/lib/format";
 import type { LinkQuery } from "@/lib/page/hrefs";
 import type { JSX } from "react";
@@ -123,5 +129,52 @@ export function RouteAlerts({
         </p>
       </div>
     </details>
+  );
+}
+
+/**
+ * The route's alerts row: awaits the shared alerts feed, keeps the alerts
+ * informing this route and resolves the names of other routes they mention. On
+ * the current day the next week's alerts join them. Awaited rather than
+ * streamed, since it sits above the page body and streaming it shoved
+ * everything below it down.
+ * @param root0 - Props.
+ * @param root0.alertsPromise - The in-flight network-wide service-alerts fetch.
+ * @param root0.slug - This route's slug, to filter the alerts.
+ * @param root0.live - Whether the page is showing the current day or window.
+ * @param root0.linkQuery - Params the alerts' route and stop chips carry.
+ * @returns The alerts row, or null when there are none.
+ */
+export async function RouteAlertsSection({
+  alertsPromise,
+  slug,
+  live,
+  linkQuery,
+}: {
+  alertsPromise: Promise<ServiceAlert[]>;
+  slug: string;
+  live: boolean;
+  linkQuery: LinkQuery;
+}): Promise<JSX.Element | null> {
+  const routeAlerts = alertsForRoute(await alertsPromise, [slug]);
+  const upcoming = live
+    ? alertsForRoute(await getUpcomingAlerts().catch((): ServiceAlert[] => []), [slug])
+    : [];
+  const alertRouteIds = [
+    ...new Set(
+      [...routeAlerts, ...upcoming].flatMap((a) =>
+        a.informed_entity.map((e) => e.route_id).filter((id): id is string => !!id),
+      ),
+    ),
+  ];
+  const routeNames = await getRouteNames(alertRouteIds);
+  return (
+    <RouteAlerts
+      running={routeAlerts}
+      upcoming={upcoming}
+      routeNames={routeNames}
+      pastWindow={!live}
+      linkQuery={linkQuery}
+    />
   );
 }
