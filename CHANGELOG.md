@@ -32,6 +32,17 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.74.4] - 2026-12-26
+
+### Fixed
+
+- The map on a trip's page now opens with the whole story in view: the planned route, every point
+  where the vehicle was seen off its route, and the vehicle itself while it is running. It used to
+  fit only the planned route, so a bus that had left it could be off the edge of the map.
+- If the vehicle goes out of view, a "Show the bus" button brings the map to it, as on the vehicle
+  pages. A vehicle more than 2 km from its route does not stretch the opening view, as it may only
+  be parked at a depot.
+
 ## [2.74.3] - 2026-12-26
 
 ### Changed

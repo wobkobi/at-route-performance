@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { delayColour } from "@/lib/delay-colour";
 import type { LiveVehicle } from "@/lib/feed/vehicles";
 import { UNKNOWN_VALUE, formatCount, formatDelay, formatDuration, formatPct } from "@/lib/format";
+import { tripFrameExtras } from "@/lib/map/frame";
 import { arrowPlacements, dropRepeatArrows, type ArrowPlacement } from "@/lib/map/line-arrows";
 import { trackReaderMoves, type ReaderMoves } from "@/lib/map/reader-moved";
 import { MAP_BUTTON, bandColours, cssVar, escapeHtml } from "@/lib/map/style";
@@ -541,19 +542,47 @@ function drawStopLayer(
 }
 
 /**
+ * The points a map frames beyond its stops and lines: see {@link tripFrameExtras}.
+ * The vehicle is placed where the last poll put it, else where the page saw it.
+ * @param state - The map's Leaflet objects.
+ * @param view - The map's current props.
+ * @param view.offRoute - Readings of the vehicle off its road path.
+ * @param view.routeLines - The planned path.
+ * @param view.focusVehicle - The vehicle the page is about, if any.
+ * @param view.frameVehicle - Whether the frame takes that vehicle in.
+ * @returns The extra points, as [lat, lon].
+ */
+function frameExtras(
+  state: MapState,
+  view: {
+    offRoute: OffRoutePoint[];
+    routeLines: RouteLine[];
+    focusVehicle?: FocusVehicle;
+    frameVehicle: boolean;
+  },
+): [number, number][] {
+  const fv = view.frameVehicle ? view.focusVehicle : undefined;
+  const at = fv && state.vehicles.get(fv.vehicleId)?.marker.getLatLng();
+  const vehicle = at ? { lat: at.lat, lon: at.lng } : (fv ?? null);
+  return tripFrameExtras(view.offRoute, vehicle, view.routeLines);
+}
+
+/**
  * Set the initial map viewport: the page's own stop at street level when it has
- * one, else fit all stops and route lines, or a single stop at neighbourhood
+ * one, else fit all stops, route lines and extra points, or a single stop at neighbourhood
  * zoom, or central Auckland when there is nothing to frame.
  * @param state - Live map state.
  * @param stops - Route stops (lat/lon bounds).
  * @param routeLines - Route path bounds.
  * @param homeStopId - The stop the page is about, if any.
+ * @param extras - Further points to fit, from {@link frameExtras}.
  */
 function setInitialViewport(
   state: MapState,
   stops: MapStop[],
   routeLines: RouteLine[],
   homeStopId?: string,
+  extras: [number, number][] = [],
 ): void {
   const { L, map } = state;
   const home = homeStopId ? stops.find((s) => s.stop_id === homeStopId) : undefined;
@@ -564,6 +593,7 @@ function setInitialViewport(
   const pts: Leaflet.LatLngExpression[] = [
     ...stops.map((s) => [s.lat, s.lon] as [number, number]),
     ...routeLines.flat(),
+    ...extras,
   ];
   const [only] = pts;
   if (pts.length === 1 && only !== undefined) {
@@ -593,6 +623,8 @@ function setInitialViewport(
  * @param root0.filterTripId - When set, only show the live vehicle for this trip.
  * @param root0.focusVehicle - The vehicle the page is about: the map opens on it, haloes it, and
  *   offers a button back to it, while Re-centre still frames everything.
+ * @param root0.frameVehicle - Open on the whole trip with the focused vehicle in the frame, rather
+ *   than on the vehicle itself, and leave off its halo.
  * @param root0.filterDirectionIds - Raw GTFS direction ids to restrict the displayed path.
  * @param root0.offRoute - Readings of the vehicle off its road path, in time order (trip map).
  * @param root0.stopLinks - Link each stop's popup name to its page.
@@ -614,6 +646,7 @@ export default function StopMap({
   selectedStopId,
   filterTripId,
   focusVehicle,
+  frameVehicle = false,
   filterDirectionIds,
   offRoute = NO_OFF_ROUTE,
   stopLinks = false,
@@ -633,6 +666,7 @@ export default function StopMap({
   selectedStopId?: string;
   filterTripId?: string;
   focusVehicle?: FocusVehicle;
+  frameVehicle?: boolean;
   filterDirectionIds?: number[];
   offRoute?: OffRoutePoint[];
   stopLinks?: boolean;
@@ -682,6 +716,7 @@ export default function StopMap({
     selectedStopId,
     filterTripId,
     focusVehicle,
+    frameVehicle,
     filterDirectionIds,
     offRoute,
     stopLinks,
@@ -702,6 +737,7 @@ export default function StopMap({
       selectedStopId,
       filterTripId,
       focusVehicle,
+      frameVehicle,
       filterDirectionIds,
       offRoute,
       stopLinks,
@@ -765,11 +801,18 @@ export default function StopMap({
 
       // Only a return from a popup link keeps a view: any other visit frames the
       // route afresh, so a zoom left on one visit never carries into the next.
-      setInitialViewport(state, s0, rl0, latestRef.current.homeStopId);
+      setInitialViewport(
+        state,
+        s0,
+        rl0,
+        latestRef.current.homeStopId,
+        frameExtras(state, latestRef.current),
+      );
       // A vehicle's page opens on the vehicle rather than on everywhere it went.
       // Not animated: an animated zoom starts a frame later, after the vehicle
       // poll listens for moves, and would read as the reader taking over the view.
-      const fv0 = back ? undefined : latestRef.current.focusVehicle;
+      const fv0 =
+        back || latestRef.current.frameVehicle ? undefined : latestRef.current.focusVehicle;
       if (fv0) map.setView([fv0.lat, fv0.lon], STOP_FOCUS_ZOOM, { animate: false });
       // Arrows were placed at the zoom before the fit; place them again for this
       // one, and after every zoom, so they stay evenly spaced on screen.
@@ -874,6 +917,7 @@ export default function StopMap({
         routeLines: pollLines,
         filterTripId: pollFTrip,
         focusVehicle: pollFocus,
+        frameVehicle: pollFrame,
         filterDirectionIds: pollFDirs,
         mode: pollMode,
         school: pollSchool,
@@ -904,7 +948,7 @@ export default function StopMap({
           vehicles,
           { mode: pollMode, school: pollSchool },
           data.operator ?? null,
-          pollFocus?.vehicleId,
+          pollFrame ? undefined : pollFocus?.vehicleId,
           pollLabels,
         );
         const focused = pollFocus && state.vehicles.get(pollFocus.vehicleId);
@@ -915,8 +959,15 @@ export default function StopMap({
         // The page's position comes from a feed read cached for a couple of
         // minutes, so the first poll can find the vehicle well along the road;
         // centre on where it really is, once, before the reader has moved the map.
+        // A map framing the whole trip refits only if the vehicle fell outside it.
         if (focused && !centred) {
-          state.map.panTo(focused.marker.getLatLng(), { animate: false });
+          if (!pollFrame) {
+            state.map.panTo(focused.marker.getLatLng(), { animate: false });
+          } else if (!focusVisible(state, pollFocus)) {
+            const { homeStopId: pollHome } = latestRef.current;
+            const extras = frameExtras(state, latestRef.current);
+            setInitialViewport(state, pollStops, pollLines, pollHome, extras);
+          }
         }
       } catch {
         // An abort on cleanup is not a failure; anything else is.
@@ -957,7 +1008,7 @@ export default function StopMap({
     const state = stateRef.current;
     if (!state) return;
     const { stops: s, routeLines: lines, homeStopId: home } = latestRef.current;
-    setInitialViewport(state, s, lines, home);
+    setInitialViewport(state, s, lines, home, frameExtras(state, latestRef.current));
     movesRef.current?.reset();
     // The pressed button leaves with the reset, so focus goes to the map.
     state.map.getContainer().focus({ preventScroll: true });
