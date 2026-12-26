@@ -2,7 +2,7 @@
 // Stops and stations: station grouping, sibling stations and one stop's stats.
 import { cachedForRange, rangeIsFinal, scheduledAtWindow } from "@/lib/data/cache";
 import { aggregateRows } from "@/lib/data/raw";
-import { DAY_REVALIDATE } from "@/lib/data/revalidate";
+import { DAY_REVALIDATE, HOUR_REVALIDATE } from "@/lib/data/revalidate";
 import { routeIdsForSlug } from "@/lib/data/routes";
 import { serviceHourExpr } from "@/lib/data/service-hour";
 import { prisma } from "@/lib/db";
@@ -262,6 +262,45 @@ interface StopStatsFacet {
 }
 
 /**
+ * Which of some stops the current timetable calls at, school and other left-out routes included.
+ * @param id - Canonical station id, keying the cache with the stops asked about.
+ * @param stopIds - Raw stop ids.
+ * @returns The ids a route calls at, or null when no timetable is stored.
+ */
+export async function getTimetabledStops(id: string, stopIds: string[]): Promise<string[] | null> {
+  return unstable_cache(
+    async () => {
+      // Routes AT has dropped keep their rows, so only the newest batch is running now.
+      const newest = await prisma.routePattern.findFirst({
+        orderBy: { syncedAt: "desc" },
+        select: { syncedAt: true },
+      });
+      if (!newest) return null;
+      const [patterns, leftOut] = await Promise.all([
+        prisma.routePattern.findMany({
+          where: {
+            syncedAt: newest.syncedAt,
+            variants: { some: { stopIds: { hasSome: stopIds } } },
+          },
+          select: { variants: { select: { stopIds: true } } },
+        }),
+        prisma.leftOutPattern.findMany({
+          where: { stopIds: { hasSome: stopIds } },
+          select: { stopIds: true },
+        }),
+      ]);
+      const called = new Set([
+        ...patterns.flatMap((p) => p.variants.flatMap((v) => v.stopIds)),
+        ...leftOut.flatMap((p) => p.stopIds),
+      ]);
+      return stopIds.filter((s) => called.has(s));
+    },
+    ["timetabled-stops", id, stopIds.join(",")],
+    { revalidate: HOUR_REVALIDATE },
+  )();
+}
+
+/**
  * How a single stop performed across every route in a window: an overall
  * punctuality summary and the worst routes calling at it. Mirrors the per-route
  * pipeline but matches by stop (all platform ids of a station) with no route
@@ -479,6 +518,7 @@ export async function getStopStats(
       const [res, boarding] = await Promise.all([figures, boardable]);
       const facet = res[0];
       const measured = new Map((facet?.platforms ?? []).map((p) => [p.stop_id, p]));
+      const seen = new Set([...measured.keys(), ...boarding.map((r) => r.stop_id)]);
       return {
         stop: { stop_id: group.id, name: group.name, lat: group.lat, lon: group.lon },
         platform_ids: group.ids,
@@ -488,6 +528,9 @@ export async function getStopStats(
         routes: facet?.routes ?? [],
         routes_count: facet?.routeCount[0]?.n ?? 0,
         hours: (facet?.hours ?? []).toSorted((a, b) => byServiceHour(a.hour, b.hour)),
+        idle_platforms: group.platforms.flatMap(({ id: stopId, label }) =>
+          seen.has(stopId) ? [] : [{ stop_id: stopId, label }],
+        ),
         platforms: platformBreakdown(
           group.platforms.flatMap(({ id: stopId, label }) => {
             const own = measured.get(stopId);
@@ -518,7 +561,7 @@ export async function getStopStats(
         ),
       };
     },
-    ["stop-stats-v10", id, range.start.toISOString(), range.end.toISOString()],
+    ["stop-stats-v11", id, range.start.toISOString(), range.end.toISOString()],
     range,
     revalidate,
   );

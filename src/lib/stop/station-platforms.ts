@@ -1,4 +1,5 @@
 import { addTo } from "@/lib/collections";
+import { sentenceStart } from "@/lib/format";
 // src/lib/stop/station-platforms.ts
 // Whether a station page should break its figures down per platform, and in
 // what order. Collapsing a parent's platforms into one stop fixed the navigation
@@ -31,6 +32,9 @@ export interface PlatformStats {
   /** The platform's mode, which decides the early tolerance behind its colour. */
   mode: string;
 }
+
+/** A platform by its id and AT's label for it. */
+export type PlatformRef = Pick<PlatformStats, "stop_id" | "label">;
 
 /**
  * Compare two platform labels, numbers by value.
@@ -128,4 +132,35 @@ export function platformBreakdown(stats: readonly PlatformStats[]): PlatformStat
   // In label order, since a rider looks for the stop they are standing at. Numeric, so 10 follows 9;
   // the stop id settles two platforms AT gives one label.
   return rows.sort((a, b) => compareLabels(a.label, b.label) || a.stop_id.localeCompare(b.stop_id));
+}
+
+/**
+ * Say which of a station's platforms no timetabled trip uses, so one missing from the table is
+ * explained. A label a listed platform also carries is left out, as it would contradict the table.
+ * @param idle - Platforms that recorded no visit in the window.
+ * @param timetabled - Raw stop ids the current timetable calls at, or null when it cannot say.
+ * @param rows - The platforms the table lists.
+ * @returns The sentence, or null when there is nothing to say.
+ */
+export function unusedPlatformsNote(
+  idle: readonly PlatformRef[],
+  timetabled: readonly string[] | null,
+  rows: readonly { label: string }[],
+): string | null {
+  if (timetabled === null) return null;
+  const listed = new Set(rows.map((r) => r.label));
+  const labels = [
+    ...new Set(idle.filter((p) => !timetabled.includes(p.stop_id)).map((p) => p.label)),
+  ]
+    .filter((label) => !listed.has(label))
+    .sort(compareLabels);
+  if (labels.length === 0) return null;
+  // One word for the lot ("Bays 1, 2 and 7"), since a big interchange can have a dozen.
+  const own = poleWord(labels);
+  const word = own || (labels.every((label) => /^\d/.test(label)) ? "platform" : "");
+  const names = own ? labels.map((label) => label.slice(own.length + 1)) : labels;
+  const many = names.length > 1;
+  const list = many ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  const subject = word ? sentenceStart(`${word}${many ? "s" : ""} ${list}`) : list;
+  return `${subject} ${many ? "aren't" : "isn't"} in AT's current timetable.`;
 }

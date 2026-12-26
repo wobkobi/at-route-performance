@@ -42,6 +42,7 @@ import {
   getStopLiveStatus,
   getStopStats,
   getStopSurroundings,
+  getTimetabledStops,
   LIVE_DAY_REVALIDATE,
   NO_SURROUNDINGS,
   revalidateFor,
@@ -83,6 +84,7 @@ import {
   MIN_PLATFORM_EVENTS,
   platformNoun,
   platformsDiffer,
+  unusedPlatformsNote,
   type PlatformStats,
 } from "@/lib/stop/station-platforms";
 import type { NearbyFigures } from "@/lib/stop/surroundings";
@@ -277,6 +279,14 @@ export default async function StopPage({
   );
   const noun = platformNoun(stats.platform_labels.map((label) => ({ label })));
   const board = loadStopBoard(stats.schedule_stop_id, stats.platform_ids, scheduleDate);
+  const idle = stats.platforms.length > 0 ? stats.idle_platforms : [];
+  const timetabled =
+    idle.length > 0
+      ? await getTimetabledStops(
+          stop.stop_id,
+          idle.map((p) => p.stop_id),
+        ).catch(readFallback("timetabled-stops", null))
+      : null;
   const nextRows = nextDeparturesCount(routes.length);
   // Net-average wording stays mode-less: a stop mixes modes, so no single window.
   const punctuality: PunctualityBreakdown = {
@@ -431,6 +441,7 @@ export default async function StopPage({
         <PlatformTable
           stopName={stop.name}
           rows={stats.platforms}
+          unused={unusedPlatformsNote(idle, timetabled, stats.platforms)}
           stopParams={stopParams}
           routeParams={routeParams}
           phrase={phrase}
@@ -637,6 +648,7 @@ async function StopLocation({
  * @param root0 - Props.
  * @param root0.stopName - The station's name, for the sentence above the table.
  * @param root0.rows - The platforms to list.
+ * @param root0.unused - A sentence naming the platforms no timetabled trip uses, or null.
  * @param root0.stopParams - Params each platform link carries (the window and mode).
  * @param root0.routeParams - Params each route link carries.
  * @param root0.phrase - The window as words ("today", "over the last 7 days").
@@ -645,12 +657,14 @@ async function StopLocation({
 function PlatformTable({
   stopName,
   rows,
+  unused,
   stopParams,
   routeParams,
   phrase,
 }: {
   stopName: string;
   rows: PlatformStats[];
+  unused: string | null;
   stopParams: LinkQuery;
   routeParams: LinkQuery;
   phrase: string;
@@ -763,6 +777,7 @@ function PlatformTable({
         </tbody>
       </DataTable>
       <p className="border-t border-at-border px-4 py-3 text-xs text-at-muted">
+        {unused && <span className="mb-1 block">{unused}</span>}
         {`A ${noun} used only a handful of times ${phrase} is not listed. One with fewer than ${MIN_PLATFORM_EVENTS} arrivals shows no figures: a trip starting there has no arrival to measure.`}
       </p>
     </Panel>

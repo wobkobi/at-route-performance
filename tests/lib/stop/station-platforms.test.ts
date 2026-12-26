@@ -5,10 +5,12 @@
 import {
   MIN_PLATFORM_EVENTS,
   PLATFORM_SPREAD_PCT,
+  type PlatformRef,
   type PlatformStats,
   platformBreakdown,
   platformNoun,
   platformsDiffer,
+  unusedPlatformsNote,
 } from "@/lib/stop/station-platforms";
 import { describe, expect, it } from "vitest";
 
@@ -233,5 +235,56 @@ describe("platformBreakdown", () => {
       platform("Stop B", 100, 70 + PLATFORM_SPREAD_PCT - 0.1, 38, ["70"]),
     ]);
     expect(under).toEqual([]);
+  });
+});
+
+describe("unusedPlatformsNote", () => {
+  /**
+   *
+   * @param label
+   */
+  /**
+   * A platform by its label, with an id made from it.
+   * @param label - AT's label.
+   * @returns The platform.
+   */
+  const ref = (label: string): PlatformRef => ({ stop_id: `stop-${label}`, label });
+
+  it("names a stop no route calls at", () => {
+    expect(unusedPlatformsNote([ref("Stop A")], [], [ref("Stop B")])).toBe(
+      "Stop A isn't in AT's current timetable.",
+    );
+  });
+
+  it("joins several in order under one word", () => {
+    expect(unusedPlatformsNote([ref("Bay 10"), ref("Bay 4"), ref("Bay 3")], [], [])).toBe(
+      "Bays 3, 4 and 10 aren't in AT's current timetable.",
+    );
+  });
+
+  it("gives a bare number the word platform", () => {
+    expect(unusedPlatformsNote([ref("4")], [], [])).toBe(
+      "Platform 4 isn't in AT's current timetable.",
+    );
+  });
+
+  it("keeps whole labels when they share no word", () => {
+    expect(unusedPlatformsNote([ref("Stop A"), ref("Bay 2")], [], [])).toBe(
+      "Bay 2 and Stop A aren't in AT's current timetable.",
+    );
+  });
+
+  it("says nothing of a quiet stop still in the timetable", () => {
+    expect(unusedPlatformsNote([ref("Stop A")], ["stop-Stop A"], [])).toBeNull();
+  });
+
+  it("says nothing when the timetable cannot be read", () => {
+    expect(unusedPlatformsNote([ref("Stop A")], null, [])).toBeNull();
+  });
+
+  it("leaves out a label the table already lists", () => {
+    expect(
+      unusedPlatformsNote([{ stop_id: "old", label: "Stop A" }], [], [ref("Stop A")]),
+    ).toBeNull();
   });
 });

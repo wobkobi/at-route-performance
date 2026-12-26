@@ -2,7 +2,7 @@
 // Shared API response shapes for routes, stops, trips and per-day route summaries.
 import type { Mode } from "@/lib/mode";
 import type { RouteDisplay } from "@/lib/route/slug";
-import type { PlatformStats } from "@/lib/stop/station-platforms";
+import type { PlatformRef, PlatformStats } from "@/lib/stop/station-platforms";
 
 // One route's road path, returned by /api/network-lines for the live map's underlay
 export interface NetworkLine {
@@ -109,6 +109,8 @@ export interface StopStats {
    * is always empty: it has no platforms to differ from each other.
    */
   platforms: PlatformStats[];
+  /** A station's platforms that recorded no visit in the window. */
+  idle_platforms: PlatformRef[];
   /** Each hour with arrivals, from 4am; empty for a window longer than one day. */
   hours: StopHour[];
 }
