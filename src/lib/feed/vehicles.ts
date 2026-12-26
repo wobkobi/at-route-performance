@@ -53,7 +53,7 @@ interface VehicleEntity {
       latitude?: number;
       longitude?: number;
       bearing?: number | string;
-      /** Metres per second. */
+      /** Km/h from buses, metres per second from trains and ferries. */
       speed?: number | string;
       /** Metres. */
       odometer?: number | string;
@@ -197,7 +197,6 @@ export function toLiveVehicles(raw: RawVehicleFeed, tripUpdates: AtTripUpdates):
     // Direction arrives as a number or a numeric string depending on the feed;
     // coerce and keep only finite values. The bearing has its own reading.
     const dirNum = Number(v?.trip?.direction_id);
-    const speed = feedNumber(v?.position?.speed);
     const odometer = feedNumber(v?.position?.odometer);
     out.push({
       vehicleId,
@@ -212,7 +211,7 @@ export function toLiveVehicles(raw: RawVehicleFeed, tripUpdates: AtTripUpdates):
       cars: cars.get(vehicleId) ?? null,
       plate: v?.vehicle?.license_plate?.trim() || null,
       occupancy: feedNumber(v?.occupancy_status),
-      speedKmh: speed != null ? Math.round(speed * 3.6) : null,
+      speedKmh: speedKmh(v?.position?.speed, vehicleId, v?.vehicle?.label),
       odometerKm: odometer != null && odometer > 0 ? Math.round(odometer / 1000) : null,
       seenAt: feedEpochSec(v?.timestamp),
     });
@@ -222,6 +221,26 @@ export function toLiveVehicles(raw: RawVehicleFeed, tripUpdates: AtTripUpdates):
 
 /** AT's electric train units carry fleet labels starting "AM" (the AM class). */
 const TRAIN_LABEL = /^AM/;
+
+/** Ferries carry their nine-digit ship radio number (MMSI) as the vehicle id. */
+const FERRY_ID = /^\d{9}$/;
+
+/**
+ * A vehicle's speed in km/h. The GTFS-RT spec asks for metres per second, which
+ * AT's trains and ferries send, but its buses send km/h: scaled like the rest,
+ * buses on the Northern Busway read 277 km/h. A number plate does not mark a
+ * bus, since ferries have one in the feed and some buses do not.
+ * @param raw - The feed's speed field.
+ * @param vehicleId - The feed's vehicle id.
+ * @param label - The fleet label, if sent.
+ * @returns Whole km/h, or null when the feed sends no speed.
+ */
+function speedKmh(raw: unknown, vehicleId: string, label: string | undefined): number | null {
+  const speed = feedNumber(raw);
+  if (speed == null) return null;
+  const metresPerSec = TRAIN_LABEL.test(label ?? "") || FERRY_ID.test(vehicleId);
+  return Math.round(metresPerSec ? speed * 3.6 : speed);
+}
 
 /**
  * A number from the feed, which sends some fields as numeric strings.

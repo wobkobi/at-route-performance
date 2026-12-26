@@ -32,6 +32,52 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.74.5] - 2026-12-26
+
+### Fixed
+
+- A trip's map now follows its bus even when the page was opened before the bus joined the live
+  feed. The map widens to take the bus in when it appears, or shows the "Show the bus" button if you
+  have already moved the map. It also follows the new bus if another one takes over the trip.
+- A stop's popup stays open when the page refreshes itself. It used to close while you were reading.
+- Pressing "Show the bus" with a keyboard keeps your place on the map.
+
+## [2.74.4] - 2026-12-26
+
+### Fixed
+
+- The map on a trip's page now opens with the whole story in view: the planned route, every point
+  where the vehicle was seen off its route, and the vehicle itself while it is running. It used to
+  fit only the planned route, so a bus that had left it could be off the edge of the map.
+- If the vehicle goes out of view, a "Show the bus" button brings the map to it, as on the vehicle
+  pages. A vehicle more than 2 km from its route does not stretch the opening view, as it may only
+  be parked at a depot.
+
+## [2.74.3] - 2026-12-26
+
+### Changed
+
+- Updated one of the tools that checks the code before release (`eslint-plugin-jsdoc`).
+
+### Fixed
+
+- Bus speeds on the vehicle pages were 3.6 times too high, so a Northern Express bus doing 89 km/h
+  was shown at 320 km/h. AT sends bus speeds in km/h but train and ferry speeds in metres per
+  second, and the site converted them all. Train and ferry speeds were right and have not changed.
+
+## [2.74.2] - 2026-12-26
+
+### Changed
+
+- Installing packages now warns or stops when two of them do not work together. A setting used to
+  hide those clashes.
+
+### Removed
+
+- Files nothing uses any more: a spare copy of one font, and three scripts that filled in figures
+  for days before the current records began on 24 December.
+- AT's two brand guide PDFs are no longer part of the project's files.
+
 ## [2.74.1] - 2026-12-26
 
 ### Fixed

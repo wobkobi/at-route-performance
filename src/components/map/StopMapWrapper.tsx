@@ -56,6 +56,8 @@ interface StopMapWrapperProps {
   filterTripId?: string;
   /** The vehicle the page is about: the map opens on it and haloes its marker. */
   focusVehicle?: FocusVehicle;
+  /** Open on the whole trip with that vehicle in the frame, rather than on the vehicle itself. */
+  frameVehicle?: boolean;
   /**
    * When set, only live vehicles whose `directionId` is in this list are shown.
    * Pass all raw GTFS direction ids that alias to the active direction.

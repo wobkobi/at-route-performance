@@ -378,21 +378,6 @@ export function catchUpDates(
 }
 
 /**
- * Whether a service date already has a summary row. Matched by range, not
- * equality, so a move of the service-day boundary hour is harmless.
- * @param date - Service date (`YYYY-MM-DD`).
- * @returns True when the day was rolled up before.
- */
-export async function daySummarised(date: string): Promise<boolean> {
-  const { start, end } = nzServiceDayRange(date);
-  const row = await prisma.dailyRouteSummary.findFirst({
-    where: { date: { gte: start, lt: end } },
-    select: { id: true },
-  });
-  return row !== null;
-}
-
-/**
  * Whether a service date rolled up whole: daily and hourly rows plus both day
  * markers. Each pass writes its marker last, so a pass that failed part way
  * leaves the day incomplete for the catch-up to retry.

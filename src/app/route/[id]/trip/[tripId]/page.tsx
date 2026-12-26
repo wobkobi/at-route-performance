@@ -203,8 +203,10 @@ export default async function TripPage({
   // The key describes a vehicle marker only when this run's vehicle is in the
   // feed now, so a finished or not-yet-started run doesn't send the reader
   // looking for one and reading a direction arrow as the bus.
-  const vehicleOut =
-    isLiveRun && (await getLiveVehicles().catch(() => [])).some((v) => v.tripId === tripId);
+  const liveVehicle = isLiveRun
+    ? (await getLiveVehicles().catch(() => [])).find((v) => v.tripId === tripId)
+    : undefined;
+  const vehicleOut = liveVehicle !== undefined;
 
   // The timetable's stops with each recorded arrival matched in, and the stops
   // the run made off its timetable placed where they came in time.
@@ -404,6 +406,14 @@ export default async function TripPage({
               routeId={slug}
               live={isLiveRun}
               filterTripId={tripId}
+              focusVehicle={
+                liveVehicle && {
+                  vehicleId: liveVehicle.vehicleId,
+                  lat: liveVehicle.lat,
+                  lon: liveVehicle.lon,
+                }
+              }
+              frameVehicle
               offRoute={detour?.sightings.map((s) => ({
                 lat: s.lat,
                 lon: s.lon,
