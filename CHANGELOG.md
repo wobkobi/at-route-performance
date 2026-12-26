@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.74.8] - 2026-12-27
+
+### Fixed
+
+- The South City line's map no longer has straight lines cutting across it. They were drawn between
+  stations when AT gave no path for a version of the route, even where the real track was already on
+  the map.
+
 ## [2.74.7] - 2026-12-27
 
 ### Fixed

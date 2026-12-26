@@ -96,7 +96,7 @@ export async function getRoutePattern(routeId: string): Promise<RoutePattern> {
   const [latestId = routeId] = await routeIdsForSlug(routeId);
   return unstable_cache(
     async () => (await storedRoutePattern(latestId)) ?? queryRoutePatternFromApi(latestId),
-    ["route-pattern", latestId],
+    ["route-pattern-v2", latestId],
     { revalidate: DAY_REVALIDATE },
   )();
 }
