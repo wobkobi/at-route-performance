@@ -2,7 +2,7 @@
 // src/components/map/StopMapWrapper.tsx
 // Client wrapper that lazy-loads the Leaflet stop map with a skeleton placeholder.
 
-import type { FocusVehicle, OffRoutePoint, VehicleLabels } from "@/components/map/StopMap";
+import type { FocusVehicle, OffRoutePoint, VehicleLabels } from "@/lib/map/stop-map-state";
 import { TILE_ORIGINS } from "@/lib/map/tiles";
 import type { Mode } from "@/lib/mode";
 import type { MapStop } from "@/lib/route/view";
