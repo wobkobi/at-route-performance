@@ -15,6 +15,7 @@ import { RangeControls } from "@/components/date/RangeControls";
 import { LoadingBlock } from "@/components/Loading";
 import { StopDotKey } from "@/components/map/MapLegend";
 import StopMapWrapper from "@/components/map/StopMapWrapper";
+import { ModeIcon } from "@/components/ModeIcon";
 import { PunctualityStat, StatCell, type PunctualityBreakdown } from "@/components/PunctualityStat";
 import { RankBoard } from "@/components/ranking/RankBoard";
 import { NextDepartures } from "@/components/stop/NextDepartures";
@@ -82,7 +83,7 @@ import {
   MIN_PLATFORM_EVENTS,
   platformNoun,
   platformsDiffer,
-  type PlatformRow,
+  type PlatformStats,
 } from "@/lib/stop/station-platforms";
 import type { NearbyFigures } from "@/lib/stop/surroundings";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
@@ -637,7 +638,7 @@ function PlatformTable({
   phrase,
 }: {
   stopName: string;
-  rows: PlatformRow[];
+  rows: PlatformStats[];
   stopParams: LinkQuery;
   routeParams: LinkQuery;
   phrase: string;
@@ -678,7 +679,7 @@ function PlatformTable({
               Early or late
             </th>
             <th scope="col" className={CELL_CLASS}>
-              Only from here
+              Leaves from here
             </th>
           </tr>
         </thead>
@@ -718,25 +719,31 @@ function PlatformTable({
                     mode={p.mode}
                   />
                 </td>
-                {/* Blank rather than a dash: no route being exclusive to a
-                      platform is a fact about it, where the dash elsewhere on the
-                      site means a figure the site does not have. */}
                 <td className={CELL_CLASS}>
-                  {p.only_routes.map((name, i) => {
-                    const slug = p.route_slugs?.[name];
-                    return (
-                      <Fragment key={name}>
-                        {i > 0 && ", "}
-                        {slug ? (
-                          <Link href={routeHref(slug, routeParams)} className="at-link">
-                            {name}
-                          </Link>
-                        ) : (
-                          name
-                        )}
-                      </Fragment>
-                    );
-                  })}
+                  {p.routes.length === 0 && <span className="text-at-muted">Drop-off only</span>}
+                  <ul className="flex flex-wrap gap-x-3 gap-y-1">
+                    {p.routes.map((name) => {
+                      const slug = p.route_slugs?.[name];
+                      return (
+                        <li key={name} className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <ModeIcon
+                            mode={p.mode}
+                            shortName={name}
+                            colour={p.route_colours?.[name]}
+                            className="h-4 w-4"
+                            decorative
+                          />
+                          {slug ? (
+                            <Link href={routeHref(slug, routeParams)} className="at-link">
+                              {name}
+                            </Link>
+                          ) : (
+                            name
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </td>
               </tr>
             );
@@ -744,7 +751,7 @@ function PlatformTable({
         </tbody>
       </DataTable>
       <p className="border-t border-at-border px-4 py-3 text-xs text-at-muted">
-        {`${MIN_PLATFORM_EVENTS} arrivals needed to be listed, so a ${noun} used only a handful of times ${phrase} is not shown.`}
+        {`A ${noun} used only a handful of times ${phrase} is not listed. One with fewer than ${MIN_PLATFORM_EVENTS} arrivals shows no figures: a trip starting there has no arrival to measure.`}
       </p>
     </Panel>
   );

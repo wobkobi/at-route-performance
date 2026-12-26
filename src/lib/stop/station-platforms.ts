@@ -15,27 +15,27 @@ export interface PlatformStats {
   stop_id: string;
   /** AT's label for it: "Bay 8", "Stop C", "Pier 2", or a bare platform number. */
   label: string;
+  /** Arrivals measured here; 0 at a platform trips only start from. */
   events: number;
+  /** Visits by trips that carried on from here: every one but a trip's last stop. */
+  departures: number;
   avg_delay_sec: number | null;
   avg_abs_delay_sec: number | null;
   on_time_pct: number | null;
-  /** Every route that called here, by the name a rider uses for it. */
+  /** Every route a rider can board here, by the name they use for it; empty where trips only end. */
   routes: string[];
   /** Route name to its page slug, where the name picks out one route; for linking only. */
   route_slugs?: Record<string, string>;
+  /** Route name to AT's colour for it, hex without `#`, where AT gives one. */
+  route_colours?: Record<string, string>;
   /** The platform's mode, which decides the early tolerance behind its colour. */
   mode: string;
 }
 
-/** A platform row on the page, with what only it serves worked out. */
-export interface PlatformRow extends PlatformStats {
-  /** Routes that called at no other platform of this station, sorted. */
-  only_routes: string[];
-}
-
 /**
  * Fewest arrivals a platform needs in the window before its figures are shown, so a bay with a
- * handful of arrivals does not read 75% or 100% on nothing. The exact value is not load-bearing; it
+ * handful of arrivals does not read 75% or 100% on nothing. A platform with this many departures is
+ * still listed without figures: trips starting there leave no arrival to measure. The exact value is not load-bearing; it
  * is set where it stops reading noise as a figure.
  */
 export const MIN_PLATFORM_EVENTS = 10;
@@ -90,31 +90,30 @@ export function platformsDiffer(rows: readonly { on_time_pct: number | null }[])
 /**
  * Decide whether a station's platforms earn a breakdown, and return the rows if they do. Either
  * reason is enough: the platforms differ by at least {@link PLATFORM_SPREAD_PCT}, so the station's
- * single figure averages unlike things; or a route calls at one platform only, so a rider needs the
- * bay rather than the station average.
- * @param stats - Every platform of the station that recorded arrivals.
+ * single figure averages unlike things; or a route leaves from one platform only, so a rider needs
+ * the bay rather than the station average.
+ * @param stats - Every platform of the station that recorded a visit.
  * @returns The rows to show, worst off schedule first, or empty to show none.
  */
-export function platformBreakdown(stats: readonly PlatformStats[]): PlatformRow[] {
-  const kept = stats.filter((p) => p.events >= MIN_PLATFORM_EVENTS);
-  if (kept.length < 2) return [];
+export function platformBreakdown(stats: readonly PlatformStats[]): PlatformStats[] {
+  const rows = stats
+    .filter((p) => p.events >= MIN_PLATFORM_EVENTS || p.departures >= MIN_PLATFORM_EVENTS)
+    .map((p) => ({
+      ...p,
+      routes: [...new Set(p.routes)].sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true }),
+      ),
+      ...(p.events < MIN_PLATFORM_EVENTS && {
+        avg_delay_sec: null,
+        avg_abs_delay_sec: null,
+        on_time_pct: null,
+      }),
+    }));
+  if (rows.length < 2) return [];
 
-  // A route counted once across the kept platforms calls at only one of them.
   const platformsPerRoute = new Map<string, number>();
-  for (const p of kept) {
-    for (const route of new Set(p.routes)) {
-      addTo(platformsPerRoute, route);
-    }
-  }
-
-  const rows: PlatformRow[] = kept.map((p) => ({
-    ...p,
-    only_routes: [...new Set(p.routes)]
-      .filter((r) => platformsPerRoute.get(r) === 1)
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
-  }));
-
-  if (!platformsDiffer(kept) && !rows.some((r) => r.only_routes.length > 0)) return [];
+  for (const route of rows.flatMap((p) => p.routes)) addTo(platformsPerRoute, route);
+  if (!platformsDiffer(rows) && ![...platformsPerRoute.values()].includes(1)) return [];
 
   // Worst off schedule first, as every other board at a stop is ordered. A
   // platform with no average sorts last rather than as zero; ties fall back to

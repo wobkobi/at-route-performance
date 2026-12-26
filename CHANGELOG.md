@@ -32,6 +32,19 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.75.0] - 2026-12-27
+
+### Added
+
+- The table of stops or platforms on a station's page now lists every route that leaves from each
+  one, with its icon and colour. It used to name only the routes found nowhere else in the station,
+  so many rows were blank.
+
+### Fixed
+
+- Stops where trips only start are now in that table. They were missing because a trip's first stop
+  has no arrival to count. Stops where trips only end say "Drop-off only".
+
 ## [2.74.8] - 2026-12-27
 
 ### Fixed

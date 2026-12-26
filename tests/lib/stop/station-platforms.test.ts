@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
  * @param events - Arrivals recorded there.
  * @param onTime - On-time share, or null when it has none.
  * @param avgAbs - Mean off-schedule magnitude in seconds.
- * @param routes - Route names that called there.
+ * @param routes - Route names that leave from there.
  * @returns The platform in the shape the gate takes.
  */
 function platform(
@@ -32,6 +32,7 @@ function platform(
     stop_id: `stop-${label}`,
     label,
     events,
+    departures: events,
     avg_delay_sec: avgAbs,
     avg_abs_delay_sec: avgAbs,
     on_time_pct: onTime,
@@ -108,7 +109,7 @@ describe("platformBreakdown", () => {
       platform("Bay 17", 79, 85, 126, ["313"]),
       platform("Bay 15", 54, 65, 105, ["366"]),
     ]);
-    expect(rows.map((r) => [r.label, r.only_routes])).toEqual([
+    expect(rows.map((r) => [r.label, r.routes])).toEqual([
       ["Bay 17", ["313"]],
       ["Bay 15", ["366"]],
       ["Bay 8", ["33"]],
@@ -144,19 +145,30 @@ describe("platformBreakdown", () => {
       platform("Bay 1", 200, 71, 40, ["70", "33"]),
       platform("Bay 2", 180, 74, 38, ["70"]),
     ]);
-    expect(rows.map((r) => [r.label, r.only_routes])).toEqual([
-      ["Bay 1", ["33"]],
-      ["Bay 2", []],
+    expect(rows.map((r) => [r.label, r.routes])).toEqual([
+      ["Bay 1", ["33", "70"]],
+      ["Bay 2", ["70"]],
     ]);
   });
 
-  it("counts a route as leaving from one platform only when no other has it", () => {
+  it("lists a platform trips only start from, without figures", () => {
+    // Albany: every NX2 starts at Stop B and ends at Stop C.
     const rows = platformBreakdown([
-      platform("Bay 1", 200, 40, 40, ["70", "33", "58"]),
-      platform("Bay 2", 180, 80, 38, ["70", "58"]),
+      { ...platform("Stop B", 0, null, 0, ["NX2"]), avg_abs_delay_sec: null, departures: 68 },
+      { ...platform("Stop C", 372, 89, 109, ["917", "126", "126"]), departures: 200 },
     ]);
-    expect(rows.find((r) => r.label === "Bay 1")?.only_routes).toEqual(["33"]);
-    expect(rows.find((r) => r.label === "Bay 2")?.only_routes).toEqual([]);
+    expect(rows.map((r) => [r.label, r.routes, r.on_time_pct])).toEqual([
+      ["Stop C", ["126", "917"], 89],
+      ["Stop B", ["NX2"], null],
+    ]);
+  });
+
+  it("drops the figures of a platform with departures but too few arrivals", () => {
+    const [, thin] = platformBreakdown([
+      platform("Stop A", 100, 80, 60, ["70"]),
+      { ...platform("Stop B", 3, 100, 5, ["33"]), departures: 40 },
+    ]);
+    expect(thin).toMatchObject({ label: "Stop B", on_time_pct: null, avg_abs_delay_sec: null });
   });
 
   it("ignores a platform under the arrivals floor when deciding whether to show", () => {

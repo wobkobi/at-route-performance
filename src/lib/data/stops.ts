@@ -241,15 +241,22 @@ function slugsByName(ids: readonly { name: string | null; id: string }[]): Recor
   return out;
 }
 
+/** One route's boardable visits at one platform. */
+interface PlatformRoute {
+  stop_id: string;
+  id: string;
+  name: string | null;
+  colour?: string | null;
+  mode: string;
+  departures: number;
+}
+
 /** One facet's results from the stop-stats aggregation. */
 interface StopStatsFacet {
   summary: RouteSummary[];
   routes: RouteRow[];
   /** Per-platform rows, before the labels are joined on and the gate is applied. */
-  platforms: (Omit<PlatformStats, "label"> & {
-    routes: (string | null)[];
-    route_ids: { name: string | null; id: string }[];
-  })[];
+  platforms: Omit<PlatformStats, "label" | "departures" | "routes">[];
   routeCount: { n: number }[];
   hours?: StopHour[];
 }
@@ -278,17 +285,53 @@ export async function getStopStats(
     async (classified) => {
       // Hours only mean something within one day: a week's 8am is seven of them.
       const oneDay = serviceDatesInRange(range).length === 1;
-      const labels = new Map(group.platforms.map((p) => [p.id, p.label]));
 
-      const res = await aggregateRows<StopStatsFacet>("ArrivalEvent", [
-        {
-          $match: {
-            stopId: { $in: group.ids },
-            scheduledAt: scheduledAtWindow(padScanRange(range)),
-            serviceDate: { $in: serviceDatesInRange(range) },
-            ...realDeviationMatchFor(classified),
-          },
-        },
+      const visits = {
+        stopId: { $in: group.ids },
+        scheduledAt: scheduledAtWindow(padScanRange(range)),
+        serviceDate: { $in: serviceDatesInRange(range) },
+      };
+      // Which routes a rider can board at each platform. Read apart from the figures below, which
+      // leave out a trip's departure from its first stop and count its arrival at its last: judged on
+      // those, a route seems to leave from the platform it ends at and not from the one it starts at.
+      const boardable =
+        group.platforms.length < 2
+          ? Promise.resolve([])
+          : aggregateRows<PlatformRoute>("ArrivalEvent", [
+              {
+                $match: {
+                  ...visits,
+                  ...realDeviationMatchFor(classified, { departures: true }),
+                  lastStop: { $ne: true },
+                },
+              },
+              {
+                $group: { _id: { stop: "$stopId", route: "$routeId" }, departures: { $sum: 1 } },
+              },
+              {
+                $lookup: {
+                  from: "Route",
+                  localField: "_id.route",
+                  foreignField: "_id",
+                  as: "route",
+                },
+              },
+              { $unwind: "$route" },
+              {
+                $project: {
+                  _id: 0,
+                  stop_id: { $toString: "$_id.stop" },
+                  id: { $toString: "$_id.route" },
+                  name: "$route.shortName",
+                  colour: "$route.colour",
+                  mode: "$route.mode",
+                  departures: 1,
+                },
+              },
+            ]);
+
+      const figures = aggregateRows<StopStatsFacet>("ArrivalEvent", [
+        { $match: { ...visits, ...realDeviationMatchFor(classified) } },
         scoreLastStopStage(),
         { $lookup: { from: "Route", localField: "routeId", foreignField: "_id", as: "route" } },
         { $unwind: "$route" },
@@ -343,6 +386,7 @@ export async function getStopStats(
                   on_time_count: onTimePerEventSum(),
                   shortName: { $first: "$route.shortName" },
                   longName: { $first: "$route.longName" },
+                  colour: { $first: "$route.colour" },
                   mode: { $first: "$route.mode" },
                 },
               },
@@ -359,6 +403,7 @@ export async function getStopStats(
                   routeId: { $toString: "$_id" },
                   shortName: 1,
                   longName: 1,
+                  colour: 1,
                   mode: 1,
                   events: 1,
                   avg_delay_sec: { $round: ["$avg_delay_sec", 1] },
@@ -379,13 +424,6 @@ export async function getStopStats(
                   avg_delay_sec: { $avg: "$deviationSec" },
                   avg_abs_delay_sec: { $avg: { $abs: "$deviationSec" } },
                   on_time_count: onTimePerEventSum(),
-                  // By the name a rider uses, not the feed id: two feed
-                  // versions of one route are one route to whoever is
-                  // waiting, and "only route 33 leaves from here" has to
-                  // count them as one or it never holds.
-                  routes: { $addToSet: "$route.shortName" },
-                  // The same routes by id, only to link each name to its page.
-                  route_ids: { $addToSet: { name: "$route.shortName", id: "$routeId" } },
                   // Not an arbitrary pick from the group: all 311 platforms
                   // that recorded arrivals on a measured day served exactly
                   // one mode, since a bay is buses and a pier is ferries.
@@ -403,8 +441,6 @@ export async function getStopStats(
                   _id: 0,
                   stop_id: { $toString: "$_id" },
                   events: 1,
-                  routes: 1,
-                  route_ids: 1,
                   mode: 1,
                   avg_delay_sec: { $round: ["$avg_delay_sec", 1] },
                   avg_abs_delay_sec: { $round: ["$avg_abs_delay_sec", 1] },
@@ -440,7 +476,9 @@ export async function getStopStats(
         },
       ]);
 
+      const [res, boarding] = await Promise.all([figures, boardable]);
       const facet = res[0];
+      const measured = new Map((facet?.platforms ?? []).map((p) => [p.stop_id, p]));
       return {
         stop: { stop_id: group.id, name: group.name, lat: group.lat, lon: group.lon },
         platform_ids: group.ids,
@@ -451,26 +489,36 @@ export async function getStopStats(
         routes_count: facet?.routeCount[0]?.n ?? 0,
         hours: (facet?.hours ?? []).toSorted((a, b) => byServiceHour(a.hour, b.hour)),
         platforms: platformBreakdown(
-          (facet?.platforms ?? []).flatMap((p) => {
-            const label = labels.get(p.stop_id);
-            // A platform the group does not know is one the feed dropped between
-            // the events being recorded and this read; leave it out rather than
-            // label it with a raw id.
-            if (label === undefined) return [];
-            const { route_ids, ...rest } = p;
+          group.platforms.flatMap(({ id: stopId, label }) => {
+            const own = measured.get(stopId);
+            const leaving = boarding.filter((r) => r.stop_id === stopId);
+            // A platform's one mode, from whichever read saw it.
+            const mode = own?.mode ?? leaving[0]?.mode;
+            if (mode === undefined) return [];
             return [
               {
-                ...rest,
+                stop_id: stopId,
                 label,
-                routes: p.routes.filter((r): r is string => r != null),
-                route_slugs: slugsByName(route_ids),
+                mode,
+                events: own?.events ?? 0,
+                avg_delay_sec: own?.avg_delay_sec ?? null,
+                avg_abs_delay_sec: own?.avg_abs_delay_sec ?? null,
+                on_time_pct: own?.on_time_pct ?? null,
+                departures: leaving.reduce((n, r) => n + r.departures, 0),
+                // By the name a rider uses, not the feed id: two feed versions of one route are one
+                // route to whoever is waiting.
+                routes: leaving.flatMap((r) => (r.name === null ? [] : [r.name])),
+                route_slugs: slugsByName(leaving),
+                route_colours: Object.fromEntries(
+                  leaving.flatMap(({ name, colour }) => (name && colour ? [[name, colour]] : [])),
+                ),
               },
             ];
           }),
         ),
       };
     },
-    ["stop-stats-v6", id, range.start.toISOString(), range.end.toISOString()],
+    ["stop-stats-v9", id, range.start.toISOString(), range.end.toISOString()],
     range,
     revalidate,
   );
