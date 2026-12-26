@@ -47,6 +47,7 @@ import {
   getRouteNames,
   getRouteStats,
   getRouteStopSplit,
+  getRouteTripsDue,
   getRouteTripStats,
   getTripPunctualityOf,
   getTripRiderWait,
@@ -83,9 +84,11 @@ import { routeDisplayName, routeSlug, routeSubtitle } from "@/lib/route/slug";
 import { buildRouteView, type RouteView } from "@/lib/route/view";
 import { aggregateWeek } from "@/lib/route/week";
 import { isSchoolBus } from "@/lib/school-bus";
+import { dropSharedFacility } from "@/lib/stop/station-siblings";
 import { getFleet, type FleetVehicle } from "@/lib/store/fleet";
 import { stripMarks } from "@/lib/strip/marks";
 import { buildStrip, type StripSide } from "@/lib/strip/route-strip";
+import { runningDirections } from "@/lib/strip/running";
 import { splitStopFigures } from "@/lib/strip/stop-split";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
 import { soFarPhrase } from "@/lib/time/format";
@@ -1237,26 +1240,45 @@ async function RouteDiagramSection({
   stopPeriod?: string;
   narrow?: boolean;
 }): Promise<JSX.Element> {
-  const strip = buildStrip({
+  const layout = {
     directions: view.directions,
-    names: view.nameByStop,
+    names: dropSharedFacility(view.nameByStop),
     coords: new Map(view.stops.map((s) => [s.stop_id, [s.lat, s.lon] as const])),
-  });
+  };
+  const starts = new Set(
+    Object.values(view.directions).flatMap((d) => d.variants.map((v) => v.stopIds[0])),
+  );
+  const startStops = [...new Set([...view.rawToCanon].flat())].filter((id) =>
+    starts.has(view.rawToCanon.get(id) ?? id),
+  );
   // The alerts feed is a snapshot of right now, with no history, so its stop
   // rings describe today whatever day the page is showing. The banner can say
   // so in words; a ring on a stop cannot, so on an archived day the diagram
   // simply goes unmarked. The closures recorded as they happened carry their
   // own alerts, so those mark any day.
-  const [routeAlerts, splitRows, closures] = await Promise.all([
+  const [routeAlerts, splitRows, closures, due] = await Promise.all([
     live ? alertsPromise.then((a) => alertsForRoute(a, [slug])) : Promise.resolve([]),
     range ? getRouteStopSplit(slug, range, mode, view.rawToCanon) : Promise.resolve(null),
     range ? getRouteClosures(slug, range) : Promise.resolve(null),
+    range ? getRouteTripsDue(slug, range, startStops) : Promise.resolve(null),
   ]);
+  const whole = buildStrip(layout);
+  const directions = splitRows
+    ? runningDirections({
+        directions: view.directions,
+        strip: whole,
+        rows: splitRows,
+        directionIdAliases: view.directionIdAliases,
+        rawToCanon: view.rawToCanon,
+        due,
+      })
+    : view.directions;
+  const strip = directions === view.directions ? whole : buildStrip({ ...layout, directions });
   const marks =
     range && closures && closures.length > 0
       ? stripMarks({
           strip,
-          directions: view.directions,
+          directions,
           closures,
           rawToCanon: view.rawToCanon,
           directionIdAliases: view.directionIdAliases,
@@ -1272,9 +1294,9 @@ async function RouteDiagramSection({
     : null;
   const alertStops = new Set(
     routeAlerts.flatMap((a) =>
-      a.informed_entity
-        .filter((e) => e.stop_id)
-        .map((e) => view.rawToCanon.get(e.stop_id!) ?? e.stop_id!),
+      a.informed_entity.flatMap((e) =>
+        e.stop_id ? [view.rawToCanon.get(e.stop_id) ?? e.stop_id] : [],
+      ),
     ),
   );
   const alertRows = strip.rows

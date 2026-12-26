@@ -3,10 +3,11 @@
 // The fixtures are AT's real parents, names and centroids as measured on
 // 24 September 2026, so a case that matters here is a case that exists.
 import {
-  SIBLING_MAX_METRES,
-  type StationPlace,
+  dropSharedFacility,
   placeOf,
+  SIBLING_MAX_METRES,
   siblingsByStation,
+  type StationPlace,
 } from "@/lib/stop/station-siblings";
 import { describe, expect, it } from "vitest";
 
@@ -163,5 +164,24 @@ describe("siblingsByStation", () => {
       expect(reversed.get(id)).toEqual(forward.get(id));
     }
     expect(reversed.size).toBe(forward.size);
+  });
+});
+
+describe("dropSharedFacility", () => {
+  it("drops the words every stop on a train line shares", () => {
+    const names = new Map([
+      ["a", "Pukekohe Train Station"],
+      ["b", "Karanga-a-Hape Train Station"],
+    ]);
+    expect([...dropSharedFacility(names).values()]).toEqual(["Pukekohe", "Karanga-a-Hape"]);
+  });
+
+  it("keeps whole names on a route that mixes kinds of stop", () => {
+    const names = new Map([
+      ["a", "Manukau Bus Station"],
+      ["b", "Manukau Train Station"],
+      ["c", "12 Great South Road"],
+    ]);
+    expect(dropSharedFacility(names)).toBe(names);
   });
 });

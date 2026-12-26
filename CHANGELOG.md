@@ -32,6 +32,17 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.74.7] - 2026-12-27
+
+### Fixed
+
+- The line diagram on a route's page only draws the versions of the route that run that day. The
+  South City line showed branches with no trains on them, which made it hard to follow.
+- If you had picked one version of a route and it stopped running for the day, the whole diagram
+  could be left grey with no way to clear it.
+- Stops on a train line's diagram no longer all say "Train Station", as every one of them is.
+- Train destinations no longer end in platform codes such as "Via NKT1, PPK 3".
+
 ## [2.74.6] - 2026-12-27
 
 ### Changed

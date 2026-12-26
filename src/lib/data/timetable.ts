@@ -190,3 +190,44 @@ export async function readStoredTrip(tripId: string): Promise<StoredCall[] | nul
     return { stopId, departureTime: sec === NO_DEPART ? null : gtfsTime(sec) };
   });
 }
+
+/**
+ * Where a route's trips on a service date start and end, from the stored timetable.
+ * @param routeIds - The route's versioned ids.
+ * @param startStops - Stops its trips can start from, so the read uses the index on stops.
+ * @param date - Service date as `YYYY-MM-DD`.
+ * @returns Each distinct pair of first and last raw stop ids, or null when no stored timetable
+ *   covers the date or the route.
+ */
+export async function readRouteTripEnds(
+  routeIds: string[],
+  startStops: string[],
+  date: string,
+): Promise<[string, string][] | null> {
+  const timetable = await getStoredTimetable();
+  if (!timetable || date < timetable.start || date > timetable.end) return null;
+  // A route the zip leaves out has no trips stored, which must not read as none running.
+  if (timetable.missingRoutes.some((id) => routeIds.includes(id))) return null;
+  const services = await prisma.timetableService.findMany({ where: { feed: timetable.feed } });
+  const running = services
+    .filter((s) => runsOn({ ...s, id: s.serviceId }, date))
+    .map((s) => s.serviceId);
+  const rows = await aggregateRows<{ first: string; last: string }>("TripTimetable", [
+    {
+      $match: {
+        feed: timetable.feed,
+        stopIds: { $in: startStops },
+        serviceId: { $in: running },
+        routeId: { $in: routeIds },
+      },
+    },
+    {
+      $group: {
+        _id: { first: { $first: "$stopIds" }, last: { $last: "$stopIds" } },
+      },
+    },
+    { $project: { _id: 0, first: "$_id.first", last: "$_id.last" } },
+  ]);
+  // Nothing found is as likely a timetable swapped mid-read as a day with no service.
+  return rows.length === 0 ? null : rows.map((r) => [r.first, r.last]);
+}

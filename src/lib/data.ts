@@ -51,7 +51,7 @@ export { getRouteClosures } from "@/lib/data/route-closures";
 export { getRouteEndsBySlug } from "@/lib/data/route-ends";
 export { getRecentStopIds, getRouteDailyStats, getRouteStats } from "@/lib/data/route-stats";
 export type { RouteStats, RouteStatsParams } from "@/lib/data/route-stats";
-export { getRouteStopSplit } from "@/lib/data/route-stop-split";
+export { getRouteStopSplit, getRouteTripsDue } from "@/lib/data/route-stop-split";
 export {
   findCanonicalRouteSlug,
   findSuccessorRouteSlug,

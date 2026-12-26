@@ -159,11 +159,15 @@ export function RouteStrip({
   // Seeded from the live URL, since Back restores a page rendered before `ver` was written.
   // Only a key with a chip on screen counts: a minor version has none, and neither does a route
   // with a single version.
-  const [version, setVersion] = useState<string | null>(() => {
+  const [picked, setVersion] = useState<string | null>(() => {
     const ver = searchParams.get("ver");
     const majors = strip.versions.filter((v) => !v.minor);
     return majors.length > 1 && majors.some((v) => v.key === ver) ? ver : null;
   });
+  // Checked on every render: a refresh can drop the picked version once it is no longer running,
+  // and with its chip gone nothing on screen could clear it, leaving the whole line grey.
+  const chips = strip.versions.filter((v) => !v.minor);
+  const version = chips.length > 1 && chips.some((v) => v.key === picked) ? picked : null;
   useUrlParam("ver", version);
   // The rows whose stop has a page, the only ones focus can rest on.
   const linked = useMemo(() => strip.rows.flatMap((r, i) => (r.stopIds[0] ? [i] : [])), [strip]);
@@ -207,7 +211,6 @@ export function RouteStrip({
     );
   }
 
-  const chips = strip.versions.filter((v) => !v.minor);
   const minor = strip.versions.filter((v) => v.minor);
   const twoWay = strip.down.length > 0 && strip.up.length > 0;
   // A strand for the second column runs out right of its lane, so the names start clear of it too.

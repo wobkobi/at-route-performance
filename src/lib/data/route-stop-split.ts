@@ -6,13 +6,16 @@
 // named is folded onto its parent station, as the route's stop table folds it.
 import { cachedForRange, scheduledAtWindow } from "@/lib/data/cache";
 import { aggregateRows } from "@/lib/data/raw";
-import { LIVE_DAY_REVALIDATE } from "@/lib/data/revalidate";
+import { HOUR_REVALIDATE, LIVE_DAY_REVALIDATE } from "@/lib/data/revalidate";
 import { closedArrivalsStages, platformCanonMap } from "@/lib/data/route-closures";
 import { routeIdsForSlug } from "@/lib/data/routes";
+import { readRouteTripEnds } from "@/lib/data/timetable";
 import { realDeviationMatchFor, scoreLastStopStage } from "@/lib/deviation";
 import { onTimeSingleModeSum } from "@/lib/on-time";
+import type { TripEnds } from "@/lib/strip/running";
 import type { StopSplitRow } from "@/lib/strip/stop-split";
-import type { DateRange } from "@/lib/time/service-day";
+import { nzServiceDayString, type DateRange } from "@/lib/time/service-day";
+import { unstable_cache } from "next/cache";
 
 /**
  * Run the split aggregation for one route over one window. The join runs per reading, so this
@@ -115,4 +118,27 @@ export function getRouteStopSplit(
     range,
     LIVE_DAY_REVALIDATE,
   );
+}
+
+/**
+ * Where a route's trips timetabled for the day start and end, so the diagram can tell a version
+ * still to run from one that is not running. Only today can have trips still due.
+ * @param slug - Route slug.
+ * @param range - The window, one service day on the route page.
+ * @param startStops - Raw ids of the stops its versions start from. Fixed per route, so they stay
+ *   out of the key.
+ * @returns The trips' ends, empty for a day that is over, or null when the timetable cannot say.
+ */
+export async function getRouteTripsDue(
+  slug: string,
+  range: DateRange,
+  startStops: string[],
+): Promise<readonly TripEnds[] | null> {
+  const date = nzServiceDayString(range.start);
+  if (date < nzServiceDayString()) return [];
+  return unstable_cache(
+    async () => readRouteTripEnds(await routeIdsForSlug(slug), startStops, date),
+    ["route-trips-due", slug, date],
+    { revalidate: HOUR_REVALIDATE },
+  )();
 }
