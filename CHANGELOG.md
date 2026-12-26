@@ -32,6 +32,18 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.74.3] - 2026-12-26
+
+### Changed
+
+- Updated one of the tools that checks the code before release (`eslint-plugin-jsdoc`).
+
+### Fixed
+
+- Bus speeds on the vehicle pages were 3.6 times too high, so a Northern Express bus doing 89 km/h
+  was shown at 320 km/h. AT sends bus speeds in km/h but train and ferry speeds in metres per
+  second, and the site converted them all. Train and ferry speeds were right and have not changed.
+
 ## [2.74.2] - 2026-12-26
 
 ### Changed
