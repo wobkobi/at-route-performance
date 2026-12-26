@@ -207,6 +207,11 @@ interface MapState {
   markerById: Map<string, Leaflet.CircleMarker>;
   /** Live vehicle markers by vehicle id, reused from one poll to the next. */
   vehicles: Map<string, VehicleEntry>;
+  /**
+   * The trip's vehicle at the last good poll, or null when that poll had none;
+   * undefined before the first. Set only on a map framing a whole trip.
+   */
+  tripVehicle?: FocusVehicle | null;
 }
 
 /** A live vehicle's marker and what it last showed, so a poll changes only what moved. */
@@ -215,6 +220,24 @@ interface VehicleEntry {
   /** Band, glyph and heading the icon was built from; a new icon only when they change. */
   iconKey: string;
   label: string | null;
+}
+
+/**
+ * The vehicle a map is about. A map framing a whole trip goes by its last poll,
+ * since the page may have rendered before the vehicle joined the feed, or before
+ * the trip passed to another vehicle or ended.
+ * @param state - The map's Leaflet objects.
+ * @param view - The map's current props.
+ * @param view.focusVehicle - The vehicle as the page saw it at render, if any.
+ * @param view.frameVehicle - Whether the map frames a whole trip.
+ * @returns The vehicle, or undefined when there is none.
+ */
+function focusOf(
+  state: MapState,
+  view: { focusVehicle?: FocusVehicle; frameVehicle: boolean },
+): FocusVehicle | undefined {
+  if (!view.frameVehicle || state.tripVehicle === undefined) return view.focusVehicle;
+  return state.tripVehicle ?? undefined;
 }
 
 /**
@@ -480,6 +503,8 @@ function drawStopLayer(
   homeStopId?: string,
 ): void {
   const { L, stopLayer, colours, markerById } = state;
+  // A page refresh redraws the stops, which would close the popup being read.
+  const openId = [...markerById].find(([, m]) => m.isPopupOpen())?.[0];
   stopLayer.clearLayers();
   markerById.clear();
   // A readingless stop recedes on a route map, where it is one of many; on a
@@ -539,6 +564,13 @@ function drawStopLayer(
     marker.addTo(stopLayer);
     markerById.set(s.stop_id, marker);
   }
+  const reopened = openId === undefined ? undefined : markerById.get(openId);
+  const popup = reopened?.getPopup();
+  if (!reopened || !popup) return;
+  // Without the pan to fit, which would move the map while it is being read.
+  popup.options.autoPan = false;
+  reopened.openPopup();
+  popup.options.autoPan = true;
 }
 
 /**
@@ -561,7 +593,7 @@ function frameExtras(
     frameVehicle: boolean;
   },
 ): [number, number][] {
-  const fv = view.frameVehicle ? view.focusVehicle : undefined;
+  const fv = view.frameVehicle ? focusOf(state, view) : undefined;
   const at = fv && state.vehicles.get(fv.vehicleId)?.marker.getLatLng();
   const vehicle = at ? { lat: at.lat, lon: at.lng } : (fv ?? null);
   return tripFrameExtras(view.offRoute, vehicle, view.routeLines);
@@ -685,9 +717,9 @@ export default function StopMap({
   const [ready, setReady] = useState(false);
   // The last vehicle poll failed, so the positions shown (if any) are not current.
   const [vehiclesFailed, setVehiclesFailed] = useState(false);
-  // The last successful poll had the focused vehicle on this map. True until a
-  // poll says otherwise, so the button works before the first one returns.
-  const [focusFound, setFocusFound] = useState(true);
+  // Whether the last successful poll had the focused vehicle on this map. Null
+  // before the first, when the button goes by the page's own reading.
+  const [focusFound, setFocusFound] = useState<boolean | null>(null);
   // Whether the focused vehicle is inside the view. "Show the vehicle" offers
   // itself only when it is not, as Re-centre does only once the view has moved.
   const [focusInView, setFocusInView] = useState(true);
@@ -844,7 +876,7 @@ export default function StopMap({
       movesRef.current = trackReaderMoves(map, setMoved, offFrame);
       /** Note whether the focused vehicle is still in view, after any move. */
       const syncFocus = (): void => {
-        setFocusInView(focusVisible(state, latestRef.current.focusVehicle));
+        setFocusInView(focusVisible(state, focusOf(state, latestRef.current)));
       };
       map.on("moveend", syncFocus);
       syncFocus();
@@ -951,10 +983,13 @@ export default function StopMap({
           pollFrame ? undefined : pollFocus?.vehicleId,
           pollLabels,
         );
-        const focused = pollFocus && state.vehicles.get(pollFocus.vehicleId);
-        if (pollFocus) {
+        const [tripVehicle] = vehicles;
+        if (pollFrame) state.tripVehicle = tripVehicle ?? null;
+        const focus = focusOf(state, latestRef.current);
+        const focused = focus && state.vehicles.get(focus.vehicleId);
+        if (pollFrame || pollFocus) {
           setFocusFound(focused != null);
-          setFocusInView(focusVisible(state, pollFocus));
+          setFocusInView(focusVisible(state, focus));
         }
         // The page's position comes from a feed read cached for a couple of
         // minutes, so the first poll can find the vehicle well along the road;
@@ -963,19 +998,21 @@ export default function StopMap({
         if (focused && !centred) {
           if (!pollFrame) {
             state.map.panTo(focused.marker.getLatLng(), { animate: false });
-          } else if (!focusVisible(state, pollFocus)) {
+          } else if (!focusVisible(state, focus)) {
             const { homeStopId: pollHome } = latestRef.current;
             const extras = frameExtras(state, latestRef.current);
             setInitialViewport(state, pollStops, pollLines, pollHome, extras);
           }
+          centred = true;
         }
       } catch {
         // An abort on cleanup is not a failure; anything else is.
         if (!signal.aborted) setVehiclesFailed(true);
       } finally {
-        // Only the first poll may centre, whatever it found. An aborted one (a
+        // Only the first poll may centre, whatever it found, except on a trip's
+        // map, which waits for its vehicle to join the feed. An aborted poll (a
         // StrictMode remount or a cleanup) leaves the try for the next effect.
-        if (!signal.aborted) centred = true;
+        if (!signal.aborted && !pollFrame) centred = true;
       }
     };
 
@@ -999,7 +1036,8 @@ export default function StopMap({
       state.map.off("movestart", claim);
       clearVehicles(state);
       setVehiclesFailed(false);
-      setFocusFound(true);
+      state.tripVehicle = undefined;
+      setFocusFound(null);
     };
   }, [ready, live, routeId]);
 
@@ -1020,7 +1058,7 @@ export default function StopMap({
    */
   const showVehicle = (): void => {
     const state = stateRef.current;
-    const fv = latestRef.current.focusVehicle;
+    const fv = state && focusOf(state, latestRef.current);
     if (!state || !fv) return;
     const at: Leaflet.LatLngExpression = state.vehicles.get(fv.vehicleId)?.marker.getLatLng() ?? [
       fv.lat,
@@ -1031,6 +1069,8 @@ export default function StopMap({
       duration: 0.4,
     });
     movesRef.current?.markMoved();
+    // The button leaves once the vehicle is in view, so focus goes to the map.
+    state.map.getContainer().focus({ preventScroll: true });
   };
 
   // `isolate` keeps Leaflet's high pane z-indexes (200-700) in their own stacking
@@ -1041,7 +1081,7 @@ export default function StopMap({
       <MapGlyphs ref={glyphRef} />
       {/* Clear of Leaflet's attribution in the corner below them. */}
       <div className="absolute right-2.5 bottom-7 z-10 flex gap-2">
-        {focusVehicle && ready && focusFound && !focusInView && (
+        {(focusFound ?? focusVehicle !== undefined) && ready && !focusInView && (
           <button type="button" onClick={showVehicle} className={MAP_BUTTON}>
             Show the {glyphFor(mode, school).label.toLowerCase()}
           </button>

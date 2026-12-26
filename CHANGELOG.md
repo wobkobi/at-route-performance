@@ -32,6 +32,16 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.74.5] - 2026-12-26
+
+### Fixed
+
+- A trip's map now follows its bus even when the page was opened before the bus joined the live
+  feed. The map widens to take the bus in when it appears, or shows the "Show the bus" button if you
+  have already moved the map. It also follows the new bus if another one takes over the trip.
+- A stop's popup stays open when the page refreshes itself. It used to close while you were reading.
+- Pressing "Show the bus" with a keyboard keeps your place on the map.
+
 ## [2.74.4] - 2026-12-26
 
 ### Fixed
