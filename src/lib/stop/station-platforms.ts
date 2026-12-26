@@ -33,6 +33,16 @@ export interface PlatformStats {
 }
 
 /**
+ * Compare two platform labels, numbers by value.
+ * @param a - One label.
+ * @param b - The other.
+ * @returns Negative when `a` comes first.
+ */
+function compareLabels(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true });
+}
+
+/**
  * Fewest arrivals a platform needs in the window before its figures are shown, so a bay with a
  * handful of arrivals does not read 75% or 100% on nothing. A platform with this many departures is
  * still listed without figures: trips starting there leave no arrival to measure. The exact value is not load-bearing; it
@@ -93,7 +103,7 @@ export function platformsDiffer(rows: readonly { on_time_pct: number | null }[])
  * single figure averages unlike things; or a route leaves from one platform only, so a rider needs
  * the bay rather than the station average.
  * @param stats - Every platform of the station that recorded a visit.
- * @returns The rows to show, worst off schedule first, or empty to show none.
+ * @returns The rows to show, in label order, or empty to show none.
  */
 export function platformBreakdown(stats: readonly PlatformStats[]): PlatformStats[] {
   const rows = stats
@@ -115,13 +125,7 @@ export function platformBreakdown(stats: readonly PlatformStats[]): PlatformStat
   for (const route of rows.flatMap((p) => p.routes)) addTo(platformsPerRoute, route);
   if (!platformsDiffer(rows) && ![...platformsPerRoute.values()].includes(1)) return [];
 
-  // Worst off schedule first, as every other board at a stop is ordered. A
-  // platform with no average sorts last rather than as zero; ties fall back to
-  // the busier platform, then the label, so the order cannot move per request.
-  return rows.sort(
-    (a, b) =>
-      (b.avg_abs_delay_sec ?? -1) - (a.avg_abs_delay_sec ?? -1) ||
-      b.events - a.events ||
-      a.label.localeCompare(b.label, undefined, { numeric: true }),
-  );
+  // In label order, since a rider looks for the stop they are standing at. Numeric, so 10 follows 9;
+  // the stop id settles two platforms AT gives one label.
+  return rows.sort((a, b) => compareLabels(a.label, b.label) || a.stop_id.localeCompare(b.stop_id));
 }

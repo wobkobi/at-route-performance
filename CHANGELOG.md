@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.77.4] - 2026-12-27
+
+### Fixed
+
+- The table of stops or platforms on a station's page is now in order: A, B, C or 1, 2, 3. It used
+  to put the ones furthest off schedule first, so Auckland Universities read E, C, B.
+
 ## [2.77.3] - 2026-12-27
 
 ### Changed

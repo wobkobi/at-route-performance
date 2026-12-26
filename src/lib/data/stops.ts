@@ -518,7 +518,7 @@ export async function getStopStats(
         ),
       };
     },
-    ["stop-stats-v9", id, range.start.toISOString(), range.end.toISOString()],
+    ["stop-stats-v10", id, range.start.toISOString(), range.end.toISOString()],
     range,
     revalidate,
   );

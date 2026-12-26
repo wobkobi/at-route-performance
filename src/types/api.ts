@@ -104,8 +104,8 @@ export interface StopStats {
   /** How many distinct routes called at the stop in the window. */
   routes_count: number;
   /**
-   * Per-platform rows for a station whose platforms earn a breakdown, worst off
-   * schedule first, and empty otherwise (see `platformBreakdown`). A plain stop
+   * Per-platform rows for a station whose platforms earn a breakdown, in
+   * label order, and empty otherwise (see `platformBreakdown`). A plain stop
    * is always empty: it has no platforms to differ from each other.
    */
   platforms: PlatformStats[];

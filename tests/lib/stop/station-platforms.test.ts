@@ -90,7 +90,7 @@ describe("platformsDiffer", () => {
 });
 
 describe("platformBreakdown", () => {
-  it("shows a station whose platforms disagree, worst off schedule first", () => {
+  it("shows a station whose platforms disagree, in label order", () => {
     // Te Waihorotiu: Stop C ran 19% on time at four minutes early, Stop A 92%.
     const rows = platformBreakdown([
       platform("Stop A", 236, 92, 45, ["25B", "25L"]),
@@ -98,7 +98,7 @@ describe("platformBreakdown", () => {
       platform("Stop D", 366, 75, 111, ["25B", "25L"]),
       platform("Stop B", 282, 51, 35, ["25B", "25L"]),
     ]);
-    expect(rows.map((r) => r.label)).toEqual(["Stop C", "Stop D", "Stop A", "Stop B"]);
+    expect(rows.map((r) => r.label)).toEqual(["Stop A", "Stop B", "Stop C", "Stop D"]);
   });
 
   it("shows a bus station whose bays each serve one route", () => {
@@ -110,9 +110,9 @@ describe("platformBreakdown", () => {
       platform("Bay 15", 54, 65, 105, ["366"]),
     ]);
     expect(rows.map((r) => [r.label, r.routes])).toEqual([
-      ["Bay 17", ["313"]],
-      ["Bay 15", ["366"]],
       ["Bay 8", ["33"]],
+      ["Bay 15", ["366"]],
+      ["Bay 17", ["313"]],
     ]);
   });
 
@@ -158,8 +158,8 @@ describe("platformBreakdown", () => {
       { ...platform("Stop C", 372, 89, 109, ["917", "126", "126"]), departures: 200 },
     ]);
     expect(rows.map((r) => [r.label, r.routes, r.on_time_pct])).toEqual([
-      ["Stop C", ["126", "917"], 89],
       ["Stop B", ["NX2"], null],
+      ["Stop C", ["126", "917"], 89],
     ]);
   });
 
@@ -195,13 +195,22 @@ describe("platformBreakdown", () => {
     expect(rows).toEqual([]);
   });
 
-  it("sorts a platform with no average last rather than as on time", () => {
+  it("lists platforms by label, with a missing average in its place", () => {
     const rows = platformBreakdown([
       platform("Bay 1", 100, 30, 200, ["70", "33"]),
       { ...platform("Bay 2", 100, 90, 0, ["70"]), avg_abs_delay_sec: null },
       platform("Bay 3", 100, 60, 50, ["70"]),
     ]);
-    expect(rows.map((r) => r.label)).toEqual(["Bay 1", "Bay 3", "Bay 2"]);
+    expect(rows.map((r) => r.label)).toEqual(["Bay 1", "Bay 2", "Bay 3"]);
+  });
+
+  it("puts 10 after 9, not after 1", () => {
+    const rows = platformBreakdown([
+      platform("Bay 10", 100, 10, 300, ["70"]),
+      platform("Bay 9", 100, 90, 20, ["33"]),
+      platform("Bay 1", 100, 50, 100, ["70"]),
+    ]);
+    expect(rows.map((r) => r.label)).toEqual(["Bay 1", "Bay 9", "Bay 10"]);
   });
 
   it("gives the same rows whichever order the platforms arrive in", () => {
