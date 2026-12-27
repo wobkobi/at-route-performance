@@ -2,6 +2,7 @@
 // Barrel over src/lib/data/*.ts: the server-side data-access layer, split by
 // concern. Import sites use this path; each module below owns one concern.
 
+export { getBusyStanding, type BusyStanding } from "@/lib/data/busy-standing";
 export {
   getCancelledByRoute,
   getCancelledCount,
@@ -24,8 +25,12 @@ export {
   getMostRecentDataDay,
 } from "@/lib/data/data-days";
 export { getFilterUsage, type FilterUsage } from "@/lib/data/filter-usage";
-export { getFilteredCancellations, getFilteredRankings } from "@/lib/data/filtered-rankings";
-export type { FilteredCancellations } from "@/lib/data/filtered-rankings";
+export {
+  getFilteredCancellations,
+  getFilteredRankings,
+  getOnTimeByHour,
+} from "@/lib/data/filtered-rankings";
+export type { FilteredCancellations, HourOnTime } from "@/lib/data/filtered-rankings";
 export { getGhostRun, getGhostRunFor } from "@/lib/data/ghost-runs";
 export type { GhostRunRow } from "@/lib/data/ghost-runs";
 export { getUnrecordedLiveTrips } from "@/lib/data/live-stored";
@@ -65,6 +70,7 @@ export {
 } from "@/lib/data/routes";
 export type { DirectoryRoute } from "@/lib/data/routes";
 export { getShameDayHours } from "@/lib/data/shame-day-hours";
+export { worstStopRouteIds } from "@/lib/data/shame-filter";
 export type { ShameFilter } from "@/lib/data/shame-filter";
 export {
   MIN_ROUTE_EVENTS_HOUR,
@@ -129,9 +135,14 @@ export {
 } from "@/lib/data/trips";
 export type { RouteTripStatsParams, ScheduledStop, TripSort } from "@/lib/data/trips";
 export {
+  getDayBusyness,
   getVehicleDayMap,
   getVehicleRunsOfDay,
   getVehicleWork,
   getVehicleWorkByDay,
 } from "@/lib/data/vehicle-rank";
-export { getVehicleCounts, getVehicleCountsAllTime } from "@/lib/data/vehicles-seen";
+export {
+  getVehicleCounts,
+  getVehicleCountsAllTime,
+  getVehicleTotalsByDay,
+} from "@/lib/data/vehicles-seen";

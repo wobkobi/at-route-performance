@@ -44,7 +44,7 @@ describe("robots", () => {
     const general = rules().find((r) => r.userAgent === "*");
     const disallow = general?.disallow as string[];
     // A disallow entry that would swallow a page the sitemap advertises.
-    for (const path of ["/", "/routes", "/live", "/days", "/vehicles", "/shame/trip"]) {
+    for (const path of ["/", "/routes", "/live", "/days", "/busy", "/vehicles", "/shame/trip"]) {
       expect(disallow).not.toContain(path);
     }
     expect(disallow).not.toContain("/route/");

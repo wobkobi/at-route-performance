@@ -32,6 +32,85 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.81.1] - 2026-12-27
+
+### Fixed
+
+- How busy no longer says "Still to come" for an hour that has already passed. When the vehicle
+  count is older than the page, those hours say "Not counted yet" and still give their on-time
+  share.
+- Yesterday's vehicle total, used to rank the busiest days, could be locked in just after 4am before
+  its last trips had landed. It now refreshes every 5 minutes for that first hour.
+- The small cards on charts and buttons now appear when the keyboard moves to one further down the
+  page. The page scrolling to reach it used to hide the card.
+- A long filter list on the home page no longer runs off the bottom of a short screen.
+- The home page's row of filters no longer covers the Search panel after Filters is opened in a
+  narrow window that is then widened.
+
+## [2.81.0] - 2026-12-27
+
+### Added
+
+- The home page's row of day and filter controls now stays under the menu as you scroll, so the day
+  or a filter can be changed from anywhere on the page. It scrolls away as before on phones and very
+  short screens, where it would cover too much.
+
+### Changed
+
+- The menu's names now match the headings of the pages they open: Day by day, How busy, Live now and
+  Service alerts. Shame is now Hall of shame, except on phones, where the shorter name fits the row.
+- Search sits beside the logo on every screen size, which leaves the menu room for the longer names.
+
+### Fixed
+
+- The footer's list of pages is back to two columns. Adding How busy had pushed it into a third.
+
+## [2.80.1] - 2026-12-27
+
+### Fixed
+
+- The Days page, the home page's share image and the small school bus extras beside arrivals now
+  count only arrivals that happened. They also counted the stops cancelled trips missed, so Days
+  said 218,193 arrivals for 24 December where the home page said 217,649. On-time shares and
+  averages have not changed.
+
+## [2.80.0] - 2026-12-27
+
+### Added
+
+- Pointing at a bar on a chart now opens a small card with a heading and lined-up figures, in place
+  of the browser's plain grey text. It works on the How busy, Days and stop page charts. Tapping a
+  bar on a phone opens the card too, unless the bar is a link. Labels such as "Never ran" and "Off
+  route" explain themselves in the same style of card.
+
+### Fixed
+
+- How busy judges a day still running by when its vehicles were last counted, so an older count is
+  no longer read as a quiet day. The page says what time the figures go up to.
+- The estimate of how many vehicles a day is heading for can no longer read lower than the number
+  that have already run.
+- The compare calendar on How busy no longer offers the day you are already looking at.
+- In the How busy week view, a day that could not be loaded now says so, not that it is still being
+  counted.
+
+## [2.79.0] - 2026-12-27
+
+### Added
+
+- A new How busy page shows how busy the network was on a day: how many buses, trains and ferries
+  ran, the most out at one time and when, trips run and trips flagged as cancelled. A chart shows
+  each hour with its on-time share underneath, so busy hours and late hours line up. Below it are
+  the figures for each type of vehicle and the ten routes that used the most vehicles. A day can be
+  compared with another day, and a week view puts the seven days side by side. It is the Busy tab in
+  the menu.
+- The home page's headline figures say how busy the day was, such as "2nd busiest of 31 days in
+  December 2026". It picks the widest of all time, the year, the month, the weekday and the week
+  where the day is in the top three. A day still running is ranked on the number of vehicles it is
+  heading for, which is a rough guess in the morning and closer from about noon.
+- The home page's vehicles section gives the day's total, the most vehicles out at one time, and the
+  busiest full day on record.
+- The Days page has a Vehicles column, which can be sorted and links to each day's How busy page.
+
 ## [2.78.9] - 2026-12-27
 
 ### Fixed

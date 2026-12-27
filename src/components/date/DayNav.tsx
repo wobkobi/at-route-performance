@@ -3,6 +3,7 @@
 import { StepperLink } from "@/components/Chip";
 import { DatePicker } from "@/components/date/DatePicker";
 import { Hint } from "@/components/ui/Hint";
+import { hoverTip } from "@/lib/hover-tip";
 import type { PickerState } from "@/lib/time/calendar";
 import { serviceDayLabel, serviceDayWindowText, shiftDays } from "@/lib/time/service-day";
 import { buildHref } from "@/lib/utils";
@@ -128,7 +129,9 @@ export function DayNav({
           nextPending ? (
             <Link
               href="/live"
-              title="Today began at 4am but has too few arrivals so far, so this shows the day before"
+              {...hoverTip(
+                "Today began at 4am but has too few arrivals so far, so this shows the day before",
+              )}
               className="px-1 text-xs text-at-shore hover:underline"
             >
               today still starting

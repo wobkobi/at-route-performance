@@ -2,6 +2,7 @@
 // Recognise AT school-service routes by their `S###` code in a route name.
 
 import type { KeyedLabel } from "@/lib/collections";
+import { measuredArrivals } from "@/lib/rider-wait";
 
 /**
  * AT school services carry an `S` + three-digit code, optionally with a trailing
@@ -23,7 +24,8 @@ export function isSchoolBus(...names: Array<string | null | undefined>): boolean
 
 /** How much including school services added to each count in a summary. */
 export interface SchoolDelta {
-  events: number;
+  /** Arrivals that happened, without the stops cancelled trips missed. */
+  arrivals: number;
   cancelled: number;
   route_count: number;
 }
@@ -38,13 +40,18 @@ export interface SchoolDelta {
  * @returns The amounts added, each 0 or more.
  */
 export function schoolDelta(
-  rows: ReadonlyArray<{ shortName?: string | null; longName?: string | null; events: number }>,
+  rows: ReadonlyArray<{
+    shortName?: string | null;
+    longName?: string | null;
+    events: number;
+    missed_stops?: number;
+  }>,
   cancelled: number | null,
   cancelledWithout: number | null,
 ): SchoolDelta {
   const school = rows.filter((r) => isSchoolBus(r.shortName, r.longName));
   return {
-    events: school.reduce((sum, r) => sum + r.events, 0),
+    arrivals: school.reduce((sum, r) => sum + measuredArrivals(r), 0),
     cancelled: Math.max(0, (cancelled ?? 0) - (cancelledWithout ?? 0)),
     route_count: school.length,
   };

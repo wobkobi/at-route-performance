@@ -45,7 +45,12 @@ describe("schoolDelta", () => {
   ];
 
   it("counts the school routes and their arrivals, and the cancelled difference", () => {
-    expect(schoolDelta(rows, 12, 9)).toEqual({ events: 200, cancelled: 3, route_count: 2 });
+    expect(schoolDelta(rows, 12, 9)).toEqual({ arrivals: 200, cancelled: 3, route_count: 2 });
+  });
+
+  it("leaves out the stops cancelled school trips missed, as the arrivals total does", () => {
+    const missed = [{ shortName: "046", longName: "S046", events: 120, missed_stops: 20 }];
+    expect(schoolDelta(missed, 1, 0).arrivals).toBe(100);
   });
 
   it("never reports a negative cancellation change, nor one from an unknown count", () => {

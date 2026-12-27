@@ -8,6 +8,7 @@
 import { ChevronDown } from "@/components/icons";
 import { PopoverPanel, usePopover } from "@/components/ui/Popover";
 import { cn } from "@/lib/cn";
+import { hoverTip } from "@/lib/hover-tip";
 import { useRef, type JSX, type ReactNode } from "react";
 
 /**
@@ -89,7 +90,7 @@ export function FilterMenu({
           type="button"
           onClick={onReset}
           aria-label={`Reset ${label.toLowerCase()}`}
-          title={`Reset ${label.toLowerCase()}`}
+          {...hoverTip(`Reset ${label.toLowerCase()}`)}
           className={cn(BOX, "border-l-0 px-2.5 font-semibold hover:opacity-70", activeClass)}
         >
           <span aria-hidden>×</span>
@@ -104,11 +105,15 @@ export function FilterMenu({
       >
         <p className="at-eyebrow px-3 pt-3 text-at-muted">{label}</p>
         {/* 21.5rem is 8.5 rows of min-h-10 options plus padding: up to 8 fit
-            whole, and a longer list cuts a row in half so it reads as scrollable. */}
+            whole, and a longer list cuts a row in half so it reads as scrollable.
+            Under a stuck StickyBar the page cannot scroll the panel into view, so
+            the space left below the bar caps it, less 7rem for heading and footer. */}
         <div
           className={cn(
             "overflow-y-auto p-1.5",
-            wide ? "max-h-[60vh]" : "max-h-[min(60vh,21.5rem)]",
+            wide
+              ? "max-h-[min(60vh,calc(100dvh-var(--sticky-clear,0px)-7rem))]"
+              : "max-h-[min(60vh,21.5rem,calc(100dvh-var(--sticky-clear,0px)-7rem))]",
           )}
         >
           {children}

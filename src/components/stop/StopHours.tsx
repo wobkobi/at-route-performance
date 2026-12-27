@@ -9,11 +9,13 @@ import { DotSwatch, SwatchKey } from "@/components/ui/SwatchKey";
 import { cn } from "@/lib/cn";
 import {
   barPct,
+  formatCount,
   OFF_SCHEDULE_BAR_CLASS,
   type OffScheduleTone,
   offScheduleValue,
   plural,
 } from "@/lib/format";
+import { hoverTip, TIP_ANCHOR } from "@/lib/hover-tip";
 import { nzHourLabel } from "@/lib/time/service-day";
 import type { StopHour } from "@/types/api";
 import Link from "next/link";
@@ -122,11 +124,23 @@ export function StopHours({ hours, picked, mode, hrefFor }: StopHoursProps): JSX
                   prefetch={false}
                   aria-current={isPicked ? "true" : undefined}
                   aria-label={`${nzHourLabel(hour)}: ${value.text}, ${plural(h.events, "arrival")}`}
-                  title={`${nzHourLabel(hour)}: ${value.text}, ${plural(h.events, "arrival")}`}
+                  {...hoverTip({
+                    title: nzHourLabel(hour),
+                    rows: [
+                      {
+                        label: "On average",
+                        value: value.text,
+                        swatch: OFF_SCHEDULE_BAR_CLASS[value.tone],
+                      },
+                      { label: "Arrivals", value: formatCount(h.events) },
+                    ],
+                    note: isPicked ? "Select to show the whole day" : undefined,
+                  })}
                   className="group block"
                 >
                   <span className="flex h-24 items-end border-b border-at-border transition-colors group-hover:bg-at-shore-pale">
                     <span
+                      {...TIP_ANCHOR}
                       className={cn(
                         "block w-full",
                         OFF_SCHEDULE_BAR_CLASS[value.tone],

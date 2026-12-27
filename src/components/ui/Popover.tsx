@@ -170,6 +170,7 @@ export function PopoverPanel({
         role={role}
         aria-modal={role === "dialog" ? true : undefined}
         aria-label={label}
+        data-popover-panel
         tabIndex={-1}
         onKeyDown={(e) => {
           popover.onKeyDown(e);

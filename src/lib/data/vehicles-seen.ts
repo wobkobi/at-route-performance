@@ -14,11 +14,13 @@ import {
 import { getRouteModeMap } from "@/lib/data/routes";
 import { promoteScan, type ScanPriority, withScanSlot } from "@/lib/data/scan-gate";
 import { type ShameFilter, worstStopRouteIds } from "@/lib/data/shame-filter";
+import { getDayBusyness } from "@/lib/data/vehicle-rank";
 import { memCache, sharedInFlight, unstable_cache } from "@/lib/mem-cache";
 import type { Mode } from "@/lib/mode";
 import { DATA_START_DAY } from "@/lib/time/data-start";
 import {
   type DateRange,
+  MS_PER_HOUR,
   NZ_TZ,
   nzServiceDayRange,
   nzServiceDayString,
@@ -26,6 +28,7 @@ import {
   shiftDays,
 } from "@/lib/time/service-day";
 import { type HourRange, hourRangeParam, hoursInRange } from "@/lib/time/time-of-day";
+import type { DayTotal } from "@/lib/vehicle/busy-rank";
 import {
   countVehicles,
   mergeVehicles,
@@ -326,4 +329,77 @@ export async function getVehicleCountsAllTime(
     cachedVehiclesOfDay(today, filter, revalidate, hours, "front"),
   ]);
   return countVehicles([past, current]);
+}
+
+/**
+ * Distinct vehicles on each finished day on record, for ranking one day against the rest.
+ * Stored days come from one read of the daily sets, cached under the days it covered as
+ * {@link cachedStoredVehicles} is; a finished day without a set takes its {@link getDayBusyness}
+ * count, the one the How busy page shows, behind the shown window's scans. Those are held once
+ * per process until the set of stored days changes, since that entry's short life would
+ * otherwise rescan a finished day all day. The hold is short for the hour after a day ends, while
+ * its last trips land. Today is left out, since its count is still rising.
+ * @param filter - Mode/school filters.
+ * @param revalidate - Passed to a day's own scan, in seconds.
+ * @returns One total per finished day, unordered.
+ */
+export async function getVehicleTotalsByDay(
+  filter: ShameFilter,
+  revalidate: number,
+): Promise<DayTotal[]> {
+  const today = nzServiceDayString(new Date());
+  const history = {
+    start: nzServiceDayRange(DATA_START_DAY).start,
+    end: nzServiceDayRange(today).start,
+  };
+  if (history.end <= history.start) return [];
+  const lookups = startLookups(filter);
+  const marked = await markedDays(history);
+  const daysHash = createHash("sha1").update(marked.join(",")).digest("base64url");
+  const stored =
+    marked.length === 0
+      ? []
+      : await unstable_cache(
+          async () => {
+            const [routeIds, modeOf] = await lookups;
+            const rows = await aggregateRows<{ date: BsonDate; vehicles: number }>(
+              "DailyVehicleSet",
+              [
+                {
+                  $match: {
+                    date: { $in: marked.map(($date) => ({ $date })) },
+                    // Every known route when unfiltered, which leaves the marker rows out too.
+                    routeId: { $in: routeIds ?? [...modeOf.keys()] },
+                  },
+                },
+                { $unwind: "$vs" },
+                { $group: { _id: { d: "$date", v: "$vs.v" } } },
+                { $group: { _id: "$_id.d", vehicles: { $sum: 1 } } },
+                { $project: { _id: 0, date: "$_id", vehicles: 1 } },
+              ],
+            );
+            return rows.map((r) => ({
+              date: nzServiceDayString(new Date(toIso(r.date))),
+              vehicles: r.vehicles,
+            }));
+          },
+          cacheKey(["vehicle-totals-by-day", daysHash, ...filterKey(filter, null)], "final"),
+          { revalidate: COMPLETED_DAY_REVALIDATE },
+        )();
+  const storedDays = new Set(marked.map((d) => nzServiceDayString(new Date(d))));
+  const scanned = await memCache(
+    ["vehicle-totals-unstored", today, daysHash, ...filterKey(filter, null)].join(":"),
+    () =>
+      Date.now() < history.end.getTime() + MS_PER_HOUR ? FIVE_MINUTE_REVALIDATE : DAY_REVALIDATE,
+    () =>
+      Promise.all(
+        serviceDatesInRange(history)
+          .filter((d) => d < today && !storedDays.has(d))
+          .map(async (date) => ({
+            date,
+            vehicles: (await getDayBusyness(date, filter, revalidate, "back")).vehicles,
+          })),
+      ),
+  );
+  return [...stored, ...scanned];
 }

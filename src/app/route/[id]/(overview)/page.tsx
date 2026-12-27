@@ -54,6 +54,7 @@ import { readFallback } from "@/lib/db";
 import { getServiceAlerts, type ServiceAlert } from "@/lib/feed/at-alerts";
 import { getLiveVehicles, type LiveVehicle } from "@/lib/feed/vehicles";
 import { formatCount, formatDuration, formatPct, plural, UNKNOWN_VALUE } from "@/lib/format";
+import { hoverTip } from "@/lib/hover-tip";
 import { cardPath, cardWhenSuffix, pageMetadata, parseRouteCard } from "@/lib/og";
 import { operatorHref, operatorOf } from "@/lib/operators";
 import { redirectKeepingQuery, routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
@@ -769,7 +770,7 @@ export default async function RoutePage({
               active={activeDir === d}
               ariaLabel={short === full ? undefined : full}
             >
-              <span title={short === full ? undefined : full}>{short}</span>
+              <span {...hoverTip(short === full ? undefined : full)}>{short}</span>
             </ChipLink>
           );
         })}

@@ -6,6 +6,7 @@
 import { ChevronLeft, ChevronRight } from "@/components/icons";
 import { PopoverPanel, usePopover } from "@/components/ui/Popover";
 import { cn } from "@/lib/cn";
+import { hoverTip } from "@/lib/hover-tip";
 import type { RangeWindow } from "@/lib/page/range";
 import {
   monthPickPeriod,
@@ -184,6 +185,10 @@ const STEP =
  * @param props.basePath - Page path the picks navigate to.
  * @param props.preservedParams - The page's other params, carried on every pick; the
  *   picker sets `day`, `window` and `period` itself.
+ * @param props.dayParam - The param a day pick sets. Only the page's own `day` is dropped for
+ *   today, since a missing second date means none was chosen.
+ * @param props.excludeDay - A day that cannot be picked and never reads as chosen, for a second
+ *   date set against the page's own. It stays focusable, so the arrow keys can cross it.
  * @param props.hint - What the label covers, as hover text and the button's description.
  * @param props.className - Classes for the label button.
  * @param props.children - The label.
@@ -194,6 +199,8 @@ export function DatePicker({
   calendar,
   basePath,
   preservedParams,
+  dayParam = "day",
+  excludeDay,
   hint,
   className,
   children,
@@ -202,6 +209,8 @@ export function DatePicker({
   calendar: PickerState;
   basePath: string;
   preservedParams: Record<string, string>;
+  dayParam?: string;
+  excludeDay?: string;
   hint?: string;
   className?: string;
   children: ReactNode;
@@ -327,7 +336,7 @@ export function DatePicker({
         aria-expanded={popover.open}
         aria-controls={popover.panelId}
         aria-describedby={hint ? hintId : undefined}
-        title={hint}
+        {...hoverTip(hint)}
         // max-sm:min-h-11 holds the 44px fingertip floor on a phone even where
         // the browser reports a fine pointer, which `tap-h` alone keys on.
         className={cn(
@@ -403,12 +412,14 @@ export function DatePicker({
               ) : (
                 <div key={week[0]} className="grid grid-cols-7 gap-0.5 pb-0.5">
                   {week.map((d) => {
-                    const on = d >= from && d <= to;
+                    const excluded = d === excludeDay;
+                    const on = !excluded && d >= from && d <= to;
                     return (
                       <button
                         key={d}
                         type="button"
                         disabled={d < minDay || d > maxDay}
+                        aria-disabled={excluded || undefined}
                         aria-pressed={on}
                         data-cell={d}
                         tabIndex={d === tabStop ? 0 : -1}
@@ -416,10 +427,14 @@ export function DatePicker({
                         aria-label={
                           d === today ? `${serviceDayLabel(d)}, today` : serviceDayLabel(d)
                         }
-                        onClick={() => go({ day: d === today ? undefined : d })}
+                        onClick={() => {
+                          if (excluded) return;
+                          go({ [dayParam]: dayParam === "day" && d === today ? undefined : d });
+                        }}
                         className={cn(
                           "h-11 text-sm tabular-nums",
                           cellClass(on),
+                          excluded && "cursor-not-allowed opacity-30",
                           !on && monthOf(d) !== shown && "text-at-muted",
                           d === today && !on && "font-semibold text-at-shore",
                         )}

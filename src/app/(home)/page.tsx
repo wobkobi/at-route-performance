@@ -19,6 +19,7 @@ import { ModeFilter } from "@/components/filter/ModeFilter";
 import { ModeUsageFilter } from "@/components/filter/ModeUsageFilter";
 import { SchoolBusToggle } from "@/components/filter/SchoolBusToggle";
 import { SiteSearch } from "@/components/layout/SiteSearch";
+import { StickyBar } from "@/components/layout/StickyBar";
 import { LoadingBlock } from "@/components/Loading";
 import { FleetSummary } from "@/components/ranking/FleetSummary";
 import {
@@ -39,7 +40,13 @@ import { SectionLink } from "@/components/SectionLink";
 import { ShameOfDay } from "@/components/shame/ShameOfDay";
 import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { startVehicleCounts, VehicleCards, VehiclesHeading } from "@/components/VehiclesSection";
+import {
+  startBusyReads,
+  startVehicleCounts,
+  VEHICLE_COUNT_WAIT_MS,
+  VehicleCards,
+  VehiclesHeading,
+} from "@/components/VehiclesSection";
 import { labelOf, labelsOf } from "@/lib/collections";
 import { OFF_SCHEDULE_CAPTION, ON_TIME_SHARE_CAPTION, SITE_DESCRIPTION } from "@/lib/copy";
 import {
@@ -122,7 +129,7 @@ import {
   type DateRange,
 } from "@/lib/time/service-day";
 import { hourRangeClock, isHourInRange, type HourRange } from "@/lib/time/time-of-day";
-import { buildHref, stripUnset } from "@/lib/utils";
+import { buildHref, settleWithin, stripUnset } from "@/lib/utils";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense, type JSX } from "react";
@@ -285,42 +292,44 @@ async function PeriodHome({
         {/* A commuter's own route or stop is the commonest question, so the
             way to it sits under the heading rather than three pages in. */}
         <SiteSearch size="hero" className="max-w-xl" />
+      </section>
 
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-at-border py-3">
-          <RangeControls basePath="/" nav={nav} />
-          {/* Folded behind one Filters button on a phone, so the verdict is not
+      <StickyBar>
+        <RangeControls basePath="/" nav={nav} />
+        {/* Folded behind one Filters button on a phone, so the verdict is not
               pushed a screen down under two rows of boxes. */}
-          <FilterDisclosure summary={filterSummary(mode, schools, filters, false)}>
-            <ModeUsageFilter
-              active={mode}
-              basePath="/"
-              preservedParams={modePreserved}
-              modes={batch.core.then((c) => c.availableModes)}
-            />
-            <SchoolBusToggle value={schools} basePath="/" preservedParams={schoolPreserved} />
-            <RankingFilterMenus
-              basePath="/"
-              preservedParams={filterPreserved}
-              hours={filters.hours}
-              days={filters.days}
-              areas={filters.areas}
-              showDays
-              nowHour={null}
-            />
-          </FilterDisclosure>
-          <Link
-            href={buildHref("/days", {
-              window,
-              period: view.period,
-              mode: mode ?? undefined,
-              school: schoolFilterParam(schools),
-            })}
-            className="at-link ml-auto text-sm font-semibold"
-          >
-            Day by day
-          </Link>
-        </div>
+        <FilterDisclosure summary={filterSummary(mode, schools, filters, false)}>
+          <ModeUsageFilter
+            active={mode}
+            basePath="/"
+            preservedParams={modePreserved}
+            modes={batch.core.then((c) => c.availableModes)}
+          />
+          <SchoolBusToggle value={schools} basePath="/" preservedParams={schoolPreserved} />
+          <RankingFilterMenus
+            basePath="/"
+            preservedParams={filterPreserved}
+            hours={filters.hours}
+            days={filters.days}
+            areas={filters.areas}
+            showDays
+            nowHour={null}
+          />
+        </FilterDisclosure>
+        <Link
+          href={buildHref("/days", {
+            window,
+            period: view.period,
+            mode: mode ?? undefined,
+            school: schoolFilterParam(schools),
+          })}
+          className="at-link ml-auto text-sm font-semibold"
+        >
+          Day by day
+        </Link>
+      </StickyBar>
 
+      <section className="space-y-5">
         <Suspense fallback={<LoadingBlock label="Loading the verdict" />}>
           <PeriodVerdict
             batch={batch}
@@ -446,6 +455,11 @@ export default async function Home({
   // own calls join these reads while they are still running.
   preloadHomeShame(range, { mode, schools }, filters.hours);
   const vehicleCounts = startVehicleCounts(range, mode, schools, filters.hours);
+  const now = await requestNow();
+  // Ranked on whole days, so a part of the day goes without.
+  const busyReads = filters.hours ? null : startBusyReads(serviceDate, { mode, schools }, now);
+  // Timed from here, so the wait overlaps the reads below rather than following them.
+  const standingInTime = busyReads && settleWithin(busyReads.standing, VEHICLE_COUNT_WAIT_MS);
   // Kick the alerts fetch off early so it overlaps the queries below. Today's
   // alerts line streams it; a past day's banner awaits it at render.
   // Its 5-minute cache means only the first request in a window pays AT's
@@ -514,7 +528,6 @@ export default async function Home({
   });
   const routeParams = routeParamsWithHours(routeLinkParams("day", linkDay, null), filters.hours);
   // The hour under way today, so the time box can grey the hours still to come.
-  const now = await requestNow();
   const nowHour = linkDay === undefined ? nzLocalHour(now) : null;
   // A part of the day the clock is not in has either ended or not begun, so its
   // totals are not "so far" even on a day still running.
@@ -524,6 +537,11 @@ export default async function Home({
       : soFarPhrase(range.end, now);
 
   const nav = dayRangeNav(shown, earliestDay, today);
+  const busyHref = buildHref("/busy", {
+    day: linkDay,
+    mode: mode ?? undefined,
+    school: schoolFilterParam(schools),
+  });
 
   // Three bands: the day's verdict, its shame, and the route rankings. Mode and
   // school sit in the first band because they filter all three; the direction
@@ -531,40 +549,42 @@ export default async function Home({
   // board.
   return (
     <main className="space-y-6">
-      {/* A flex column rather than space-y, so the alerts line can take a later
-          order on a phone without the margins following its old place. */}
-      <section className="flex flex-col gap-5">
+      <section className="space-y-5">
         <PageHeader size="hero" title={overviewHeading(nav, null)} />
         {/* A commuter's own route or stop is the commonest question, so the
             way to it sits under the heading rather than three pages in. */}
         <SiteSearch size="hero" className="max-w-xl" />
+      </section>
 
-        {/* Every control the page has, on one rule-bounded row. Stacked - window
+      {/* Every control the page has, on one rule-bounded row. Stacked - window
             tabs, then the day stepper, then the mode chips, then the school
             toggle - they filled a phone screen before a single figure, so on a
             phone the filter boxes fold behind one Filters button. */}
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-at-border py-3">
-          <RangeControls basePath="/" nav={nav} />
-          <FilterDisclosure summary={filterSummary(mode, schools, filters, linkDay === undefined)}>
-            <ModeFilter
-              active={mode}
-              basePath="/"
-              preservedParams={modePreserved}
-              availableModes={availableModes}
-            />
-            <SchoolBusToggle value={schools} basePath="/" preservedParams={schoolPreserved} />
-            <RankingFilterMenus
-              basePath="/"
-              preservedParams={filterPreserved}
-              hours={filters.hours}
-              days={null}
-              areas={filters.areas}
-              showDays={false}
-              nowHour={nowHour}
-            />
-          </FilterDisclosure>
-        </div>
+      <StickyBar>
+        <RangeControls basePath="/" nav={nav} />
+        <FilterDisclosure summary={filterSummary(mode, schools, filters, linkDay === undefined)}>
+          <ModeFilter
+            active={mode}
+            basePath="/"
+            preservedParams={modePreserved}
+            availableModes={availableModes}
+          />
+          <SchoolBusToggle value={schools} basePath="/" preservedParams={schoolPreserved} />
+          <RankingFilterMenus
+            basePath="/"
+            preservedParams={filterPreserved}
+            hours={filters.hours}
+            days={null}
+            areas={filters.areas}
+            showDays={false}
+            nowHour={nowHour}
+          />
+        </FilterDisclosure>
+      </StickyBar>
 
+      {/* A flex column rather than space-y, so the alerts line can take a later
+          order on a phone without the margins following its old place. */}
+      <section className="flex flex-col gap-5">
         {serviceDate === DATA_START_DAY && (
           <p className="text-sm text-at-muted">
             This is the first day on record. Nothing before {DATA_START_LABEL} was captured.
@@ -601,6 +621,12 @@ export default async function Home({
             mode: mode ?? undefined,
             school: schoolFilterParam(schools),
           })}
+          // The strip is narrowed to the chosen areas and the ranking is not, so it is left out.
+          busy={
+            standingInTime && filters.areas.length === 0
+              ? { read: standingInTime, href: busyHref }
+              : null
+          }
         />
         <div className="empty:hidden max-sm:order-1">
           <RankingFiltersNote filters={filters} window="day" live={linkDay === undefined} />
@@ -712,6 +738,7 @@ export default async function Home({
             hours={filters.hours}
             live={linkDay === undefined}
             counts={vehicleCounts}
+            busyDay={{ date: serviceDate, href: busyHref, reads: busyReads }}
           />
         </Suspense>
       </section>

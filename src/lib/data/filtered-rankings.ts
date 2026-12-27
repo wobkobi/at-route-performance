@@ -14,6 +14,8 @@ import { aggregateRows, dateWindow } from "@/lib/data/raw";
 import { getRiderWaitOfDates } from "@/lib/data/rider-wait";
 import { getRouteGeography } from "@/lib/data/route-areas";
 import { networkClosedArrivalsMatch } from "@/lib/data/route-closures";
+import { withScanSlot } from "@/lib/data/scan-gate";
+import { worstStopRouteIds, type ShameFilter } from "@/lib/data/shame-filter";
 import {
   NO_DELAY_SOURCE,
   realDeviationExprFor,
@@ -206,6 +208,92 @@ function hourRowsOfDay(date: string, hours: HourRange, revalidate: number): Prom
         ? hourlySummaryRows(range, hourSet)
         : liveHourRows(range, hourSet, classified),
     ["hour-rankings-day-v3", date, hourRangeParam(hours) ?? "all"],
+    date,
+    revalidate,
+  );
+}
+
+/** One clock hour's arrivals, measured and on time. */
+export interface HourOnTime {
+  /** Auckland clock hour the arrivals were due in, 0-23. */
+  hour: number;
+  /** Arrivals with a real reading. */
+  measured: number;
+  onTime: number;
+}
+
+/**
+ * Each clock hour's on-time arrivals over one service day. A classified day with hourly rows
+ * adds them up; any other day is scanned once for every hour, under the same rules as
+ * {@link liveHourRows}. The hours come back unordered, and one with no arrivals is absent.
+ * @param date - Service date (`YYYY-MM-DD`).
+ * @param filter - Mode/school filters.
+ * @param filter.mode - Restrict to this mode; null for every mode.
+ * @param filter.schools - Which school services count (default leave them out).
+ * @param revalidate - Cache TTL while the day is still under way, in seconds.
+ * @returns One row per hour.
+ */
+export function getOnTimeByHour(
+  date: string,
+  { mode = null, schools = "exclude" }: ShameFilter,
+  revalidate: number,
+): Promise<HourOnTime[]> {
+  const range = nzServiceDayRange(date);
+  const key = ["on-time-by-hour", date, mode ?? "all", schools];
+  return cachedForDay(
+    async (classified) => {
+      const routeIds = await worstStopRouteIds(mode, schools);
+      const routes = routeIds ? { routeId: { $in: routeIds } } : {};
+      const project = { $project: { _id: 0, hour: "$_id", measured: 1, onTime: 1 } };
+      if (classified && (await hasHourlyRows(range))) {
+        return aggregateRows<HourOnTime>("HourlyRouteSummary", [
+          { $match: { date: dateWindow(range), ...routes } },
+          {
+            $group: {
+              _id: "$hour",
+              measured: { $sum: "$plausible" },
+              onTime: { $sum: "$onTime" },
+            },
+          },
+          project,
+        ]);
+      }
+      const plausible = realDeviationExprFor(classified);
+      const closed = await networkClosedArrivalsMatch(range);
+      return withScanSlot(key.join(":"), "front", () =>
+        aggregateRows<HourOnTime>("ArrivalEvent", [
+          {
+            $match: {
+              scheduledAt: scheduledAtWindow(range),
+              source: { $ne: NO_DELAY_SOURCE },
+              // Beside the closures rather than merged, since both can name routeId.
+              $and: [routes, closed],
+            },
+          },
+          ...unclassifiedRunLevelStages(classified),
+          scoreLastStopStage(),
+          {
+            $group: {
+              _id: { r: "$routeId", h: { $hour: { date: "$scheduledAt", timezone: NZ_TZ } } },
+              measured: { $sum: { $cond: [plausible, 1, 0] } },
+              ...onTimeTwoCounts(plausible),
+            },
+          },
+          // The route lookup joins on `_id`, so the hour moves out of it first.
+          { $set: { _id: "$_id.r", h: "$_id.h" } },
+          ...ROUTE_LOOKUP,
+          {
+            $group: {
+              _id: "$h",
+              measured: { $sum: "$measured" },
+              onTime: { $sum: pickOnTimeByRouteMode },
+            },
+          },
+          project,
+        ]),
+      );
+    },
+    key,
     date,
     revalidate,
   );

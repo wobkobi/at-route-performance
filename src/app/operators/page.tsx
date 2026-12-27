@@ -175,11 +175,14 @@ export default async function OperatorsPage({
    * What school services added to one of an operator's counts: all of it for an
    * operator that only ran school services, nothing while they are left out.
    * @param o - The operator's row.
-   * @param key - The count.
+   * @param count - Reads the count off a row.
    * @returns The amount added.
    */
-  const added = (o: OperatorRow, key: "routes" | "events" | "cancelled" | "vehicles"): number =>
-    baseline ? (o[key] ?? 0) - (baseline.get(o.operator.code)?.[key] ?? 0) : 0;
+  const added = (o: OperatorRow, count: (row: OperatorRow) => number | null): number => {
+    if (!baseline) return 0;
+    const base = baseline.get(o.operator.code);
+    return (count(o) ?? 0) - ((base && count(base)) ?? 0);
+  };
 
   const view = rangeViewParams(window, linkDay, period);
   const filters = { mode: mode ?? undefined, school: schoolFilterParam(schools) };
@@ -312,7 +315,7 @@ export default async function OperatorsPage({
                         {o.routes}
                       </Link>
                     )}
-                    <SchoolAdded n={added(o, "routes")} />
+                    <SchoolAdded n={added(o, (r) => r.routes)} />
                   </td>
                   <td className="hidden p-3 text-right tabular-nums sm:table-cell">
                     {o.vehicles === null ? (
@@ -329,15 +332,15 @@ export default async function OperatorsPage({
                         {formatCount(o.vehicles)}
                       </Link>
                     )}
-                    <SchoolAdded n={added(o, "vehicles")} />
+                    <SchoolAdded n={added(o, (r) => r.vehicles)} />
                   </td>
                   <td className="hidden p-3 text-right tabular-nums md:table-cell">
                     {none ? UNKNOWN_VALUE : formatCount(measuredArrivals(o))}
-                    <SchoolAdded n={added(o, "events")} />
+                    <SchoolAdded n={added(o, measuredArrivals)} />
                   </td>
                   <td className="hidden p-3 text-right tabular-nums md:table-cell">
                     {none ? UNKNOWN_VALUE : formatCount(o.cancelled)}
-                    <SchoolAdded n={added(o, "cancelled")} />
+                    <SchoolAdded n={added(o, (r) => r.cancelled)} />
                   </td>
                 </tr>
               );

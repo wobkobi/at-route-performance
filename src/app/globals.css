@@ -320,6 +320,15 @@
   sensible default using the AT neutral so unstyled borders stay on-brand.
 */
 @layer base {
+  /*
+    Keeps a link or button reached by keyboard clear of a StickyBar. A margin on the content, not
+    scroll padding on the page: padding covers the bar's own buttons too, and focusing one of those
+    would scroll the page away.
+  */
+  main > section :where(a, button, [id]) {
+    scroll-margin-top: var(--sticky-clear, 0px);
+  }
+
   *,
   ::after,
   ::before,

@@ -14,6 +14,7 @@ import { tripPunctualityShown } from "@/components/TripPunctualityStat";
 import { DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { VEHICLE_COUNT_WAIT_MS } from "@/components/VehiclesSection";
 import { cn } from "@/lib/cn";
 import {
   archiveIsEmpty,
@@ -23,6 +24,7 @@ import {
   getLatestEventDate,
   getRankings,
   getTripPunctuality,
+  getVehicleCounts,
   punctualityForSlugs,
   TODAY_REVALIDATE,
   type RoutePunctuality,
@@ -47,6 +49,7 @@ import {
   type TableSort,
 } from "@/lib/page/table-sort";
 import { visibleRows } from "@/lib/rankings";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { shownRouteSlugs } from "@/lib/route/slug";
 import { parseSchoolFilter, schoolFilterParam, type SchoolFilter } from "@/lib/school-bus";
 import { DATA_START_DAY } from "@/lib/time/data-start";
@@ -62,11 +65,12 @@ import {
   punctualPct,
   type PunctualityCounts,
 } from "@/lib/trip/punctuality";
-import { buildHref, stripUnset } from "@/lib/utils";
+import { buildHref, settleWithin, stripUnset } from "@/lib/utils";
 import type { RouteRow } from "@/types/api";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { Suspense, type JSX } from "react";
 
 // Not yet converted to a prerendered shell: this segment still reads its
@@ -111,6 +115,8 @@ interface DayLine {
   offSec: number | null;
   arrivals: number | null;
   cancelled: number;
+  /** Distinct vehicles that ran; read only while the table is sorted by it. */
+  vehicles: number | null;
   /** AT's punctual-trip share, or null with too few trips to judge or no tally to read. */
   punctual: number | null;
 }
@@ -120,6 +126,7 @@ const COLUMNS: SortColumn<DayLine>[] = [
   { key: "ontime", value: "onTime" },
   { key: "off", value: "offSec" },
   { key: "arrivals", value: "arrivals" },
+  { key: "vehicles", value: "vehicles" },
   { key: "cancelled", value: "cancelled" },
   { key: "punctual", value: "punctual" },
 ];
@@ -228,6 +235,24 @@ export default async function DaysPage({
     read.catch(() => undefined);
     return read;
   });
+  // Each day's distinct vehicles, mostly from the stored daily sets. Awaited cell by cell
+  // unless the table is sorted by them, and for a limited time: a day still being counted
+  // shows a dash, and its count runs on after the response to fill the cache.
+  const vehicleReads = new Map(
+    dates
+      .filter((date) => date <= today)
+      .map((date) => [
+        date,
+        getVehicleCounts(nzServiceDayRange(date), { mode, schools }, TODAY_REVALIDATE).then(
+          (c) => c.BUS + c.TRAIN + c.FERRY,
+          readFallback("getVehicleCounts", null),
+        ),
+      ]),
+  );
+  after(() => Promise.all(vehicleReads.values()));
+  const vehiclesByDay = new Map(
+    [...vehicleReads].map(([date, read]) => [date, settleWithin(read, VEHICLE_COUNT_WAIT_MS)]),
+  );
 
   return (
     <main className="space-y-4">
@@ -275,6 +300,7 @@ export default async function DaysPage({
           dayRows={dayRows}
           tripByDay={tripByDay}
           cancelledByDay={cancelledByDay}
+          vehiclesByDay={vehiclesByDay}
           monthView={window === "month"}
           mode={mode}
           schools={schools}
@@ -336,6 +362,7 @@ async function DaysFilters({
  *   the read failed or the day has not started; null as a whole when the view has no column.
  * @param root0.cancelledByDay - Each date's cancellation count and per-route counts, in the
  *   same order, null for a day not yet started.
+ * @param root0.vehiclesByDay - Each started date's distinct vehicles, null where the read failed or ran long.
  * @param root0.monthView - Whether the window is a month.
  * @param root0.mode - Active mode filter, or null for every mode.
  * @param root0.schools - Which school services count.
@@ -349,6 +376,7 @@ async function DaysBody({
   dayRows,
   tripByDay,
   cancelledByDay,
+  vehiclesByDay,
   monthView,
   mode,
   schools,
@@ -360,6 +388,7 @@ async function DaysBody({
   dayRows: Promise<(RouteRow[] | null)[]>;
   tripByDay: Promise<RoutePunctuality | null>[] | null;
   cancelledByDay: (Promise<DayCancellations> | null)[];
+  vehiclesByDay: ReadonlyMap<string, Promise<number | null>>;
   monthView: boolean;
   mode: Mode | null;
   schools: SchoolFilter;
@@ -415,6 +444,11 @@ async function DaysBody({
       mode: mode ?? undefined,
       school: schoolFilterParam(schools),
     });
+  // Only a sort by vehicles needs every count before the rows can be ordered.
+  const vehicles =
+    sort?.key === "vehicles"
+      ? new Map(await Promise.all([...vehiclesByDay].map(async ([d, n]) => [d, await n] as const)))
+      : null;
   // Narrowed, not just filtered, so the table's rows can read an empty day's
   // cancellation count without a second check for a variant it never holds.
   // Newest first unless a heading re-sorts it, so today or the latest day tops
@@ -429,8 +463,9 @@ async function DaysBody({
               date: slot.date,
               onTime: slot.summary.on_time_pct,
               offSec: slot.summary.avg_abs_delay_sec,
-              arrivals: slot.summary.events,
+              arrivals: measuredArrivals(slot.summary),
               cancelled: slot.summary.cancelled ?? 0,
+              vehicles: vehicles?.get(slot.date) ?? null,
               punctual: punctualOf(slot.date),
             }
           : {
@@ -440,6 +475,7 @@ async function DaysBody({
               offSec: null,
               arrivals: null,
               cancelled: slot.cancelled,
+              vehicles: null,
               punctual: punctualOf(slot.date),
             },
       ),
@@ -476,6 +512,9 @@ async function DaysBody({
             </SortHeader>
             <SortHeader {...head("arrivals")} className="hidden sm:table-cell">
               Arrivals
+            </SortHeader>
+            <SortHeader {...head("vehicles")} className="hidden sm:table-cell">
+              Vehicles
             </SortHeader>
             <SortHeader {...head("cancelled")} className="hidden sm:table-cell">
               Flagged as cancelled
@@ -518,7 +557,21 @@ async function DaysBody({
                       : formatDuration(s.summary.avg_abs_delay_sec)}
                   </td>
                   <td className="hidden p-3 text-right tabular-nums sm:table-cell">
-                    {formatCount(s.summary.events)}
+                    {formatCount(measuredArrivals(s.summary))}
+                  </td>
+                  <td className="hidden p-3 text-right tabular-nums sm:table-cell">
+                    <Link
+                      href={buildHref("/busy", {
+                        day: dayLinkParam(s.date, today),
+                        mode: mode ?? undefined,
+                        school: schoolFilterParam(schools),
+                      })}
+                      className="at-link"
+                    >
+                      <Suspense fallback={UNKNOWN_VALUE}>
+                        <VehicleCount read={vehiclesByDay.get(s.date)} />
+                      </Suspense>
+                    </Link>
                   </td>
                   <td className="hidden p-3 text-right tabular-nums sm:table-cell">
                     {formatCount(s.summary.cancelled ?? 0)}
@@ -531,7 +584,7 @@ async function DaysBody({
                 </>
               ) : (
                 <>
-                  <td colSpan={5} className="px-2 py-3 text-at-muted sm:p-3">
+                  <td colSpan={6} className="px-2 py-3 text-at-muted sm:p-3">
                     No arrivals recorded
                     {/* The cancellations are the only thing that separates the
                         worst possible day - every trip cancelled, so nothing
@@ -553,6 +606,12 @@ async function DaysBody({
           ))}
         </tbody>
       </DataTable>
+      {slots.some((s) => s.kind === "day" && (s.summary.missed_stops ?? 0) > 0) && (
+        <p className="text-xs text-at-muted">
+          Arrivals are the ones that happened. The on-time share and average also count each stop a
+          cancelled trip missed, as a wait for the next one.
+        </p>
+      )}
       {/* Hidden wherever the column is. Punctual only, since the table shows no
           reliable share to define. */}
       {showPunctual && (
@@ -565,4 +624,19 @@ async function DaysBody({
       )}
     </div>
   );
+}
+
+/**
+ * One day's distinct vehicles, once counted.
+ * @param props - Component props.
+ * @param props.read - The running count, or undefined for a day with none.
+ * @returns The count, or a dash when it could not be read in time.
+ */
+async function VehicleCount({
+  read,
+}: {
+  read: Promise<number | null> | undefined;
+}): Promise<JSX.Element> {
+  const n = (await read) ?? null;
+  return <>{n === null ? UNKNOWN_VALUE : formatCount(n)}</>;
 }

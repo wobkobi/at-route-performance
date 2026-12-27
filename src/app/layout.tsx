@@ -7,6 +7,7 @@ import { FooterNav } from "@/components/layout/FooterNav";
 import { SiteNav } from "@/components/layout/SiteNav";
 import { SiteSearchButton } from "@/components/layout/SiteSearch";
 import { LoadingLine } from "@/components/Loading";
+import { HoverCard } from "@/components/ui/HoverCard";
 import { cn } from "@/lib/cn";
 import { SERVICE_DAY_NOTE, SITE_DESCRIPTION, SITE_NAME } from "@/lib/copy";
 import { pageMetadata } from "@/lib/og";
@@ -66,40 +67,35 @@ export default function RootLayout({
             from sm up only: on a phone the logo row and two rows of tabs are a
             fifth of the screen, too much to hold over every page. */}
         <header className="z-40 border-b-2 border-at-ink bg-at-surface sm:sticky sm:top-0">
-          {/* Nine tabs need about 900px, so the nav takes a row of its own under
-              the logo until the viewport leaves room beside it. */}
-          <div className="at-container flex flex-col gap-2 py-2 xl:flex-row xl:items-center xl:justify-between xl:gap-4">
+          {/* The tabs need about 1,100px, so they take a row of their own under the logo
+              and Search until 2xl leaves room for all three on one. */}
+          <div className="at-container flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
             {/* The label is on the link, not the logo: the wordmark beside it is
                 hidden on a phone, so an empty alt there would leave the home link
                 with no accessible name, and naming the logo "Auckland Transport"
                 announced the agency as this site's identity. */}
-            {/* On a phone Search sits at the end of the logo row: the four tabs
-                and More fill a 360px row, and an icon after them would wrap onto a
-                line of its own. */}
-            <div className="flex shrink-0 items-center justify-between gap-2">
-              <Link
-                href="/"
-                aria-label={`${SITE_NAME} home`}
-                className="flex shrink-0 items-center gap-3"
-              >
-                {/* Shore colourway on the light header; never recolour/distort (guide p13/p14) */}
-                <Image
-                  src="/source/logos/at-logo-shore.png"
-                  alt=""
-                  width={48}
-                  height={48}
-                  priority
-                  className="h-9 w-auto"
-                />
-                {/* Always shown: the nav has a row of its own until there is room for
+            <Link
+              href="/"
+              aria-label={`${SITE_NAME} home`}
+              className="flex shrink-0 items-center gap-3"
+            >
+              {/* Shore colourway on the light header; never recolour/distort (guide p13/p14) */}
+              <Image
+                src="/source/logos/at-logo-shore.png"
+                alt=""
+                width={48}
+                height={48}
+                priority
+                className="h-9 w-auto"
+              />
+              {/* Always shown: the nav has a row of its own until there is room for
                   logo, name and tabs on one. */}
-                <span className="text-base font-ultra tracking-zero text-at-ink md:text-lg">
-                  {SITE_NAME}
-                </span>
-              </Link>
-              <div className="sm:hidden">
-                <SiteSearchButton />
-              </div>
+              <span className="text-base font-ultra tracking-zero text-at-ink md:text-lg">
+                {SITE_NAME}
+              </span>
+            </Link>
+            <div className="2xl:order-last">
+              <SiteSearchButton />
             </div>
             <SiteNav />
           </div>
@@ -155,6 +151,7 @@ export default function RootLayout({
             </div>
           </div>
         </footer>
+        <HoverCard />
       </body>
     </html>
   );

@@ -3,12 +3,33 @@
 // Primary site navigation links, highlighting the current section.
 
 import { ChevronDown } from "@/components/icons";
-import { SiteSearchButton } from "@/components/layout/SiteSearch";
 import { cn } from "@/lib/cn";
-import { isNavActive, NAV_GROUPS, NAV_SECTIONS, navHref } from "@/lib/page/site-nav";
+import {
+  isNavActive,
+  NAV_GROUPS,
+  NAV_SECTIONS,
+  navHref,
+  type NavSection,
+} from "@/lib/page/site-nav";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useState, type JSX } from "react";
+
+/**
+ * A tab's name, in its phone form below `sm` where it has one.
+ * @param props - Component props.
+ * @param props.section - The tab's section.
+ * @returns The name.
+ */
+function TabLabel({ section }: { section: NavSection }): JSX.Element {
+  if (!section.short) return <>{section.label}</>;
+  return (
+    <>
+      <span className="sm:hidden">{section.short}</span>
+      <span className="max-sm:hidden">{section.label}</span>
+    </>
+  );
+}
 
 /**
  * The nav links, in their groups. Each carries the current day, window and mode
@@ -39,8 +60,8 @@ function NavLinks({ params }: { params: URLSearchParams }): JSX.Element {
         <div
           key={group.map((s) => s.href).join(" ")}
           className={cn(
-            "contents sm:flex sm:flex-wrap sm:items-center sm:gap-1",
-            i > 0 && "lg:border-l lg:border-at-border lg:pl-3",
+            "contents sm:flex sm:flex-wrap sm:items-center sm:gap-1 lg:max-xl:gap-0.5",
+            i > 0 && "lg:border-l lg:border-at-border lg:pl-2 xl:pl-3",
           )}
         >
           {group.map((s) => {
@@ -53,13 +74,13 @@ function NavLinks({ params }: { params: URLSearchParams }): JSX.Element {
             // px-2 below sm keeps the phone row to one line on a 360px screen;
             // min-h-11 there holds the 44px fingertip floor whatever the pointer.
             const className = cn(
-              "inline-flex tap-h shrink-0 items-center px-2 py-1 text-xs font-semibold transition-colors max-sm:min-h-11 sm:px-3 sm:text-sm",
+              "inline-flex tap-h shrink-0 items-center px-2 py-1 text-xs font-semibold transition-colors max-sm:min-h-11 sm:px-3 sm:text-sm lg:max-xl:px-2",
               active ? "bg-at-shore text-white" : "text-at-ink hover:bg-at-shore-pale",
               !s.primary && !moreOpen && "max-sm:hidden",
             );
             return pathname === s.href ? (
               <span key={s.href} aria-current="page" className={className}>
-                {s.label}
+                <TabLabel section={s} />
               </span>
             ) : (
               // A lit section tab here is the parent of the current page, not the
@@ -70,7 +91,7 @@ function NavLinks({ params }: { params: URLSearchParams }): JSX.Element {
                 aria-current={active ? "true" : undefined}
                 className={className}
               >
-                {s.label}
+                <TabLabel section={s} />
               </Link>
             );
           })}
@@ -125,16 +146,12 @@ export function SiteNav(): JSX.Element {
     // instead); only an open More lets the extra tabs flow onto further lines.
     <nav
       aria-label="Main"
-      className="flex min-w-0 flex-wrap items-center gap-0.5 max-sm:flex-nowrap max-sm:has-aria-expanded:flex-wrap sm:gap-x-4 sm:gap-y-1 lg:gap-x-3"
+      className="flex min-w-0 basis-full flex-wrap items-center gap-0.5 max-sm:flex-nowrap max-sm:has-aria-expanded:flex-wrap sm:gap-x-4 sm:gap-y-1 lg:gap-x-2 xl:gap-x-3 2xl:basis-auto"
     >
       {/* Reading the query suspends a statically rendered page; plain links stand in. */}
       <Suspense fallback={<NavLinks params={new URLSearchParams()} />}>
         <NavLinksWithParams />
       </Suspense>
-      {/* A phone has its own Search button on the logo row (see the root layout). */}
-      <div className="max-sm:hidden lg:border-l lg:border-at-border lg:pl-3">
-        <SiteSearchButton />
-      </div>
     </nav>
   );
 }

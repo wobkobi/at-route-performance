@@ -23,7 +23,7 @@ const shame = section("/shame/trip");
 const cancellations = section("/cancellations");
 
 describe("isNavActive", () => {
-  it("puts the shame boards under Shame, route and stop pages under Routes, and each operator and vehicle under its list", () => {
+  it("puts the shame boards under Hall of shame, route and stop pages under Routes, and each operator and vehicle under its list", () => {
     expect(isNavActive(overview, "/")).toBe(true);
     expect(isNavActive(overview, "/shame/trip")).toBe(false);
     expect(isNavActive(shame, "/shame")).toBe(true);
@@ -80,6 +80,12 @@ describe("SITE_PAGES", () => {
   it("lists every top-bar section, so the footer and the 404 page miss none", () => {
     const listed = new Set<string>(SITE_PAGES.map((p) => p.href));
     for (const s of NAV_SECTIONS) expect(listed).toContain(s.href);
+  });
+
+  it("names each page as its tab does, bar the one tab that covers three boards", () => {
+    for (const s of NAV_SECTIONS.filter((n) => n.href !== "/shame/trip")) {
+      expect(SITE_PAGES.find((p) => p.href === s.href)?.label).toBe(s.label);
+    }
   });
 
   it("follows the top bar's order", () => {

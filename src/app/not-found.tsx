@@ -23,6 +23,7 @@ import {
   FaHome,
   FaMapMarkerAlt,
   FaRoute,
+  FaTachometerAlt,
 } from "react-icons/fa";
 
 /**
@@ -33,6 +34,7 @@ import {
 const ICONS: Record<(typeof SITE_PAGES)[number]["href"], IconType> = {
   "/": FaHome,
   "/days": FaCalendarAlt,
+  "/busy": FaTachometerAlt,
   "/routes": FaChartBar,
   "/operators": FaBuilding,
   "/vehicles": FaBusAlt,

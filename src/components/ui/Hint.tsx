@@ -30,7 +30,7 @@ const ALIGN_CLASS = {
  * Text with an explanation shown on hover, focus and tap, tied by
  * `aria-describedby`. The trigger is a button, so a Hint must never sit inside
  * a link. Hover lives in state rather than CSS so Escape can hide a hovered
- * tooltip (WCAG 1.4.13).
+ * tooltip (WCAG 1.4.13). The box matches HoverCard, which covers text inside links.
  * @param props - Component props.
  * @param props.hint - The explanation.
  * @param props.children - The text it explains.
@@ -116,7 +116,7 @@ export function Hint({
         role="tooltip"
         className={cn(
           ALIGN_CLASS[align],
-          "absolute bottom-full z-20 mb-1.5 hidden w-max max-w-56 bg-at-ink px-2 py-1 text-center text-xs font-medium tracking-zero text-white normal-case shadow-md after:absolute after:inset-x-0 after:top-full after:h-1.5 after:content-['']",
+          "absolute bottom-full z-20 mb-1.5 hidden w-max max-w-64 border border-at-border bg-at-surface px-3 py-2 text-left text-xs leading-snug font-normal tracking-zero text-at-ink normal-case shadow-lg after:absolute after:inset-x-0 after:top-full after:h-1.5 after:content-['']",
           shown && "block",
         )}
       >
