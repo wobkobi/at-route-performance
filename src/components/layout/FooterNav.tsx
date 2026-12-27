@@ -44,10 +44,10 @@ function FooterLinksWithParams(): JSX.Element {
  */
 export function FooterNav(): JSX.Element {
   return (
-    // Two columns filled top to bottom: six rows put the top bar's first two
+    // Two columns filled top to bottom: eight rows put the top bar's first two
     // groups on the left and its third (the worst-of boards, cancellations and
     // compare) on the right, and keep the list half the height on a phone.
-    <ul className="grid grid-flow-col grid-rows-6 gap-x-6 gap-y-2">
+    <ul className="grid grid-flow-col grid-rows-8 gap-x-6 gap-y-2">
       {/* Reading the query suspends a statically rendered page; plain links stand in. */}
       <Suspense fallback={<FooterLinks params={new URLSearchParams()} />}>
         <FooterLinksWithParams />

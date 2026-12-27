@@ -20,7 +20,10 @@ export interface NavSection {
     | "/shame/trip"
     | "/cancellations"
     | "/compare";
+  /** The tab's name: the heading of the page it opens, so the two read as one place. */
   label: string;
+  /** A shorter name for a phone, where the four primary tabs and More share a 360px row. */
+  short?: string;
   /** Path prefixes that belong to the section besides its own page. */
   under: readonly string[];
   /**
@@ -40,10 +43,10 @@ export interface NavSection {
 export const NAV_GROUPS: readonly (readonly NavSection[])[] = [
   [
     { href: "/", label: "Overview", under: [], primary: true },
-    { href: "/days", label: "Days", under: [] },
-    { href: "/busy", label: "Busy", under: [] },
-    { href: "/live", label: "Live", under: [], carries: ["mode"], primary: true },
-    { href: "/alerts", label: "Alerts", under: [], carries: ["mode"] },
+    { href: "/days", label: "Day by day", under: [] },
+    { href: "/busy", label: "How busy", under: [] },
+    { href: "/live", label: "Live now", under: [], carries: ["mode"], primary: true },
+    { href: "/alerts", label: "Service alerts", under: [], carries: ["mode"] },
   ],
   [
     { href: "/routes", label: "Routes", under: ["/route/", "/stop/"], primary: true },
@@ -54,8 +57,14 @@ export const NAV_GROUPS: readonly (readonly NavSection[])[] = [
   ],
   [
     // The section's own tab: /shame redirects here, and the other two boards sit beside it.
-    // Named for the page it opens, as the footer names it.
-    { href: "/shame/trip", label: "Shame", under: ["/shame"], primary: true },
+    // It covers trips, routes and stops, so it takes a name of its own rather than one board's.
+    {
+      href: "/shame/trip",
+      label: "Hall of shame",
+      short: "Shame",
+      under: ["/shame"],
+      primary: true,
+    },
     { href: "/cancellations", label: "Cancellations", under: [] },
     { href: "/compare", label: "Compare", under: [] },
   ],
@@ -77,8 +86,7 @@ export interface SitePage {
 /**
  * Every page a reader can go to, in top-bar order: the footer's Explore list,
  * the 404 page's directory, the sitemap's sections and the nightly warm's pages. It differs from {@link NAV_SECTIONS} only in giving
- * the three worst-of boards one entry each where the top bar has a single Shame
- * tab, and in spelling out the short tab labels.
+ * the three worst-of boards one entry each where the top bar has a single Hall of shame tab.
  */
 export const SITE_PAGES = [
   { href: "/", label: "Overview", takesDay: true },

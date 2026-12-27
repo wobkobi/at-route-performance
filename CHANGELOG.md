@@ -32,6 +32,24 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.81.0] - 2026-12-27
+
+### Added
+
+- The home page's row of day and filter controls now stays under the menu as you scroll, so the day
+  or a filter can be changed from anywhere on the page. It scrolls away as before on phones and very
+  short screens, where it would cover too much.
+
+### Changed
+
+- The menu's names now match the headings of the pages they open: Day by day, How busy, Live now and
+  Service alerts. Shame is now Hall of shame, except on phones, where the shorter name fits the row.
+- Search sits beside the logo on every screen size, which leaves the menu room for the longer names.
+
+### Fixed
+
+- The footer's list of pages is back to two columns. Adding How busy had pushed it into a third.
+
 ## [2.80.1] - 2026-12-27
 
 ### Fixed
