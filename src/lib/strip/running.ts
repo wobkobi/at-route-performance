@@ -4,7 +4,7 @@ import type { StopSplitRow } from "@/lib/strip/stop-split";
 import { splitStopFigures, type SplitContext } from "@/lib/strip/stop-split";
 import type { RouteStrip, StripInput } from "@/lib/strip/types";
 
-/** The first and last stop of a trip timetabled for the day, as raw stop ids. */
+/** The first and last stop of a trip timetabled for the day, as raw stop or station ids. */
 export type TripEnds = readonly [first: string, last: string];
 
 /** What {@link runningDirections} reads. */

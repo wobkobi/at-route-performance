@@ -79,7 +79,7 @@ export async function RouteDiagramSection({
     live ? alertsPromise.then((a) => alertsForRoute(a, [slug])) : Promise.resolve([]),
     range ? getRouteStopSplit(slug, range, mode, view.rawToCanon) : Promise.resolve(null),
     range ? getRouteClosures(slug, range) : Promise.resolve(null),
-    range ? getRouteTripsDue(slug, range, startStops) : Promise.resolve(null),
+    range ? getRouteTripsDue(slug, range, startStops, view.rawToCanon) : Promise.resolve(null),
   ]);
   const whole = buildStrip(layout);
   const directions = splitRows

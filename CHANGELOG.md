@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.78.7] - 2026-12-27
+
+### Fixed
+
+- The line diagram no longer drops a version of a route that is still to run today because its trips
+  use a platform they don't usually use.
+
 ## [2.78.6] - 2026-12-27
 
 ### Fixed
