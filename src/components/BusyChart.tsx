@@ -15,7 +15,9 @@ import type { JSX } from "react";
 export interface BusyHour {
   /** Auckland clock hour, 0-23. */
   hour: number;
-  /** The most buses and trains out at once, or null for an hour that has not started. */
+  /** Whether the hour has begun. */
+  started: boolean;
+  /** The most buses and trains out at once, or null for an hour the count has not reached. */
   vehicles: number | null;
   /** The same hour on the day compared with, or null or absent without one. */
   against?: number | null;
@@ -34,6 +36,16 @@ function markIsHigher(h: BusyHour): boolean {
 }
 
 /**
+ * Why an hour has no vehicle figure. Today's count can be older than the page, so an hour
+ * already under way may not be in it yet.
+ * @param h - An hour without a figure.
+ * @returns The reason, in words that open a sentence.
+ */
+function missingText(h: BusyHour): string {
+  return h.started ? "Not counted yet" : "Still to come";
+}
+
+/**
  * An hour's figures in words, for a screen reader.
  * @param h - The hour.
  * @param againstLabel - The day compared with, when there is one.
@@ -42,9 +54,12 @@ function markIsHigher(h: BusyHour): boolean {
 function hourText(h: BusyHour, againstLabel?: string): string {
   const against =
     againstLabel && h.against != null ? `, ${formatCount(h.against)} on ${againstLabel}` : "";
-  if (h.vehicles === null) return `${nzHourLabel(h.hour)}: still to come${against}`;
   const onTime = h.onTimePct === null ? "" : `, ${formatPct(h.onTimePct)} on time`;
-  return `${nzHourLabel(h.hour)}: ${plural(h.vehicles, "vehicle")} out at once${onTime}${against}`;
+  const out =
+    h.vehicles === null
+      ? missingText(h).toLowerCase()
+      : `${plural(h.vehicles, "vehicle")} out at once`;
+  return `${nzHourLabel(h.hour)}: ${out}${onTime}${against}`;
 }
 
 /**
@@ -70,11 +85,11 @@ function hourTip(h: BusyHour, busiest: boolean, againstLabel?: string): Tip {
       swatch: "bg-at-disruption",
     });
   }
-  if (h.vehicles !== null && h.onTimePct !== null) {
+  if (h.onTimePct !== null) {
     rows.push({ label: "Arrivals on time", value: formatPct(h.onTimePct) });
   }
   const note =
-    h.vehicles === null ? "Still to come" : busiest ? "The busiest hour of the day" : undefined;
+    h.vehicles === null ? missingText(h) : busiest ? "The busiest hour of the day" : undefined;
   return { title: nzHourLabel(h.hour), rows, note };
 }
 

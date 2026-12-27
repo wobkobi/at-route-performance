@@ -110,6 +110,17 @@ export function HoverCard(): JSX.Element | null {
       setShowing(null);
     };
     /**
+     * Hide on a scroll, unless the keyboard put the card there: Tab scrolls the element it
+     * reaches into view, so the card is placed again instead.
+     */
+    const onScroll = (): void => {
+      if (current && current === document.activeElement && current.matches(":focus-visible")) {
+        setShowing((s) => s && { ...s });
+      } else {
+        hide();
+      }
+    };
+    /**
      * Dismiss on Escape.
      * @param e - The key event.
      */
@@ -133,7 +144,7 @@ export function HoverCard(): JSX.Element | null {
     document.addEventListener("click", onClick, { signal });
     document.documentElement.addEventListener("pointerleave", onLeave, { signal });
     // Captured, so a list that scrolls inside the page hides it too.
-    document.addEventListener("scroll", hide, { signal, capture: true, passive: true });
+    document.addEventListener("scroll", onScroll, { signal, capture: true, passive: true });
     window.addEventListener("resize", hide, { signal });
     return () => {
       stop.abort();

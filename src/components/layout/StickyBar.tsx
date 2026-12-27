@@ -48,7 +48,7 @@ export function StickyBar({ children }: { children: ReactNode }): JSX.Element {
       // Under the header (z-40), so Search opens over it; above it while one of its own menus
       // is open, whose backdrop has to cover the header too. The side shadows hide the striped
       // rows, which run 8px wider than the page column.
-      className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-at-border bg-at-surface py-3 shadow-[-8px_0_0_var(--color-at-surface),8px_0_0_var(--color-at-surface)] sm:[@media(min-height:40rem)]:sticky sm:[@media(min-height:40rem)]:z-30 sm:[@media(min-height:40rem)]:has-aria-expanded:z-50"
+      className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-at-border bg-at-surface py-3 shadow-[-8px_0_0_var(--color-at-surface),8px_0_0_var(--color-at-surface)] sm:[@media(min-height:40rem)]:sticky sm:[@media(min-height:40rem)]:z-30 sm:[@media(min-height:40rem)]:has-data-popover-panel:z-50"
     >
       {children}
     </div>

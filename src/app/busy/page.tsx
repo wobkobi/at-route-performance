@@ -560,6 +560,7 @@ function chartHours(
     const row = byHour.get(hour);
     return {
       hour,
+      started,
       vehicles: start.getTime() <= busy.asOf ? vehicles : null,
       onTimePct: started && row && row.measured > 0 ? (row.onTime / row.measured) * 100 : null,
     };

@@ -32,6 +32,21 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.81.1] - 2026-12-27
+
+### Fixed
+
+- How busy no longer says "Still to come" for an hour that has already passed. When the vehicle
+  count is older than the page, those hours say "Not counted yet" and still give their on-time
+  share.
+- Yesterday's vehicle total, used to rank the busiest days, could be locked in just after 4am before
+  its last trips had landed. It now refreshes every 5 minutes for that first hour.
+- The small cards on charts and buttons now appear when the keyboard moves to one further down the
+  page. The page scrolling to reach it used to hide the card.
+- A long filter list on the home page no longer runs off the bottom of a short screen.
+- The home page's row of filters no longer covers the Search panel after Filters is opened in a
+  narrow window that is then widened.
+
 ## [2.81.0] - 2026-12-27
 
 ### Added

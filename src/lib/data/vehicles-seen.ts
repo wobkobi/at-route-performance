@@ -20,6 +20,7 @@ import type { Mode } from "@/lib/mode";
 import { DATA_START_DAY } from "@/lib/time/data-start";
 import {
   type DateRange,
+  MS_PER_HOUR,
   NZ_TZ,
   nzServiceDayRange,
   nzServiceDayString,
@@ -336,7 +337,8 @@ export async function getVehicleCountsAllTime(
  * {@link cachedStoredVehicles} is; a finished day without a set takes its {@link getDayBusyness}
  * count, the one the How busy page shows, behind the shown window's scans. Those are held once
  * per process until the set of stored days changes, since that entry's short life would
- * otherwise rescan a finished day all day. Today is left out, since its count is still rising.
+ * otherwise rescan a finished day all day. The hold is short for the hour after a day ends, while
+ * its last trips land. Today is left out, since its count is still rising.
  * @param filter - Mode/school filters.
  * @param revalidate - Passed to a day's own scan, in seconds.
  * @returns One total per finished day, unordered.
@@ -387,7 +389,8 @@ export async function getVehicleTotalsByDay(
   const storedDays = new Set(marked.map((d) => nzServiceDayString(new Date(d))));
   const scanned = await memCache(
     ["vehicle-totals-unstored", today, daysHash, ...filterKey(filter, null)].join(":"),
-    DAY_REVALIDATE,
+    () =>
+      Date.now() < history.end.getTime() + MS_PER_HOUR ? FIVE_MINUTE_REVALIDATE : DAY_REVALIDATE,
     () =>
       Promise.all(
         serviceDatesInRange(history)
