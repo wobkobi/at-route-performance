@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.78.4] - 2026-12-27
+
+### Fixed
+
+- The note naming stops that aren't in AT's timetable now checks every trip. It used to check only
+  each route's most common ones, so a platform used by a few trains, such as Pukekohe platform 1,
+  could be named by mistake on a quiet day.
+
 ## [2.78.3] - 2026-12-27
 
 ### Fixed

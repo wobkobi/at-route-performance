@@ -2,7 +2,7 @@
 // Stops and stations: station grouping, sibling stations and one stop's stats.
 import { cachedForRange, rangeIsFinal, scheduledAtWindow } from "@/lib/data/cache";
 import { aggregateRows } from "@/lib/data/raw";
-import { DAY_REVALIDATE, HOUR_REVALIDATE } from "@/lib/data/revalidate";
+import { DAY_REVALIDATE } from "@/lib/data/revalidate";
 import { routeIdsForSlug } from "@/lib/data/routes";
 import { serviceHourExpr } from "@/lib/data/service-hour";
 import { prisma } from "@/lib/db";
@@ -259,45 +259,6 @@ interface StopStatsFacet {
   platforms: Omit<PlatformStats, "label" | "departures" | "routes">[];
   routeCount: { n: number }[];
   hours?: StopHour[];
-}
-
-/**
- * Which of some stops the current timetable calls at, school and other left-out routes included.
- * @param id - Canonical station id, keying the cache with the stops asked about.
- * @param stopIds - Raw stop ids.
- * @returns The ids a route calls at, or null when no timetable is stored.
- */
-export async function getTimetabledStops(id: string, stopIds: string[]): Promise<string[] | null> {
-  return unstable_cache(
-    async () => {
-      // Routes AT has dropped keep their rows, so only the newest batch is running now.
-      const newest = await prisma.routePattern.findFirst({
-        orderBy: { syncedAt: "desc" },
-        select: { syncedAt: true },
-      });
-      if (!newest) return null;
-      const [patterns, leftOut] = await Promise.all([
-        prisma.routePattern.findMany({
-          where: {
-            syncedAt: newest.syncedAt,
-            variants: { some: { stopIds: { hasSome: stopIds } } },
-          },
-          select: { variants: { select: { stopIds: true } } },
-        }),
-        prisma.leftOutPattern.findMany({
-          where: { stopIds: { hasSome: stopIds } },
-          select: { stopIds: true },
-        }),
-      ]);
-      const called = new Set([
-        ...patterns.flatMap((p) => p.variants.flatMap((v) => v.stopIds)),
-        ...leftOut.flatMap((p) => p.stopIds),
-      ]);
-      return stopIds.filter((s) => called.has(s));
-    },
-    ["timetabled-stops", id, stopIds.join(",")],
-    { revalidate: HOUR_REVALIDATE },
-  )();
 }
 
 /**

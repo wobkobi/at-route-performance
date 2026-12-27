@@ -2,10 +2,12 @@
 // Departures read from the stored timetable (src/lib/feed/timetable-sync.ts), at no cost in
 // AT calls.
 import { aggregateRows } from "@/lib/data/raw";
+import { HOUR_REVALIDATE } from "@/lib/data/revalidate";
 import { prisma } from "@/lib/db";
 import type { ScheduledDeparture } from "@/lib/feed/at-stop-trips";
 import { runsOn } from "@/lib/feed/gtfs-timetable";
 import { getStoredTimetable, NO_DEPART, type StoredTimetable } from "@/lib/feed/timetable-sync";
+import { unstable_cache } from "@/lib/mem-cache";
 import { SEC_PER_HOUR, SERVICE_START_HOUR } from "@/lib/time/service-day";
 
 /** Last hour a service day's departures run to, matching the 30 hours AT's own lookup covers. */
@@ -170,6 +172,50 @@ async function readFrom(
   }
   const wanted = new Set(stopIds);
   return { departures: rows.flatMap((row) => departuresOf(row, wanted)), missingRoutes };
+}
+
+/**
+ * Which of some stops the timetable in use calls at, on any day it covers. Read from every trip,
+ * since the stored route patterns keep only each route's commonest and miss a platform used by a
+ * few. School routes are not in it, so the stops the nightly sync looked up for them count too.
+ * @param stopIds - Raw stop ids.
+ * @returns The ids a trip calls at, or null when no timetable is stored or it was swapped mid-read.
+ */
+export async function readTimetabledStops(stopIds: string[]): Promise<string[] | null> {
+  const timetable = await getStoredTimetable();
+  if (!timetable) return null;
+  const [timed, leftOut] = await Promise.all([
+    aggregateRows<{ _id: string }>("TripTimetable", [
+      { $match: { feed: timetable.feed, stopIds: { $in: stopIds } } },
+      { $project: { stopIds: { $setIntersection: ["$stopIds", stopIds] } } },
+      { $unwind: "$stopIds" },
+      { $group: { _id: "$stopIds" } },
+    ]),
+    aggregateRows<{ _id: string }>("LeftOutPattern", [
+      { $match: { stopIds: { $in: stopIds } } },
+      { $unwind: "$stopIds" },
+      { $match: { stopIds: { $in: stopIds } } },
+      { $group: { _id: "$stopIds" } },
+    ]),
+  ]);
+  // The nightly sync deletes the old rows once it has switched, so a swap reads as no trips.
+  if ((await getStoredTimetable())?.feed !== timetable.feed) return null;
+  const called = new Set([...timed, ...leftOut].map((r) => r._id));
+  return stopIds.filter((s) => called.has(s));
+}
+
+/**
+ * {@link readTimetabledStops}, held for an hour.
+ * @param id - Canonical station id, keying the cache with the stops asked about.
+ * @param stopIds - Raw stop ids.
+ * @returns The ids a trip calls at, or null when the timetable cannot say.
+ */
+export async function getTimetabledStops(id: string, stopIds: string[]): Promise<string[] | null> {
+  return unstable_cache(
+    () => readTimetabledStops(stopIds),
+    ["timetabled-stops-v2", id, stopIds.join(",")],
+    { revalidate: HOUR_REVALIDATE },
+  )();
 }
 
 /**

@@ -108,9 +108,9 @@ export {
   getStationSiblings,
   getStopIdentity,
   getStopStats,
-  getTimetabledStops,
   stationIdForParent,
 } from "@/lib/data/stops";
+export { getTimetabledStops } from "@/lib/data/timetable";
 export {
   getTripPunctuality,
   getTripPunctualityOf,
