@@ -7,6 +7,7 @@ import { modeGlyph } from "@/components/ModeIcon";
 import { SITE_NAME } from "@/lib/copy";
 import { formatCount, formatDuration, formatPct } from "@/lib/format";
 import { isPaletteKey, PALETTE } from "@/lib/palette";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { routeColour } from "@/lib/route/colour";
 import type { RouteDisplay } from "@/lib/route/slug";
 import {
@@ -179,10 +180,10 @@ export function VerdictBody({ summary }: { summary: FleetSummary }): JSX.Element
           />
         ))}
       </div>
-      {/* Listed, not welded with "of": arrivals include readings the ghost pass
-          hid and the rate divides by the real ones, as on the page itself. */}
+      {/* Listed, not welded with "of": the share also counts each stop a cancelled
+          trip missed as a wait, which is not an arrival, as on the page itself. */}
       <div style={{ ...ONE_LINE, fontSize: 48, marginTop: 28 }}>
-        {`${formatCount(summary.events)} arrivals, ${formatPct(summary.on_time_pct)} of those measured on time`}
+        {`${formatCount(measuredArrivals(summary))} arrivals, ${formatPct(summary.on_time_pct)} on time`}
       </div>
       <div style={{ ...ONE_LINE, fontSize: 44, marginTop: 4, color: MUTED }}>
         {[

@@ -41,7 +41,12 @@ import {
   UNKNOWN_VALUE,
 } from "@/lib/format";
 import { pageMetadata } from "@/lib/og";
-import { operatorCodeOf, operatorRows, vehicleOperatorCodes } from "@/lib/operator-stats";
+import {
+  operatorCodeOf,
+  operatorRows,
+  vehicleOperatorCodes,
+  type OperatorRow,
+} from "@/lib/operator-stats";
 import { operatorBySlug, type Operator } from "@/lib/operators";
 import { operatorHref, routeHref, vehicleHref } from "@/lib/page/hrefs";
 import { resolveRequestedDay, resolveShownDay } from "@/lib/page/nav";
@@ -230,11 +235,11 @@ export default async function OperatorPage({
   /**
    * What school services added to one of the operator's figures: all of it when
    * it ran only school services, nothing while they are left out.
-   * @param key - The count.
+   * @param count - Reads the count off a row.
    * @returns The amount added.
    */
-  const added = (key: "events" | "cancelled" | "vehicles"): number =>
-    schools === "include" && mine ? (mine[key] ?? 0) - (base?.[key] ?? 0) : 0;
+  const added = (count: (row: OperatorRow) => number | null): number =>
+    schools === "include" && mine ? (count(mine) ?? 0) - ((base && count(base)) ?? 0) : 0;
 
   // Its routes, one line per slug, then any route that only cancelled. A route
   // republished mid-window carries two feed versions; their figures are weighted
@@ -345,15 +350,15 @@ export default async function OperatorPage({
           </Figure>
           <Figure label="Arrivals" note={missedStopsNote(mine.missed_stops)}>
             {formatCount(measuredArrivals(mine))}
-            <SchoolAdded n={added("events")} />
+            <SchoolAdded n={added(measuredArrivals)} />
           </Figure>
           <Figure label="Cancelled">
             {formatCount(mine.cancelled)}
-            <SchoolAdded n={added("cancelled")} />
+            <SchoolAdded n={added((r) => r.cancelled)} />
           </Figure>
           <Figure label="Vehicles">
             {formatCount(mine.vehicles ?? 0)}
-            <SchoolAdded n={added("vehicles")} />
+            <SchoolAdded n={added((r) => r.vehicles)} />
           </Figure>
           <Figure label="Operators">
             <Link href={buildHref("/operators", { ...view, school })} className="at-link">

@@ -8,6 +8,7 @@ import { Panel } from "@/components/ui/Panel";
 import { cn } from "@/lib/cn";
 import { barPct, formatCount, formatPct } from "@/lib/format";
 import { hoverTip, TIP_ANCHOR, type Tip } from "@/lib/hover-tip";
+import { measuredArrivals } from "@/lib/rider-wait";
 import type { DaySlot } from "@/lib/time/day-series";
 import { serviceDayLabel, weekdayShort } from "@/lib/time/service-day";
 import { VERDICT_BANDS } from "@/lib/verdict";
@@ -48,7 +49,7 @@ function dayTip(slot: DaySlot, today: string): Tip | undefined {
       { label: "On time", value: formatPct(summary.on_time_pct), swatch: "bg-at-ontime" },
       { label: "Late", value: formatPct(summary.late_pct), swatch: "bg-at-late" },
       { label: "Early", value: formatPct(summary.early_pct), swatch: "bg-at-early-strong" },
-      { label: "Arrivals", value: formatCount(summary.events) },
+      { label: "Arrivals", value: formatCount(measuredArrivals(summary)) },
       ...(summary.cancelled === null
         ? []
         : [{ label: "Flagged as cancelled", value: formatCount(summary.cancelled) }]),

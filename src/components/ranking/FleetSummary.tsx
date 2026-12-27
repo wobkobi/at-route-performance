@@ -312,7 +312,7 @@ export function FleetSummary({
           <div className={LABEL_CLASS}>Arrivals</div>
           <div className={valueClass}>
             {formatCount(measured)}
-            <SchoolAdded n={schoolAdded?.events} />
+            <SchoolAdded n={schoolAdded?.arrivals} />
           </div>
           {arrivalNotes.map((note) => (
             <div key={note} className="text-xs text-at-muted">

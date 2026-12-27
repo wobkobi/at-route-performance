@@ -32,6 +32,15 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.80.1] - 2026-12-27
+
+### Fixed
+
+- The Days page, the home page's share image and the small school bus extras beside arrivals now
+  count only arrivals that happened. They also counted the stops cancelled trips missed, so Days
+  said 218,193 arrivals for 24 December where the home page said 217,649. On-time shares and
+  averages have not changed.
+
 ## [2.80.0] - 2026-12-27
 
 ### Added

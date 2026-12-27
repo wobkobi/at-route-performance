@@ -49,6 +49,7 @@ import {
   type TableSort,
 } from "@/lib/page/table-sort";
 import { visibleRows } from "@/lib/rankings";
+import { measuredArrivals } from "@/lib/rider-wait";
 import { shownRouteSlugs } from "@/lib/route/slug";
 import { parseSchoolFilter, schoolFilterParam, type SchoolFilter } from "@/lib/school-bus";
 import { DATA_START_DAY } from "@/lib/time/data-start";
@@ -462,7 +463,7 @@ async function DaysBody({
               date: slot.date,
               onTime: slot.summary.on_time_pct,
               offSec: slot.summary.avg_abs_delay_sec,
-              arrivals: slot.summary.events,
+              arrivals: measuredArrivals(slot.summary),
               cancelled: slot.summary.cancelled ?? 0,
               vehicles: vehicles?.get(slot.date) ?? null,
               punctual: punctualOf(slot.date),
@@ -556,7 +557,7 @@ async function DaysBody({
                       : formatDuration(s.summary.avg_abs_delay_sec)}
                   </td>
                   <td className="hidden p-3 text-right tabular-nums sm:table-cell">
-                    {formatCount(s.summary.events)}
+                    {formatCount(measuredArrivals(s.summary))}
                   </td>
                   <td className="hidden p-3 text-right tabular-nums sm:table-cell">
                     <Link
@@ -605,6 +606,12 @@ async function DaysBody({
           ))}
         </tbody>
       </DataTable>
+      {slots.some((s) => s.kind === "day" && (s.summary.missed_stops ?? 0) > 0) && (
+        <p className="text-xs text-at-muted">
+          Arrivals are the ones that happened. The on-time share and average also count each stop a
+          cancelled trip missed, as a wait for the next one.
+        </p>
+      )}
       {/* Hidden wherever the column is. Punctual only, since the table shows no
           reliable share to define. */}
       {showPunctual && (
