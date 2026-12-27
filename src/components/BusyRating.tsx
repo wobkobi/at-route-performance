@@ -1,14 +1,20 @@
 // src/components/BusyRating.tsx
-// Where a day ranks among the busiest on record: one sentence for the How busy page,
-// and a cell for the home page's headline strip.
+// Where a day, week or month ranks among the busiest on record: one sentence for the How busy
+// page, and a cell for the home page's headline strip.
 
 import { ChevronRight } from "@/components/icons";
 import { cn } from "@/lib/cn";
 import type { BusyStanding } from "@/lib/data";
 import { formatCount, UNKNOWN_VALUE } from "@/lib/format";
-import { headlineRank, ordinal, placeText } from "@/lib/vehicle/busy-rank";
+import {
+  headlineRank,
+  ordinal,
+  placeText,
+  type BusyRank,
+  type PeriodStanding,
+} from "@/lib/vehicle/busy-rank";
 import Link from "next/link";
-import { Fragment, Suspense, type JSX } from "react";
+import { Fragment, Suspense, type JSX, type ReactNode } from "react";
 
 /**
  * A projected total to print. A large one is rounded, since it is only an estimate, and up,
@@ -85,12 +91,22 @@ function BusyFigure({ value, notes }: { value: string; notes: readonly string[] 
 }
 
 /**
- * The place itself, once ranked. A dash always says why there is no place.
+ * What a place is of, for the line under it: "busiest of 12 Sundays".
+ * @param rank - The rank.
+ * @param rough - Whether it rests on a projection, which is too rough to call a tie.
+ * @returns The line.
+ */
+function placeNote(rank: BusyRank, rough = false): string {
+  return `${rank.tied && !rough ? "equal " : ""}busiest of ${formatCount(rank.of)} ${rank.group}`;
+}
+
+/**
+ * The day's place itself, once ranked. A dash always says why there is no place.
  * @param props - Component props.
  * @param props.read - The ranking, already given its limited wait.
  * @returns The figure and notes.
  */
-async function BusyPlace({ read }: Pick<BusyStatProps, "read">): Promise<JSX.Element> {
+async function DayPlace({ read }: { read: Promise<BusyStanding | null> }): Promise<JSX.Element> {
   const standing = await read;
   if (!standing) return <BusyFigure value={UNKNOWN_VALUE} notes={["Not available"]} />;
   const { ranks, projected, early } = standing;
@@ -98,43 +114,69 @@ async function BusyPlace({ read }: Pick<BusyStatProps, "read">): Promise<JSX.Ele
     return <BusyFigure value={UNKNOWN_VALUE} notes={["Too early to say"]} />;
   }
   const first = headlineRank(ranks);
-  if (!first) return <BusyFigure value={UNKNOWN_VALUE} notes={["No other days to compare"]} />;
-  // A projection is too rough to call a tie.
-  const equal = first.tied && projected === null ? "equal " : "";
-  const notes = [`${equal}busiest of ${formatCount(first.of)} ${first.group}`];
+  if (!first) return <BusyFigure value={UNKNOWN_VALUE} notes={["Too few days to compare"]} />;
+  const notes = [placeNote(first, projected !== null)];
   if (projected !== null) notes.push(`Projected, about ${aboutCount(projected)} vehicles`);
   return <BusyFigure value={ordinal(first.place)} notes={notes} />;
 }
 
-/** The headline cell's reads and link. */
+/**
+ * A day's place for {@link BusyStat}. It streams in, so ranking a running day never holds up
+ * the strip around it.
+ * @param props - Component props.
+ * @param props.read - The ranking, already given its limited wait.
+ * @returns The figure and notes.
+ */
+export function BusyDayPlace({ read }: { read: Promise<BusyStanding | null> }): JSX.Element {
+  return (
+    <Suspense fallback={<BusyFigure value={UNKNOWN_VALUE} notes={["Loading"]} />}>
+      <DayPlace read={read} />
+    </Suspense>
+  );
+}
+
+/**
+ * A finished week or month's place for {@link BusyStat}.
+ * @param props - Component props.
+ * @param props.standing - The ranking.
+ * @returns The figure and notes.
+ */
+export function BusyPeriodPlace({ standing }: { standing: PeriodStanding }): JSX.Element {
+  const { rank, perDay } = standing;
+  return (
+    <BusyFigure
+      value={ordinal(rank.place)}
+      notes={[placeNote(rank), `About ${formatCount(perDay)} vehicles a day`]}
+    />
+  );
+}
+
+/** The headline cell's figure and link. */
 export interface BusyStatProps {
-  /** The ranking, already given its limited wait. */
-  read: Promise<BusyStanding | null>;
-  /** The How busy page for the same day and filters. */
+  /** The place: {@link BusyDayPlace} or {@link BusyPeriodPlace}. */
+  place: ReactNode;
+  /** The page showing the same day or period, with its filters. */
   href: string;
   /** Wrapper classes, such as a column span. */
   className?: string;
 }
 
 /**
- * The day's place among the busiest on record as a headline cell, opening the How busy page.
- * The place streams in, so ranking a running day never holds up the strip around it.
+ * The place among the busiest on record as a headline cell, opening the page behind it.
  * @param props - Component props.
- * @param props.read - The ranking, already given its limited wait.
- * @param props.href - The How busy page for the same day and filters.
+ * @param props.place - The figure and notes.
+ * @param props.href - The page showing the same day or period, with its filters.
  * @param props.className - Wrapper classes.
  * @returns The cell.
  */
-export function BusyStat({ read, href, className }: BusyStatProps): JSX.Element {
+export function BusyStat({ place, href, className }: BusyStatProps): JSX.Element {
   return (
     <Link href={href} className={cn("group -m-2 block p-2 hover:bg-at-shore-pale", className)}>
       <div className="at-eyebrow text-at-muted group-hover:text-at-shore">
         How busy
         <ChevronRight aria-hidden className="ml-0.5 inline h-3 w-3 align-baseline" />
       </div>
-      <Suspense fallback={<BusyFigure value={UNKNOWN_VALUE} notes={["Loading"]} />}>
-        <BusyPlace read={read} />
-      </Suspense>
+      {place}
     </Link>
   );
 }

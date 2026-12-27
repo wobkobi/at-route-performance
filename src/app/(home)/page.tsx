@@ -12,6 +12,7 @@
 // streaming it in shoved the whole dashboard down as the reader arrived.
 
 import { AlertBanner, ALERTS_HREF, AlertsLine } from "@/components/AlertBanner";
+import { BusyDayPlace } from "@/components/BusyRating";
 import { RangeControls } from "@/components/date/RangeControls";
 import { DelayFilter } from "@/components/filter/DelayFilter";
 import { FilterDisclosure } from "@/components/filter/FilterDisclosure";
@@ -43,6 +44,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import {
   startBusyReads,
   startVehicleCounts,
+  startVehicleTotals,
   VEHICLE_COUNT_WAIT_MS,
   VehicleCards,
   VehiclesHeading,
@@ -130,6 +132,7 @@ import {
 } from "@/lib/time/service-day";
 import { hourRangeClock, isHourInRange, type HourRange } from "@/lib/time/time-of-day";
 import { buildHref, settleWithin, stripUnset } from "@/lib/utils";
+import { canRankDay, canRankPeriod, periodStanding } from "@/lib/vehicle/busy-rank";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense, type JSX } from "react";
@@ -259,6 +262,28 @@ async function PeriodHome({
     anchor,
     filters,
   };
+  // One read for the strip's How busy figure and the vehicles card's busiest day.
+  const totals = startVehicleTotals({ mode, schools });
+  // Ranked over all of a finished period, so a narrowed one goes without. So do school buses
+  // alone: with none at weekends, no week or month of them is ever whole.
+  const busy =
+    period !== null &&
+    schools !== "only" &&
+    !hasRankingFilters(filters) &&
+    canRankPeriod(window, period, today)
+      ? {
+          read: settleWithin(totals, VEHICLE_COUNT_WAIT_MS).then(
+            (days) => days && periodStanding(window, period, days),
+          ),
+          // How busy has no month view, so a month opens its days instead.
+          href: buildHref(window === "week" ? "/busy" : "/days", {
+            window,
+            period,
+            mode: mode ?? undefined,
+            school: schoolFilterParam(schools),
+          }),
+        }
+      : null;
   // Started here and not awaited: each band's data part awaits the one promise,
   // so the headings and chips between them never wait on the batch.
   const batch = loadPeriodBatch(view);
@@ -333,6 +358,7 @@ async function PeriodHome({
         <Suspense fallback={<LoadingBlock label="Loading the verdict" />}>
           <PeriodVerdict
             batch={batch}
+            busy={busy}
             cancelledHref={buildHref("/cancellations", {
               window,
               period: view.period,
@@ -401,6 +427,7 @@ async function PeriodHome({
             label={periodLabel(window, range)}
             mode={mode}
             schools={schools}
+            totals={totals}
           />
         </Suspense>
       </section>
@@ -621,10 +648,11 @@ export default async function Home({
             mode: mode ?? undefined,
             school: schoolFilterParam(schools),
           })}
-          // The strip is narrowed to the chosen areas and the ranking is not, so it is left out.
+          // Left out until enough days are on record, and with areas chosen, which narrow the
+          // strip but not the ranking.
           busy={
-            standingInTime && filters.areas.length === 0
-              ? { read: standingInTime, href: busyHref }
+            standingInTime && filters.areas.length === 0 && canRankDay(serviceDate, today)
+              ? { place: <BusyDayPlace read={standingInTime} />, href: busyHref }
               : null
           }
         />

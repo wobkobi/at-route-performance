@@ -332,11 +332,10 @@ async function TripDayBoard({
     );
   };
 
-  const renderHourSlot = hourSlotRenderer(renderDayRow, {
-    serviceDate,
+  const renderHourSlot = hourSlotRenderer(renderDayRow, serviceDate, () => ({
     title: "No trip fits this hour",
     reason: `No trip starting this hour recorded ${SHAME_MIN_STOPS} stops`,
-  });
+  }));
 
   return (
     <ShameBoard

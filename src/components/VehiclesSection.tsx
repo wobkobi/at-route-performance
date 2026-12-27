@@ -141,13 +141,14 @@ export interface BusyReads {
 }
 
 /**
- * Start the read of each finished day's vehicles.
+ * Start the read of each finished day's vehicles, which {@link VehicleCards} keeps alive past
+ * the response.
  * @param filter - The page's mode and school filter.
  * @param filter.mode - Mode filter, or null for every mode.
  * @param filter.schools - Which school services count.
  * @returns The running read, null when it failed.
  */
-function startVehicleTotals(filter: {
+export function startVehicleTotals(filter: {
   mode: Mode | null;
   schools: SchoolFilter;
 }): Promise<DayTotal[] | null> {
@@ -285,6 +286,8 @@ export function startVehicleCounts(
  *   started here when absent.
  * @param props.busyDay - The day the window is, to add its total and most at once with a link
  *   to the How busy page. Left out with a part of the day set, which that page cannot show.
+ * @param props.totals - Each finished day's vehicles, already started by the page
+ *   ({@link startVehicleTotals}); started here when absent.
  * @returns The cards.
  */
 export async function VehicleCards({
@@ -296,6 +299,7 @@ export async function VehicleCards({
   live = false,
   counts,
   busyDay,
+  totals,
 }: {
   range: DateRange;
   label: string;
@@ -305,13 +309,14 @@ export async function VehicleCards({
   live?: boolean;
   counts?: VehicleCountReads;
   busyDay?: BusyDay;
+  totals?: Promise<DayTotal[] | null>;
 }): Promise<JSX.Element> {
   const { windowCount, allTimeCount } = counts ?? startVehicleCounts(range, mode, schools, hours);
   const busyRead = busyDay?.reads?.busy ?? null;
   // Whole days only, so the busiest day is not named beside a part of the day.
   const totalsRead = hours
     ? null
-    : (busyDay?.reads?.totals ?? startVehicleTotals({ mode, schools }));
+    : (totals ?? busyDay?.reads?.totals ?? startVehicleTotals({ mode, schools }));
   const busyInTime = busyRead && settleWithin(busyRead, VEHICLE_COUNT_WAIT_MS);
   const totalsInTime = totalsRead && settleWithin(totalsRead, VEHICLE_COUNT_WAIT_MS);
   // Keep the function alive past the response until every count lands, so a count

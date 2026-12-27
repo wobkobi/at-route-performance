@@ -5,6 +5,7 @@
 // A cold month fans out to ~30 per-day aggregations, which is why none of it
 // blocks the page shell.
 
+import { BusyPeriodPlace } from "@/components/BusyRating";
 import { FleetSummary } from "@/components/ranking/FleetSummary";
 import { RankBoard, type RankDeltas } from "@/components/ranking/RankBoard";
 import { WorstRouteCard } from "@/components/ranking/WorstRouteCard";
@@ -51,6 +52,7 @@ import { requestNow } from "@/lib/time/request-now";
 import type { DateRange } from "@/lib/time/service-day";
 import type { PunctualityCounts } from "@/lib/trip/punctuality";
 import { buildHref, headStart, settleWithin } from "@/lib/utils";
+import type { PeriodStanding } from "@/lib/vehicle/busy-rank";
 import type { RouteRow } from "@/types/api";
 import type {
   FleetSummary as FleetSummaryData,
@@ -237,16 +239,20 @@ async function loadPeriodCore(view: PeriodView): Promise<PeriodCore> {
  * @param props - Component props.
  * @param props.batch - The period's reads.
  * @param props.cancelledHref - The Cancellations page for the period, linking that figure.
+ * @param props.busy - How busy the period was, already given its limited wait, and the page
+ *   behind it. The figure is left out when the read comes back null.
  * @returns The strip.
  */
 export async function PeriodVerdict({
   batch,
   cancelledHref,
+  busy = null,
 }: {
   batch: PeriodBatch;
   cancelledHref?: string;
+  busy?: { read: Promise<PeriodStanding | null>; href: string } | null;
 }): Promise<JSX.Element> {
-  const core = await batch.core;
+  const [core, standing] = await Promise.all([batch.core, busy?.read ?? null]);
   return (
     <FleetSummary
       data={core.heroData}
@@ -255,6 +261,11 @@ export async function PeriodVerdict({
       tripPunctuality={core.tripPunctuality}
       soFar={core.soFar}
       cancelledHref={cancelledHref}
+      busy={
+        busy && standing
+          ? { place: <BusyPeriodPlace standing={standing} />, href: busy.href }
+          : null
+      }
     />
   );
 }

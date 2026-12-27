@@ -38,7 +38,10 @@ function rankAtTwo(busy: CountedDay, totals: DayTotal[]): ReturnType<typeof getB
 }
 
 describe("getBusyStanding", () => {
-  const totals = [{ date: "2027-02-02", vehicles: 1000 }];
+  const totals = ["28", "29", "30", "31"]
+    .map((d) => `2027-01-${d}`)
+    .concat("2027-02-01", "2027-02-02")
+    .map((date) => ({ date, vehicles: 1000 }));
 
   it("projects a stale count from when it was taken", async () => {
     // 480 by 8am, when 40% is usually out, read again at 2pm, when everything is.
@@ -49,13 +52,16 @@ describe("getBusyStanding", () => {
 
   it("queues the reference days behind the page's own scans", async () => {
     await rankAtTwo(day(480, START + 4 * HOUR), totals);
-    expect(getDayBusyness).toHaveBeenLastCalledWith("2027-02-02", FILTER, 120, "back");
+    expect(getDayBusyness).toHaveBeenCalledWith("2027-02-02", FILTER, 120, "back");
   });
 
-  it("tells too early apart from having no day to judge by", async () => {
+  it("tells too early apart from too few days on record, and scans none for the latter", async () => {
     const early = await rankAtTwo(day(50, START + HOUR), totals);
     expect(early).toMatchObject({ projected: null, early: true, ranks: [] });
-    const alone = await rankAtTwo(day(480, START + 9 * HOUR), []);
-    expect(alone).toMatchObject({ projected: null, early: false, ranks: [] });
+    expect(early?.tooFew).toBe(false);
+    getDayBusyness.mockClear();
+    const young = await rankAtTwo(day(480, START + 9 * HOUR), totals.slice(1));
+    expect(young).toEqual({ ranks: [], projected: null, early: false, tooFew: true });
+    expect(getDayBusyness).not.toHaveBeenCalled();
   });
 });

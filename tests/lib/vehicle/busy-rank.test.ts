@@ -1,14 +1,30 @@
 // tests/lib/vehicle/busy-rank.test.ts
 // Unit tests for ranking a day by the vehicles it ran.
+import { shiftDays } from "@/lib/time/service-day";
 import {
   busyRanks,
+  canRankDay,
+  canRankPeriod,
   headlineRank,
+  periodStanding,
   placeText,
   projectVehicles,
   referenceDays,
   type BusyRank,
+  type DayTotal,
 } from "@/lib/vehicle/busy-rank";
 import { describe, expect, it } from "vitest";
+
+/**
+ * Consecutive days that each ran the same number.
+ * @param from - The first service date.
+ * @param days - How many days.
+ * @param vehicles - Vehicles on each.
+ * @returns The totals.
+ */
+function run(from: string, days: number, vehicles = 1000): DayTotal[] {
+  return Array.from({ length: days }, (_, i) => ({ date: shiftDays(from, i), vehicles }));
+}
 
 describe("placeText", () => {
   it.each([
@@ -32,40 +48,130 @@ describe("busyRanks", () => {
     expect(busyRanks(day, [{ ...day, vehicles: 1 }])).toEqual([]);
   });
 
-  it("gives one rank while the archive sits inside one month", () => {
-    expect(
-      busyRanks({ date: "2026-12-26", vehicles: 930 }, [
-        { date: "2026-12-24", vehicles: 1278 },
-        { date: "2026-12-25", vehicles: 910 },
-      ]),
-    ).toEqual([{ place: 2, tied: false, of: 3, group: "days on record" }]);
+  it("gives nothing under a week on record, the ranked day included", () => {
+    const day = { date: "2026-12-30", vehicles: 930 };
+    expect(busyRanks(day, run("2026-12-25", 5))).toEqual([]);
+    expect(busyRanks(day, run("2026-12-24", 6))).toEqual([
+      { place: 7, tied: false, of: 7, group: "days on record" },
+    ]);
   });
 
-  it("adds the year, month and weekday once each covers fewer days", () => {
-    expect(
-      busyRanks({ date: "2027-02-06", vehicles: 900 }, [
-        { date: "2026-12-24", vehicles: 1278 },
-        { date: "2027-01-05", vehicles: 1000 },
-        { date: "2027-01-09", vehicles: 900 },
-        { date: "2027-02-05", vehicles: 800 },
-      ]),
-    ).toEqual([
-      { place: 3, tied: true, of: 5, group: "days on record" },
-      { place: 2, tied: true, of: 4, group: "days in 2027" },
-      { place: 1, tied: false, of: 2, group: "days in February 2027" },
-      { place: 1, tied: true, of: 2, group: "Saturdays" },
+  it("adds a narrower group once it covers fewer days and at least four", () => {
+    // Fri 1 Jan to Thu 4 Feb 2027, with the ranked Friday after them.
+    const ranks = busyRanks({ date: "2027-02-05", vehicles: 1000 }, [
+      ...run("2026-12-24", 8, 900),
+      ...run("2027-01-01", 35, 1000),
     ]);
+    expect(ranks).toEqual([
+      { place: 1, tied: true, of: 44, group: "days on record" },
+      { place: 1, tied: true, of: 36, group: "days in 2027" },
+      { place: 1, tied: true, of: 5, group: "days in February 2027" },
+      { place: 1, tied: true, of: 7, group: "Fridays" },
+    ]);
+  });
+
+  it("leaves out a narrower group of three days", () => {
+    const groups = busyRanks({ date: "2027-02-03", vehicles: 900 }, run("2027-01-01", 33)).map(
+      (r) => r.group,
+    );
+    expect(groups).toEqual(["days on record", "Wednesdays"]);
   });
 });
 
 describe("busyRanks by week", () => {
   it("ranks within the Monday to Sunday week, across a month end", () => {
-    const ranks = busyRanks({ date: "2027-02-02", vehicles: 900 }, [
-      { date: "2027-01-31", vehicles: 1200 },
-      { date: "2027-02-01", vehicles: 800 },
-      { date: "2027-02-08", vehicles: 1000 },
+    const ranks = busyRanks({ date: "2027-03-04", vehicles: 1100 }, [
+      ...run("2027-02-15", 14, 1200),
+      ...run("2027-03-01", 3, 1000),
     ]);
-    expect(ranks.at(-1)).toEqual({ place: 1, tied: false, of: 2, group: "days in the week" });
+    // The week starts on the 1st, so March so far holds the same days and speaks for both.
+    expect(ranks.at(-1)).toEqual({ place: 1, tied: false, of: 4, group: "days in March 2027" });
+    const across = busyRanks({ date: "2027-04-02", vehicles: 1100 }, run("2027-03-08", 25, 1200));
+    expect(across.at(-1)).toEqual({ place: 5, tied: false, of: 5, group: "days in the week" });
+  });
+});
+
+describe("periodStanding", () => {
+  /**
+   * Whole weeks from Mon 28 Dec 2026, the first on record, each busier than the last.
+   * @param n - How many weeks.
+   * @returns Their days.
+   */
+  const weeks = (n: number): DayTotal[] =>
+    Array.from({ length: n }, (_, i) =>
+      run(shiftDays("2026-12-28", i * 7), 7, 1000 + i * 10),
+    ).flat();
+
+  it("waits for four whole weeks", () => {
+    const early = run("2026-12-24", 4, 5000);
+    expect(periodStanding("week", "2026-12-28", [...early, ...weeks(3)])).toBeNull();
+    expect(periodStanding("week", "2027-01-18", [...early, ...weeks(4)])).toEqual({
+      rank: { place: 1, tied: false, of: 4, group: "weeks on record" },
+      perDay: 1030,
+    });
+  });
+
+  it("reads any day of the week as that week", () => {
+    expect(periodStanding("week", "2027-01-06", weeks(4))?.rank.place).toBe(3);
+  });
+
+  it("gives nothing for a week with a day missing", () => {
+    expect(
+      periodStanding("week", "2027-01-18", weeks(5).slice(0, -8).concat(weeks(5).slice(-7))),
+    ).toBeNull();
+    expect(periodStanding("week", "2026-12-21", weeks(5))).toBeNull();
+  });
+
+  it("waits for three whole months, leaving out the one records began in", () => {
+    /**
+     * The archive's first days, then 2027 so far.
+     * @param days - Days of 2027.
+     * @returns The totals.
+     */
+    const upTo = (days: number): DayTotal[] => [
+      ...run("2026-12-24", 8, 9000),
+      ...run("2027-01-01", days, 1000),
+    ];
+    expect(periodStanding("month", "2027-01", upTo(59))).toBeNull();
+    expect(periodStanding("month", "2027-01", upTo(90))).toEqual({
+      rank: { place: 1, tied: true, of: 3, group: "months on record" },
+      perDay: 1000,
+    });
+    expect(periodStanding("month", "2026-12", upTo(90))).toBeNull();
+  });
+
+  it("ranks by vehicles a day, so a short month is not marked down", () => {
+    const totals = [
+      ...run("2027-01-01", 31, 1000),
+      ...run("2027-02-01", 28, 1050),
+      ...run("2027-03-01", 31, 900),
+    ];
+    expect(periodStanding("month", "2027-02", totals)?.rank.place).toBe(1);
+  });
+});
+
+describe("canRankDay", () => {
+  it("opens on the seventh day for today, and a day later for a finished day", () => {
+    expect(canRankDay("2026-12-29", "2026-12-29")).toBe(false);
+    expect(canRankDay("2026-12-30", "2026-12-30")).toBe(true);
+    expect(canRankDay("2026-12-29", "2026-12-30")).toBe(false);
+    expect(canRankDay("2026-12-29", "2026-12-31")).toBe(true);
+  });
+});
+
+describe("canRankPeriod", () => {
+  it("opens for finished weeks once four whole ones have passed", () => {
+    expect(canRankPeriod("week", "2027-01-11", "2027-01-24")).toBe(false);
+    expect(canRankPeriod("week", "2027-01-18", "2027-01-25")).toBe(true);
+    expect(canRankPeriod("week", "2027-01-25", "2027-01-26")).toBe(false);
+    expect(canRankPeriod("week", "2026-12-24", "2027-02-26")).toBe(false);
+  });
+
+  it("opens for finished months once three whole ones have passed", () => {
+    expect(canRankPeriod("month", "2027-01", "2027-03-31")).toBe(false);
+    expect(canRankPeriod("month", "2027-01", "2027-04-01")).toBe(true);
+    expect(canRankPeriod("month", "2027-04", "2027-04-20")).toBe(false);
+    expect(canRankPeriod("month", "2026-12", "2027-04-20")).toBe(false);
   });
 });
 

@@ -68,10 +68,10 @@ export interface FleetSummaryProps {
    */
   cancelledHref?: string | null;
   /**
-   * The day's place among the busiest on record, still loading (verdict strip only). Omitted,
-   * or null, where the view is not one whole day over every area.
+   * The day, week or month's place among the busiest on record (verdict strip only). Omitted,
+   * or null, where too little is on record or the view is only part of its days or areas.
    */
-  busy?: Pick<BusyStatProps, "read" | "href"> | null;
+  busy?: Pick<BusyStatProps, "place" | "href"> | null;
 }
 
 const LABEL_CLASS = "at-eyebrow text-at-muted";
@@ -250,7 +250,7 @@ function VerdictPanel({
  * @param props.tripPunctualityNote - Why trip punctuality is left out, shown in its place.
  * @param props.soFar - "so far, to 12:02 pm" while the window runs (optional).
  * @param props.cancelledHref - The Cancellations page for the same window, linking that figure.
- * @param props.busy - The day's place among the busiest on record (verdict strip only).
+ * @param props.busy - The place among the busiest on record (verdict strip only).
  * @returns The KPI strip element.
  */
 export function FleetSummary({

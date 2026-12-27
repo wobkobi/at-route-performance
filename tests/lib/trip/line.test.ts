@@ -1,5 +1,6 @@
 // tests/lib/trip/line.test.ts
 import type { ScheduledStop } from "@/lib/data/trips";
+import { nzServiceDayRange } from "@/lib/time/service-day";
 import { buildTripLine, type TripLineInput } from "@/lib/trip/line";
 import type { TripStop } from "@/types/api";
 import { describe, expect, it } from "vitest";
@@ -48,6 +49,7 @@ function line(over: Partial<TripLineInput>): ReturnType<typeof buildTripLine> {
     stage: null,
     offRoute: [],
     live: false,
+    dayStart: null,
     ...over,
   });
 }
@@ -135,6 +137,44 @@ describe("buildTripLine", () => {
   it("greys the legs a live run has not reached yet", () => {
     const l = line({ recorded: [rec("A", 0), rec("B", 5)], live: true });
     expect(l.legs.map((g) => g.kind)).toEqual(["run", "ahead", "ahead", "ahead"]);
+  });
+
+  describe("on a loop", () => {
+    // A > B > C > B > A, timetabled 8:00 to 8:20 on 22 September.
+    const loop = ["A", "B", "C", "B", "A"].map((id, i) => ({
+      ...sched(id, i + 1),
+      departure_time: `08:${String(i * 5).padStart(2, "0")}:00`,
+    }));
+    const dayStart = nzServiceDayRange("2026-09-22").start;
+
+    it("leaves the later calls unrecorded until the vehicle reaches them", () => {
+      const l = line({
+        scheduled: loop,
+        recorded: [rec("A", 0), rec("B", 5)],
+        live: true,
+        dayStart,
+      });
+      expect(l.stops.map((s) => `${s.stop_id}:${s.state}`)).toEqual([
+        "A:recorded",
+        "B:recorded",
+        "C:unrecorded",
+        "B:unrecorded",
+        "A:unrecorded",
+      ]);
+      expect(l.stops[4]).toMatchObject({ recorded: null, departure_time: "08:20:00" });
+      expect(l.legs.map((g) => g.kind)).toEqual(["run", "ahead", "ahead", "ahead"]);
+    });
+
+    it("gives each call its own reading", () => {
+      const l = line({ scheduled: loop, recorded: [rec("A", 0), rec("A", 20)], dayStart });
+      expect(l.stops.map((s) => s.recorded?.scheduled_at ?? null)).toEqual([
+        rec("A", 0).scheduled_at,
+        null,
+        null,
+        null,
+        rec("A", 20).scheduled_at,
+      ]);
+    });
   });
 
   it("lists the recorded stops in their own order when there is no timetable", () => {

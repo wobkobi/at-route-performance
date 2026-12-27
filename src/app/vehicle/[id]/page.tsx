@@ -74,6 +74,7 @@ import {
   serviceDayLabel,
   type DateRange,
 } from "@/lib/time/service-day";
+import { callIndexOf, mapDots } from "@/lib/trip/calls";
 import { buildHref } from "@/lib/utils";
 import {
   liveRunHref,
@@ -442,22 +443,18 @@ async function liveRunMap(
     getTripScheduledStops(tripId),
     getTripShape(tripId),
   ]);
-  const served = new Map(
-    (timeline.status === "fulfilled" ? timeline.value.stops : []).map((s) => [s.stop_id, s]),
-  );
+  const served = timeline.status === "fulfilled" ? timeline.value.stops : [];
   const planned = scheduled.status === "fulfilled" ? scheduled.value : [];
   // Without a schedule, the stops already reached are all there is to draw.
-  const base = planned.length > 0 ? planned : [...served.values()];
-  const stops: MapStop[] = base.map((s) => ({
-    stop_id: s.stop_id,
-    name: s.name,
-    lat: s.lat,
-    lon: s.lon,
-    avg_delay_sec: served.get(s.stop_id)?.deviation_sec ?? null,
-    on_time_pct: null,
-  }));
+  const callOf = callIndexOf(planned, nzServiceDayRange(today).start);
+  const byCall = new Map(served.map((s) => [callOf(s), s]));
+  const calls =
+    planned.length > 0
+      ? planned.map((s, i) => ({ ...s, recorded: byCall.get(i) ?? null }))
+      : served.map((s) => ({ ...s, recorded: s }));
+  const stops = mapDots(calls);
   const road = shape.status === "fulfilled" ? shape.value : [];
-  const path = road.length > 1 ? road : stops.map((s): [number, number] => [s.lat, s.lon]);
+  const path = road.length > 1 ? road : calls.map((s): [number, number] => [s.lat, s.lon]);
   return stops.length === 0 && path.length < 2 ? null : { stops, path };
 }
 

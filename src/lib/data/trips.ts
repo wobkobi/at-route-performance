@@ -5,7 +5,7 @@ import { aggregateRows, dateWindow, toIso } from "@/lib/data/raw";
 import { DAY_REVALIDATE, LIVE_DAY_REVALIDATE, SIX_HOUR_REVALIDATE } from "@/lib/data/revalidate";
 import { routeIdsForSlug } from "@/lib/data/routes";
 import { readStoredTrip } from "@/lib/data/timetable";
-import { prisma } from "@/lib/db";
+import { prisma, readFallback } from "@/lib/db";
 import {
   isGhostDeviation,
   ownedLevelBests,
@@ -16,7 +16,7 @@ import {
   scoreLastStopStage,
 } from "@/lib/deviation";
 import { AtHttpError, fetchAll, getJson } from "@/lib/feed/at-static";
-import { unstable_cache } from "@/lib/mem-cache";
+import { sharedInFlight, unstable_cache } from "@/lib/mem-cache";
 import {
   type StationRow,
   stationId,
@@ -32,6 +32,7 @@ import {
   padScanRange,
   serviceDatesInRange,
 } from "@/lib/time/service-day";
+import { callIndexOf } from "@/lib/trip/calls";
 import type { PerTripStat, TripStop, TripTimeline } from "@/types/api";
 
 /** Parameters for {@link getRouteTripStats}. */
@@ -256,7 +257,7 @@ export async function getLatestTripDay(tripId: string): Promise<DateRange | null
 /**
  * A single trip run's stop-by-stop scheduled-vs-actual timeline, in stop order. A GTFS `tripId`
  * repeats every service day, so events are scoped to one day (the supplied `range`, or the trip's
- * latest) or different days' runs interleave. Consecutive events for the same stop are collapsed.
+ * latest) or different days' runs interleave. Events for the same call at a stop are collapsed.
  * Cached briefly.
  * @param tripId - The trip (run) to resolve.
  * @param routeId - The owning route (for the header).
@@ -268,7 +269,11 @@ export async function getTripTimeline(
   routeId: string,
   range?: DateRange,
 ): Promise<TripTimeline> {
-  const day = range ?? (await getLatestTripDay(tripId));
+  // Read outside the cached call, whose own nested reads skip the cache.
+  const [day, scheduled] = await Promise.all([
+    range ?? getLatestTripDay(tripId),
+    getTripScheduledStops(tripId).catch(readFallback<ScheduledStop[]>("timeline-schedule", [])),
+  ]);
   return cachedForRange(
     async (classified) => {
       const routeIds = await routeIdsForSlug(routeId);
@@ -313,19 +318,23 @@ export async function getTripTimeline(
 
       // AT re-reports a trip_id against a later vehicle cycle, so a stop can carry
       // both its real arrival and a "ghost" reading ~1h off - and the ghosts can
-      // even outnumber the real events. Collapse each station (and its platforms)
-      // to the event nearest its own schedule (the real run), then drop anything
+      // even outnumber the real events. Collapse each call at a station (and its
+      // platforms; a loop calls at one twice) to the event nearest its own schedule
+      // (the real run), then drop anything
       // sitting a vehicle cycle off the run's own level rather than showing it
       // wildly late. Same rule the nightly pass applies (see lib/deviation.ts),
       // reapplied here because a timeline can be read before that pass has run,
       // the level taken from the run owner's bests as there (see runOwner).
-      const bestByStop = new Map<string, TripStopRaw>();
+      const callOf = callIndexOf(scheduled, day?.start ?? null);
+      const bestByCall = new Map<string, TripStopRaw>();
       for (const r of res) {
         const id = stationId(r.stop_id, r.name, stationPartsOf(r));
-        const cur = bestByStop.get(id);
-        if (!cur || Math.abs(r.deviation_sec) < Math.abs(cur.deviation_sec)) bestByStop.set(id, r);
+        const call = callOf({ stop_id: id, scheduled_at: toIso(r.scheduled_at) });
+        const key = `${id}|${call ?? ""}`;
+        const cur = bestByCall.get(key);
+        if (!cur || Math.abs(r.deviation_sec) < Math.abs(cur.deviation_sec)) bestByCall.set(key, r);
       }
-      const chosen = [...bestByStop.values()].sort(
+      const chosen = [...bestByCall.values()].sort(
         (a, b) => +new Date(toIso(a.scheduled_at)) - +new Date(toIso(b.scheduled_at)),
       );
       const bests = chosen.map((r) => ({ deviationSec: r.deviation_sec, vehicleId: r.vehicle_id }));
@@ -358,7 +367,15 @@ export async function getTripTimeline(
         stops,
       };
     },
-    ["trip-timeline-v6", tripId, routeId, day?.start.toISOString() ?? "all"],
+    // Keyed on having the schedule, so a timeline built during an AT outage is not
+    // kept for a finished day once the schedule can be read.
+    [
+      "trip-timeline-v7",
+      tripId,
+      routeId,
+      day?.start.toISOString() ?? "all",
+      scheduled.length > 0 ? "calls" : "stops",
+    ],
     // The "all" variant follows the trip's latest day and stays short-lived.
     day ?? null,
     LIVE_DAY_REVALIDATE,
@@ -392,49 +409,52 @@ export async function getTripScheduledStops(tripId: string): Promise<ScheduledSt
     stop_sequence: number;
     departure_time?: string | null;
   }
-  return unstable_cache(
-    async () => {
-      const stored = await readStoredTrip(tripId);
-      const stoptimes: RawStopTime[] = stored
-        ? stored.map((c, i) => ({
-            stop_id: c.stopId,
-            stop_sequence: i + 1,
-            departure_time: c.departureTime,
-          }))
-        : await fetchAll<RawStopTime>(`/trips/${encodeURIComponent(tripId)}/stoptimes`);
-      if (stoptimes.length === 0) return [];
-      const ordered = stoptimes.slice().sort((a, b) => a.stop_sequence - b.stop_sequence);
-      const stopIds = ordered.map((s) => s.stop_id);
-      const stopDocs = await prisma.stop.findMany({
-        where: { id: { in: stopIds } },
-        select: {
-          id: true,
-          name: true,
-          lat: true,
-          lon: true,
-          parentStation: true,
-          platformCode: true,
-        },
-      });
-      const stopById = new Map(stopDocs.map((s) => [s.id, s]));
-      const out: ScheduledStop[] = [];
-      for (const st of ordered) {
-        const stop = stopById.get(st.stop_id);
-        if (!stop) continue;
-        out.push({
-          stop_id: stationId(stop.id, stop.name, stop),
-          name: stationName(stop.name, stop),
-          lat: stop.lat,
-          lon: stop.lon,
-          stop_sequence: st.stop_sequence,
-          departure_time: st.departure_time ?? null,
+  // Shared while running: a trip page's timeline and line both ask for it at once.
+  return sharedInFlight(`trip-scheduled-stops:${tripId}`, () =>
+    unstable_cache(
+      async () => {
+        const stored = await readStoredTrip(tripId);
+        const stoptimes: RawStopTime[] = stored
+          ? stored.map((c, i) => ({
+              stop_id: c.stopId,
+              stop_sequence: i + 1,
+              departure_time: c.departureTime,
+            }))
+          : await fetchAll<RawStopTime>(`/trips/${encodeURIComponent(tripId)}/stoptimes`);
+        if (stoptimes.length === 0) return [];
+        const ordered = stoptimes.slice().sort((a, b) => a.stop_sequence - b.stop_sequence);
+        const stopIds = ordered.map((s) => s.stop_id);
+        const stopDocs = await prisma.stop.findMany({
+          where: { id: { in: stopIds } },
+          select: {
+            id: true,
+            name: true,
+            lat: true,
+            lon: true,
+            parentStation: true,
+            platformCode: true,
+          },
         });
-      }
-      return out;
-    },
-    ["trip-scheduled-stops-v2", tripId],
-    { revalidate: DAY_REVALIDATE },
-  )();
+        const stopById = new Map(stopDocs.map((s) => [s.id, s]));
+        const out: ScheduledStop[] = [];
+        for (const st of ordered) {
+          const stop = stopById.get(st.stop_id);
+          if (!stop) continue;
+          out.push({
+            stop_id: stationId(stop.id, stop.name, stop),
+            name: stationName(stop.name, stop),
+            lat: stop.lat,
+            lon: stop.lon,
+            stop_sequence: st.stop_sequence,
+            departure_time: st.departure_time ?? null,
+          });
+        }
+        return out;
+      },
+      ["trip-scheduled-stops-v2", tripId],
+      { revalidate: DAY_REVALIDATE },
+    )(),
+  );
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   unclassifiedRunLevelStages,
 } from "@/lib/deviation";
 import { type Mode, modeOrBus } from "@/lib/mode";
+import { pickWorst } from "@/lib/page/shame";
 import { type SchoolFilter } from "@/lib/school-bus";
 import {
   type DateRange,
@@ -67,13 +68,58 @@ export const MIN_ROUTE_EVENTS_HOUR = 30;
  */
 export const MIN_ROUTE_TRIPS_HOUR = 3;
 
+/** Clock hours when only night buses run, about once an hour each. */
+const NIGHT_HOURS: readonly number[] = [1, 2, 3];
+
+/** Fewest arrivals a route needs overnight: most of one night bus's run, not a few stray stops. */
+export const MIN_ROUTE_EVENTS_NIGHT = 10;
+
+/** Fewest runs a route needs overnight, where one an hour is the whole service. */
+export const MIN_ROUTE_TRIPS_NIGHT = 1;
+
+/**
+ * Whether every hour is one where only night buses run.
+ * @param hours - Auckland clock hours.
+ * @returns True when all of them are overnight, false for none at all.
+ */
+export function isNightOnly(hours: readonly number[]): boolean {
+  return hours.length > 0 && hours.every((h) => NIGHT_HOURS.includes(h));
+}
+
+/** The smallest sample a route is ranked on. */
+export interface RouteMinimum {
+  events: number;
+  trips: number;
+}
+
+/**
+ * The sample a route needs to be ranked over some hours. Hours that take in any of the day keep
+ * the daytime minimum, so one night trip is not ranked against a day's worth.
+ * @param hours - Auckland clock hours.
+ * @returns The minimum arrivals and trips.
+ */
+export function routeHourMinimum(hours: readonly number[]): RouteMinimum {
+  return isNightOnly(hours)
+    ? { events: MIN_ROUTE_EVENTS_NIGHT, trips: MIN_ROUTE_TRIPS_NIGHT }
+    : { events: MIN_ROUTE_EVENTS_HOUR, trips: MIN_ROUTE_TRIPS_HOUR };
+}
+
+/**
+ * The bucket filter for a minimum.
+ * @param min - The minimum.
+ * @returns The `$match` conditions.
+ */
+function meets(min: RouteMinimum): Record<string, unknown> {
+  return { events: { $gte: min.events }, runs: { $gte: min.trips } };
+}
+
 /**
  * Build the shared route-shame pipeline prefix. Groups by `(routeId, tripId)` first so the bucket key
  * comes from each trip's START time, not each stop's hour, which would create spurious late-night
  * slots on overnight trips.
  *
  * Pipeline: match range > group by trip > add `groupKey` from trip start > group by (routeId, key)
- * > enforce min-events and min-runs > join Route > mode/school filters. The caller appends the "pick
+ * > drop buckets under the minimum > join Route > mode/school filters. The caller appends the "pick
  * worst per key" group and projection.
  * @param range - The window to query.
  * @param mode - Route mode filter (null = all).
@@ -82,6 +128,7 @@ export const MIN_ROUTE_TRIPS_HOUR = 3;
  * @param groupKey - Name of the field computed by `addFieldsStage`.
  * @param addFieldsStage - `$addFields` stage computing `groupKey` from the grouped run.
  * @param tripHours - Keep only runs starting in these Auckland clock hours; null keeps every run.
+ * @param floor - Which buckets are kept, by default those meeting the daytime minimum.
  * @returns The partial pipeline array.
  */
 function routeShamePipelineBase(
@@ -92,6 +139,7 @@ function routeShamePipelineBase(
   groupKey: string,
   addFieldsStage: Record<string, unknown>,
   tripHours: number[] | null = null,
+  floor: Record<string, unknown> = meets(routeHourMinimum(tripHours ?? [])),
 ): object[] {
   const pipeline: object[] = [
     {
@@ -137,7 +185,7 @@ function routeShamePipelineBase(
         avg_delay_sec: { $avg: "$avg_delay_sec" },
       },
     },
-    { $match: { events: { $gte: MIN_ROUTE_EVENTS_HOUR }, runs: { $gte: MIN_ROUTE_TRIPS_HOUR } } },
+    { $match: floor },
     { $lookup: { from: "Route", localField: "_id.routeId", foreignField: "_id", as: "route" } },
     { $unwind: { path: "$route", preserveNullAndEmptyArrays: true } },
   ];
@@ -156,6 +204,7 @@ interface ShameRouteRaw {
   mode: Mode | null;
   colour: string | null;
   events: number;
+  trips: number;
   avg_abs_delay_sec: number;
   avg_delay_sec: number;
 }
@@ -181,11 +230,29 @@ export async function getRouteBoardOfDay(
   const { mode = null, schools = "exclude" } = filter;
   return cachedForRange(
     async (classified) => {
-      const pipeline = routeShamePipelineBase(range, mode, schools, classified, "hour", {
-        hour: { $hour: { date: "$trip_start", timezone: NZ_TZ } },
-      });
+      // Overnight buckets come through whatever their sample, so an hour where only a thin one
+      // ran can say so; they sort behind any that meets the minimum.
+      const night = { "_id.hour": { $in: NIGHT_HOURS } };
+      const nightMin = routeHourMinimum(NIGHT_HOURS);
+      const pipeline = routeShamePipelineBase(
+        range,
+        mode,
+        schools,
+        classified,
+        "hour",
+        { hour: { $hour: { date: "$trip_start", timezone: NZ_TZ } } },
+        null,
+        { $or: [night, meets(routeHourMinimum([]))] },
+      );
       pipeline.push(
-        { $sort: { avg_abs_delay_sec: -1 } },
+        {
+          $set: {
+            thin: {
+              $or: [{ $lt: ["$events", nightMin.events] }, { $lt: ["$runs", nightMin.trips] }],
+            },
+          },
+        },
+        { $sort: { thin: 1, avg_abs_delay_sec: -1 } },
         {
           $group: {
             _id: "$_id.hour",
@@ -195,6 +262,8 @@ export async function getRouteBoardOfDay(
             mode: { $first: "$route.mode" },
             colour: { $first: "$route.colour" },
             events: { $first: "$events" },
+            trips: { $first: "$runs" },
+            thin: { $first: "$thin" },
             avg_abs_delay_sec: { $first: "$avg_abs_delay_sec" },
             avg_delay_sec: { $first: "$avg_delay_sec" },
           },
@@ -209,14 +278,17 @@ export async function getRouteBoardOfDay(
             mode: 1,
             colour: 1,
             events: 1,
+            trips: 1,
+            thin: 1,
             avg_abs_delay_sec: { $round: ["$avg_abs_delay_sec", 1] },
             avg_delay_sec: { $round: ["$avg_delay_sec", 1] },
           },
         },
       );
-      const res = await aggregateRows<ShameRouteRaw>("ArrivalEvent", pipeline);
+      const res = await aggregateRows<ShameRouteRaw & { thin: boolean }>("ArrivalEvent", pipeline);
 
-      const hours: ShameRouteRow[] = res.map((r) => ({
+      const ranked = res.filter((r) => !r.thin);
+      const hours: ShameRouteRow[] = ranked.map((r) => ({
         hour: r.hour,
         routeId: r.routeId,
         shortName: r.shortName ?? null,
@@ -224,6 +296,8 @@ export async function getRouteBoardOfDay(
         mode: modeOrBus(r.mode),
         colour: r.colour ?? null,
         events: r.events,
+        trips: r.trips,
+        night: isNightOnly([r.hour]),
         avg_abs_delay_sec: r.avg_abs_delay_sec,
         avg_delay_sec: r.avg_delay_sec,
       }));
@@ -232,14 +306,11 @@ export async function getRouteBoardOfDay(
         (a, b) =>
           ((a.hour + 24 - SERVICE_START_HOUR) % 24) - ((b.hour + 24 - SERVICE_START_HOUR) % 24),
       );
-      const worst = hours.reduce<ShameRouteRow | null>(
-        (w, h) => (w == null || h.avg_abs_delay_sec > w.avg_abs_delay_sec ? h : w),
-        null,
-      );
-      return { worst, hours };
+      const thinNightHours = res.filter((r) => r.thin).map((r) => r.hour);
+      return { worst: pickWorst(hours), hours, thinNightHours };
     },
     [
-      "shame-route-of-day-v4",
+      "shame-route-of-day-v5",
       range.start.toISOString(),
       range.end.toISOString(),
       mode ?? "all",
@@ -253,9 +324,8 @@ export async function getRouteBoardOfDay(
 /**
  * Every route in part of the day, worst first: the list a route board's hour
  * opens on. A route's figures pool every run starting in those hours, and it
- * qualifies on the hourly board's floor of {@link MIN_ROUTE_EVENTS_HOUR}
- * arrivals, so the top row of a single hour is the route the hourly board names
- * for it. Ranked with one bounded `$topN`, as the trips list is.
+ * qualifies on the hourly board's own minimum ({@link routeHourMinimum}), so the
+ * top row of a single hour is the route the hourly board names for it. Ranked with one bounded `$topN`, as the trips list is.
  * @param range - The service-day window.
  * @param filter - Mode/school filters.
  * @param hours - The part of the day, as Auckland clock hours.
@@ -297,6 +367,7 @@ export async function getRouteBoardInHours(
                 mode: "$route.mode",
                 colour: "$route.colour",
                 events: "$events",
+                trips: "$runs",
                 avg_abs_delay_sec: { $round: ["$avg_abs_delay_sec", 1] },
                 avg_delay_sec: { $round: ["$avg_delay_sec", 1] },
               },
@@ -319,13 +390,15 @@ export async function getRouteBoardInHours(
           mode: modeOrBus(r.mode),
           colour: r.colour ?? null,
           events: r.events,
+          trips: r.trips,
+          night: isNightOnly(hourSet),
           avg_abs_delay_sec: r.avg_abs_delay_sec,
           avg_delay_sec: r.avg_delay_sec,
         })),
       };
     },
     [
-      "shame-routes-in-hours-v2",
+      "shame-routes-in-hours-v3",
       `top${SHAME_RANKED_LIMIT}`,
       range.start.toISOString(),
       range.end.toISOString(),
@@ -430,7 +503,7 @@ async function worstRoutesForRange(
       },
     },
   );
-  const res = await aggregateRows<Omit<ShameRouteRaw, "hour"> & { _id: string }>(
+  const res = await aggregateRows<Omit<ShameRouteRaw, "hour" | "trips"> & { _id: string }>(
     "ArrivalEvent",
     pipeline,
   );

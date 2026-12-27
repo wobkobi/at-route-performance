@@ -117,6 +117,10 @@ export interface ShameRouteRow extends RouteDisplay {
   date?: string;
   /** Arrival events observed for this route in the window. */
   events: number;
+  /** Trips behind those arrivals; absent in week-view entries. */
+  trips?: number;
+  /** Ranked on the lower overnight minimum, so it never takes the day's worst. */
+  night?: boolean;
   /** Average absolute deviation. */
   avg_abs_delay_sec: number;
   /** Signed average deviation (negative early, positive late). */
@@ -128,6 +132,8 @@ export interface ShameRouteOfDay {
   worst: ShameRouteRow | null;
   /** Worst route per hour with data, ordered earliest hour first. */
   hours: ShameRouteRow[];
+  /** Overnight hours where trips ran but no route met even the overnight minimum. */
+  thinNightHours: number[];
 }
 
 /** The week's worst route per service day, for the Route Shame week board. */
