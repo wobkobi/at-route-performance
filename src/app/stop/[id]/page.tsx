@@ -611,6 +611,7 @@ async function StopLocation({
             on_time_pct: summary?.on_time_pct ?? null,
             avg_abs_delay_sec: summary?.avg_abs_delay_sec ?? null,
             events: summary?.events,
+            mode,
             routes,
           },
           ...nearby.map((s) => ({
@@ -622,6 +623,7 @@ async function StopLocation({
             on_time_pct: figures[s.id]?.on_time_pct ?? null,
             avg_abs_delay_sec: figures[s.id]?.avg_abs_delay_sec ?? null,
             events: figures[s.id]?.events,
+            mode: s.mode,
             routes: s.routes,
           })),
         ]}

@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.78.8] - 2026-12-27
+
+### Fixed
+
+- Ferry stops on a stop page's map are now coloured by the ferry limits, which allow 5 minutes
+  early. They used the bus limits, so a pier could look early there and on time elsewhere.
+
 ## [2.78.7] - 2026-12-27
 
 ### Fixed

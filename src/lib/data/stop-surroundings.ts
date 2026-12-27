@@ -10,6 +10,7 @@ import { realDeviationMatchFor, scoreLastStopStage } from "@/lib/deviation";
 import { M_PER_DEG } from "@/lib/geo/distance";
 import { laneRuns } from "@/lib/map/shared-roads";
 import { unstable_cache } from "@/lib/mem-cache";
+import type { Mode } from "@/lib/mode";
 import { onTimePerEventSum } from "@/lib/on-time";
 import { stopMapColour } from "@/lib/route/colour";
 import { compareRouteNumbers, routeSlug } from "@/lib/route/slug";
@@ -33,6 +34,8 @@ const LINE_TOLERANCE_M = 2;
 export interface NearbyStopInfo extends NearbyStop {
   /** The routes calling there, in number order. */
   routes: string[];
+  /** Ferry for a pier only ferries use, which has wider on-time limits; bus otherwise. */
+  mode: Mode;
 }
 
 /** What the stop page's map draws around the stop. */
@@ -201,19 +204,21 @@ export async function getStopSurroundings(
             .filter((p) => `${STATION_PREFIX}${p.parentStation}` === s.id)
             .map((p) => p.id);
           const ids = members.length > 0 ? members : s.stopIds;
+          const calling = patterns
+            .filter((p) => p.variants.some((v) => v.stopIds.some((id) => ids.includes(id))))
+            .map((p) => p.id);
+          const ferries =
+            calling.length > 0 && calling.every((r) => directory.get(r)?.mode === "FERRY");
           return {
             ...s,
             stopIds: ids,
-            routes: namesOf(
-              patterns
-                .filter((p) => p.variants.some((v) => v.stopIds.some((id) => ids.includes(id))))
-                .map((p) => p.id),
-            ),
+            routes: namesOf(calling),
+            mode: ferries ? "FERRY" : "BUS",
           };
         }),
       };
     },
-    ["stop-surroundings-v9", id],
+    ["stop-surroundings-v10", id],
     { revalidate: DAY_REVALIDATE },
   )();
 }

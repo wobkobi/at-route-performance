@@ -62,7 +62,7 @@ export function drawStopLayer(
         ? {
             radius: home ? 9 : 6,
             color: colours.ink,
-            fillColor: hasData ? delayColour(s.avg_delay_sec, mode) : colours.surface,
+            fillColor: hasData ? delayColour(s.avg_delay_sec, s.mode ?? mode) : colours.surface,
             fillOpacity: 1,
             weight: home ? 3 : 2,
           }

@@ -17,6 +17,7 @@ import { prisma } from "@/lib/db";
 import { offsetPath } from "@/lib/map/route-geo";
 import { uncoveredStretches } from "@/lib/map/straight-hops";
 import { memCache, unstable_cache } from "@/lib/mem-cache";
+import type { Mode } from "@/lib/mode";
 import { getRoutePattern } from "@/lib/route/pattern";
 import { normaliseHeadsign, stationId, stationName } from "@/lib/stop/station";
 import { DATA_START_DAY } from "@/lib/time/data-start";
@@ -103,6 +104,8 @@ export interface MapStop {
   on_time_pct: number | null;
   /** Average absolute deviation (off-by); when set, the popup shows it too. */
   avg_abs_delay_sec?: number | null;
+  /** The stop's own mode, for its on-time limits on a map that mixes modes. */
+  mode?: Mode;
   /** The routes calling there, for the popup on a stop's own page. */
   routes?: string[];
   /** Arrivals recorded there, for the same popup. */
