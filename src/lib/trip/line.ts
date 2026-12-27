@@ -5,6 +5,7 @@
 // placement rules are tested without a page.
 import { pushTo } from "@/lib/collections";
 import type { ScheduledStop } from "@/lib/data/trips";
+import { callIndexOf } from "@/lib/trip/calls";
 import type { CancellationStage } from "@/lib/trip/cancellation";
 import type { TripStop } from "@/types/api";
 
@@ -64,6 +65,8 @@ export interface TripLineInput {
   offRoute: readonly number[];
   /** Whether the run is on today's service day and may still be moving. */
   live: boolean;
+  /** The run's service-day start, to tell apart two calls at one stop; null when unknown. */
+  dayStart: Date | null;
 }
 
 /**
@@ -75,9 +78,15 @@ export interface TripLineInput {
  * @returns The stops, the legs of the path and the bypassed stretches.
  */
 export function buildTripLine(input: TripLineInput): TripLine {
-  const { scheduled, recorded, stage, offRoute, live } = input;
-  const byId = new Map(recorded.map((s) => [s.stop_id, s]));
-  const listed = new Set(scheduled.map((s) => s.stop_id));
+  const { scheduled, recorded, stage, offRoute, live, dayStart } = input;
+  const callOf = callIndexOf(scheduled, dayStart);
+  const byCall = new Map<number, TripStop>();
+  const unlisted: TripStop[] = [];
+  for (const s of recorded) {
+    const call = callOf(s);
+    if (call === null) unlisted.push(s);
+    else byCall.set(call, s);
+  }
   /**
    * An arrival's scheduled instant, the order stops are placed in.
    * @param s - The arrival.
@@ -85,7 +94,7 @@ export function buildTripLine(input: TripLineInput): TripLine {
    */
   const at = (s: TripStop): number => Date.parse(s.scheduled_at);
 
-  const timetabled = scheduled.map((s) => ({ s, rec: byId.get(s.stop_id) ?? null }));
+  const timetabled = scheduled.map((s, i) => ({ s, rec: byCall.get(i) ?? null }));
   const recordedIdx = timetabled.flatMap((t, i) => (t.rec ? [i] : []));
   const lastRec = recordedIdx.at(-1) ?? -1;
   const notServedFrom =
@@ -146,7 +155,7 @@ export function buildTripLine(input: TripLineInput): TripLine {
 
   // Each off-timetable stop is keyed to the timetabled index it follows (-1: before all).
   const after = new Map<number, TripStop[]>();
-  const extras = recorded.filter((s) => !listed.has(s.stop_id)).sort((a, b) => at(a) - at(b));
+  const extras = unlisted.sort((a, b) => at(a) - at(b));
   for (const x of extras) {
     let slot = -1;
     for (const i of recordedIdx) if (at(timetabled[i]!.rec!) <= at(x)) slot = i;

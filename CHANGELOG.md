@@ -32,6 +32,16 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.81.2] - 2026-12-28
+
+### Fixed
+
+- **Trips that visit a stop twice show the right time at each visit.** Some trips start and end at
+  the same stop, such as the AirportLink from Manukau Bus Station. The trip page matched arrivals to
+  stops by name alone, so the last stop could show the time the bus left the first one, and a
+  finished trip lost one of the two times. Each arrival now goes with the visit it was closest to in
+  the timetable. The maps on the trip and vehicle pages use the same matching.
+
 ## [2.81.1] - 2026-12-27
 
 ### Fixed

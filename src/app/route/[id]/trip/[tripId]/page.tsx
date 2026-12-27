@@ -39,7 +39,7 @@ import { modeOrBus, modeWord } from "@/lib/mode";
 import { cardPath, pageMetadata, parseTripCard } from "@/lib/og";
 import { routeHref, stopHref, tripHref, vehicleHref } from "@/lib/page/hrefs";
 import { routeDisplayName, routeSlug } from "@/lib/route/slug";
-import { buildRouteView, type MapStop } from "@/lib/route/view";
+import { buildRouteView } from "@/lib/route/view";
 import { isSchoolBus } from "@/lib/school-bus";
 import { getFleet, type FleetVehicle } from "@/lib/store/fleet";
 import { dayLinkParam } from "@/lib/time/day-url";
@@ -56,6 +56,7 @@ import {
   serviceDayLabel,
 } from "@/lib/time/service-day";
 import { tripBoardView } from "@/lib/trip/board";
+import { mapDots } from "@/lib/trip/calls";
 import { arrivedBeforeFlag, cancellationStage } from "@/lib/trip/cancellation";
 import { boundFor } from "@/lib/trip/departure-label";
 import { buildTripLine } from "@/lib/trip/line";
@@ -216,17 +217,11 @@ export default async function TripPage({
     stage,
     offRoute: detour?.sightings.map((s) => Date.parse(s.at)) ?? [],
     live: isLiveRun,
+    dayStart: day?.start ?? null,
   });
 
   // Map shows all stops: recorded ones coloured by deviation, the rest neutral.
-  const tripMapStops: MapStop[] = line.stops.map((s) => ({
-    stop_id: s.stop_id,
-    name: s.name,
-    lat: s.lat,
-    lon: s.lon,
-    avg_delay_sec: s.recorded?.deviation_sec ?? null,
-    on_time_pct: null,
-  }));
+  const tripMapStops = mapDots(line.stops);
   // The trip's own GTFS shape follows the road; joining the stops is the fallback
   // for a trip AT no longer publishes or a shape not yet ingested.
   const tripPath: Array<[number, number]> =
