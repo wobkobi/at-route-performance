@@ -3,7 +3,7 @@
 import { cachedForDay, scheduledAtWindow } from "@/lib/data/cache";
 import { aggregateRows } from "@/lib/data/raw";
 import { getRouteModeMap } from "@/lib/data/routes";
-import { withScanSlot } from "@/lib/data/scan-gate";
+import { promoteScan, type ScanPriority, withScanSlot } from "@/lib/data/scan-gate";
 import { type ShameFilter, worstStopRouteIds } from "@/lib/data/shame-filter";
 import { prisma } from "@/lib/db";
 import {
@@ -18,7 +18,7 @@ import {
   nzServiceDayString,
   serviceDatesInRange,
 } from "@/lib/time/service-day";
-import { type DayBusyness, summariseDay, type TripSpan } from "@/lib/vehicle/concurrency";
+import { type CountedDay, summariseDay, type TripSpan } from "@/lib/vehicle/concurrency";
 import type { VehicleRunRow } from "@/lib/vehicle/detail";
 import { mergeVehicleDays, type VehicleDayRow, type VehicleTotal } from "@/lib/vehicle/rank";
 
@@ -144,21 +144,28 @@ export async function getVehicleWorkByDay(
  * How busy one service day was: vehicles, trips and how many were out at once, hour by
  * hour. It reads the same arrivals as {@link getVehicleWork}, so the two count the same
  * vehicles. Until the nightly pass has checked a day, `getVehicleCounts` can count a few more,
- * since it keeps vehicles whose only readings sit far off their run. This read keeps its own scan and entry: a change to that read's callback would drop
- * every past day it has cached. Only the folded day is cached, not its thousands of trips.
+ * since it keeps vehicles whose only readings sit far off their run. This read keeps its own
+ * scan and entry: a change to that read's callback would drop every past day it has cached.
+ * Only the folded day is cached, not its thousands of trips. A stale entry is served while a
+ * new one is read, so today's count can be hours old: judge it by its own `asOf`, not the clock.
  * @param date - Service date (`YYYY-MM-DD`).
  * @param filter - Mode/school filters, as the boards take them.
  * @param filter.mode - Restrict to this mode; null for every mode.
  * @param filter.schools - Which school services count (default leave them out).
  * @param revalidate - TTL for the live day, in seconds.
+ * @param priority - The scan's queue when every slot is busy: front for a day the page shows.
  * @returns The day's activity.
  */
 export function getDayBusyness(
   date: string,
   { mode = null, schools = "exclude" }: ShameFilter,
   revalidate: number,
-): Promise<DayBusyness> {
-  const key = ["day-activity-v2", date, mode ?? "all", schools];
+  priority: ScanPriority = "front",
+): Promise<CountedDay> {
+  const key = ["day-activity-v3", date, mode ?? "all", schools];
+  const flatKey = key.join(":");
+  // The ranking may already have queued this day's scan at the back.
+  if (priority === "front") promoteScan(flatKey);
   return cachedForDay(
     async (classified) => {
       const range = nzServiceDayRange(date);
@@ -166,6 +173,7 @@ export function getDayBusyness(
         worstStopRouteIds(mode, schools),
         getRouteModeMap(),
       ]);
+      const asOf = Date.now();
       const match: Record<string, unknown> = {
         scheduledAt: scheduledAtWindow(range),
         ...realDeviationMatchFor(classified, { departures: true }),
@@ -188,7 +196,7 @@ export function getDayBusyness(
           },
         ],
       });
-      const spans = await withScanSlot(key.join(":"), "front", () =>
+      const spans = await withScanSlot(flatKey, priority, () =>
         aggregateRows<TripSpan>("ArrivalEvent", [
           { $match: match },
           ...unclassifiedRunLevelStages(classified, ["vehicleId", "actualAt"]),
@@ -212,11 +220,8 @@ export function getDayBusyness(
           },
         ]),
       );
-      return summariseDay(
-        spans,
-        modeOf,
-        Math.round((range.end.getTime() - range.start.getTime()) / 60_000),
-      );
+      const dayMinutes = Math.round((range.end.getTime() - range.start.getTime()) / 60_000);
+      return { ...summariseDay(spans, modeOf, dayMinutes), asOf };
     },
     key,
     date,

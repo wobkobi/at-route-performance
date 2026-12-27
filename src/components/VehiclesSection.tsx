@@ -24,7 +24,7 @@ import { nzServiceDayRange, serviceDayLabel, type DateRange } from "@/lib/time/s
 import { hourRangeClock, type HourRange } from "@/lib/time/time-of-day";
 import { buildHref, settleWithin } from "@/lib/utils";
 import type { DayTotal } from "@/lib/vehicle/busy-rank";
-import type { DayBusyness } from "@/lib/vehicle/concurrency";
+import type { CountedDay, DayBusyness } from "@/lib/vehicle/concurrency";
 import type { VehicleCounts } from "@/lib/vehicle/counts";
 import Link from "next/link";
 import { after } from "next/server";
@@ -135,7 +135,7 @@ export interface BusyDay {
 
 /** What a day's ranking is made from, as running reads; null when one failed. */
 export interface BusyReads {
-  busy: Promise<DayBusyness | null>;
+  busy: Promise<CountedDay | null>;
   totals: Promise<DayTotal[] | null>;
   standing: Promise<BusyStanding | null>;
 }

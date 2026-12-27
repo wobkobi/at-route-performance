@@ -12,6 +12,7 @@ import { STILL_COUNTING, VEHICLE_COUNT_WAIT_MS } from "@/components/VehiclesSect
 import { getCancelledCount, getDayBusyness, getVehicleCounts, TODAY_REVALIDATE } from "@/lib/data";
 import { readFallback } from "@/lib/db";
 import { barPct, formatCount, UNKNOWN_VALUE } from "@/lib/format";
+import { hoverTip, TIP_ANCHOR, type Tip } from "@/lib/hover-tip";
 import type { Mode } from "@/lib/mode";
 import { windowPhrase, type RangeNav } from "@/lib/page/range";
 import { schoolFilterParam, type SchoolFilter } from "@/lib/school-bus";
@@ -36,6 +37,8 @@ interface WeekDay {
   date: string;
   /** Null when the day's count failed or did not finish in time. */
   busy: DayBusyness | null;
+  /** Whether the count failed, rather than ran out of time. */
+  failed: boolean;
   cancelled: number | null;
 }
 
@@ -75,7 +78,9 @@ export async function BusyWeek({
   const filters = { mode: mode ?? undefined, school: schoolFilterParam(schools) };
   const dates = serviceDatesInRange(range).filter((d) => d >= DATA_START_DAY && d <= today);
   const busyReads = dates.map((date) =>
-    getDayBusyness(date, filter, TODAY_REVALIDATE).catch(readFallback("day-busyness", null)),
+    getDayBusyness(date, filter, TODAY_REVALIDATE).catch(
+      readFallback("day-busyness", "failed" as const),
+    ),
   );
   const totalRead = getVehicleCounts(range, filter, TODAY_REVALIDATE).catch(
     readFallback("getVehicleCounts", null),
@@ -84,7 +89,7 @@ export async function BusyWeek({
   const [days, total] = await Promise.all([
     Promise.all(
       dates.map(async (date, i): Promise<WeekDay> => {
-        const [busy, cancelled] = await Promise.all([
+        const [read, cancelled] = await Promise.all([
           settleWithin(busyReads[i] ?? Promise.resolve(null), VEHICLE_COUNT_WAIT_MS),
           settleWithin(
             getCancelledCount(nzServiceDayRange(date), filter, TODAY_REVALIDATE).catch(
@@ -93,14 +98,22 @@ export async function BusyWeek({
             VEHICLE_COUNT_WAIT_MS,
           ),
         ]);
-        return { date, busy, cancelled };
+        const failed = read === "failed";
+        return { date, busy: failed ? null : read, failed, cancelled };
       }),
     ),
     settleWithin(totalRead, VEHICLE_COUNT_WAIT_MS),
   ]);
 
   const counted = days.flatMap((d) => (d.busy ? [{ date: d.date, busy: d.busy }] : []));
-  if (days.length > 0 && counted.length === 0) return <EmptyState>{STILL_COUNTING}</EmptyState>;
+  const failed = days.some((d) => d.failed);
+  if (days.length > 0 && counted.length === 0) {
+    return (
+      <EmptyState>
+        {failed ? "The figures could not be read just now. Try again in a minute." : STILL_COUNTING}
+      </EmptyState>
+    );
+  }
   if (counted.length === days.length && counted.every((d) => d.busy.vehicles === 0)) {
     return (
       <NoRecords range={range} nav={nav} todayHref={buildHref("/busy", filters)}>
@@ -223,12 +236,43 @@ export async function BusyWeek({
         </DataTable>
         {!complete && (
           <p className="text-sm text-at-muted">
-            Some days are still being counted. They show on a later visit.
+            {failed
+              ? "Some days could not be read just now. Try again in a minute."
+              : "Some days are still being counted. They show on a later visit."}
           </p>
         )}
       </section>
     </div>
   );
+}
+
+/**
+ * A day's hover card: the figures its row in the table holds.
+ * @param day - The day.
+ * @param today - Today's service date.
+ * @returns The card.
+ */
+function dayTip(day: WeekDay, today: string): Tip {
+  const { date, busy, failed, cancelled } = day;
+  const title = `${serviceDayLabel(date)}${date === today ? ", so far" : ""}`;
+  if (!busy) return { title, note: failed ? "Could not be read just now" : "Still counting" };
+  return {
+    title,
+    rows: [
+      {
+        label: "Vehicles that ran",
+        value: formatCount(busy.vehicles),
+        swatch: "border border-at-shore bg-at-shore-pale",
+      },
+      ...(busy.peak
+        ? [{ label: "Most at once", value: formatCount(busy.peak.count), swatch: "bg-at-shore" }]
+        : []),
+      { label: "Trips", value: formatCount(busy.trips) },
+      ...(cancelled === null
+        ? []
+        : [{ label: "Flagged cancelled", value: formatCount(cancelled) }]),
+    ],
+  };
 }
 
 /**
@@ -267,35 +311,42 @@ function WeekChart({
         ]}
       />
       <div className="flex gap-1 sm:gap-3">
-        {days.map(({ date, busy }) => (
-          <div key={date} className="min-w-0 flex-1 text-center">
-            <div className="flex h-48 flex-col justify-end border-b border-at-border sm:h-56">
-              <span className="text-xs text-at-ink tabular-nums">
-                {busy ? formatCount(busy.vehicles) : UNKNOWN_VALUE}
-              </span>
-              {busy && busy.vehicles > 0 && (
-                // 90%, so the tallest column leaves room for its own label.
-                <Link
-                  href={hrefFor(date)}
-                  tabIndex={-1}
-                  className="flex w-full items-end border border-b-0 border-at-shore bg-at-shore-pale hover:opacity-80"
-                  style={{ height: `${barPct((busy.vehicles / most) * 90, 1)}%` }}
-                >
-                  {busy.peak && (
-                    <span
-                      className="block w-full bg-at-shore"
-                      style={{ height: `${(busy.peak.count / busy.vehicles) * 100}%` }}
-                    />
-                  )}
-                </Link>
-              )}
+        {days.map((day) => {
+          const { date, busy } = day;
+          return (
+            <div
+              key={date}
+              className="min-w-0 flex-1 text-center"
+              {...hoverTip(dayTip(day, today))}
+            >
+              <div className="flex h-48 flex-col justify-end border-b border-at-border sm:h-56">
+                <span {...TIP_ANCHOR} className="text-xs text-at-ink tabular-nums">
+                  {busy ? formatCount(busy.vehicles) : UNKNOWN_VALUE}
+                </span>
+                {busy && busy.vehicles > 0 && (
+                  // 90%, so the tallest column leaves room for its own label.
+                  <Link
+                    href={hrefFor(date)}
+                    tabIndex={-1}
+                    className="flex w-full items-end border border-b-0 border-at-shore bg-at-shore-pale hover:opacity-80"
+                    style={{ height: `${barPct((busy.vehicles / most) * 90, 1)}%` }}
+                  >
+                    {busy.peak && (
+                      <span
+                        className="block w-full bg-at-shore"
+                        style={{ height: `${(busy.peak.count / busy.vehicles) * 100}%` }}
+                      />
+                    )}
+                  </Link>
+                )}
+              </div>
+              <p className="mt-1 text-xs leading-tight text-at-muted">
+                {weekdayShort(date)} {Number(date.slice(8))}
+                {date === today && <span className="block">so far</span>}
+              </p>
             </div>
-            <p className="mt-1 text-xs leading-tight text-at-muted">
-              {weekdayShort(date)} {Number(date.slice(8))}
-              {date === today && <span className="block">so far</span>}
-            </p>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </Panel>
   );

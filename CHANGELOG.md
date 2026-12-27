@@ -32,6 +32,25 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.80.0] - 2026-12-27
+
+### Added
+
+- Pointing at a bar on a chart now opens a small card with a heading and lined-up figures, in place
+  of the browser's plain grey text. It works on the How busy, Days and stop page charts. Tapping a
+  bar on a phone opens the card too, unless the bar is a link. Labels such as "Never ran" and "Off
+  route" explain themselves in the same style of card.
+
+### Fixed
+
+- How busy judges a day still running by when its vehicles were last counted, so an older count is
+  no longer read as a quiet day. The page says what time the figures go up to.
+- The estimate of how many vehicles a day is heading for can no longer read lower than the number
+  that have already run.
+- The compare calendar on How busy no longer offers the day you are already looking at.
+- In the How busy week view, a day that could not be loaded now says so, not that it is still being
+  counted.
+
 ## [2.79.0] - 2026-12-27
 
 ### Added

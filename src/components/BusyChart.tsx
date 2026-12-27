@@ -7,6 +7,7 @@ import { Panel } from "@/components/ui/Panel";
 import { SwatchKey } from "@/components/ui/SwatchKey";
 import { cn } from "@/lib/cn";
 import { barPct, formatCount, formatPct, plural } from "@/lib/format";
+import { hoverTip, TIP_ANCHOR, type Tip } from "@/lib/hover-tip";
 import { nzHourLabel } from "@/lib/time/service-day";
 import type { JSX } from "react";
 
@@ -23,7 +24,17 @@ export interface BusyHour {
 }
 
 /**
- * An hour's figures in words, for a screen reader and the hover title.
+ * Whether the compared day's mark stands above the hour's column, so the hover card sits over
+ * the higher of the two and covers neither.
+ * @param h - The hour.
+ * @returns True when the mark is the higher.
+ */
+function markIsHigher(h: BusyHour): boolean {
+  return h.against != null && h.against > (h.vehicles ?? 0);
+}
+
+/**
+ * An hour's figures in words, for a screen reader.
  * @param h - The hour.
  * @param againstLabel - The day compared with, when there is one.
  * @returns E.g. "8am: 1,040 vehicles out at once, 64.2% on time, 387 on Sat 26 Dec".
@@ -34,6 +45,37 @@ function hourText(h: BusyHour, againstLabel?: string): string {
   if (h.vehicles === null) return `${nzHourLabel(h.hour)}: still to come${against}`;
   const onTime = h.onTimePct === null ? "" : `, ${formatPct(h.onTimePct)} on time`;
   return `${nzHourLabel(h.hour)}: ${plural(h.vehicles, "vehicle")} out at once${onTime}${against}`;
+}
+
+/**
+ * An hour's hover card, which says what {@link hourText} does.
+ * @param h - The hour.
+ * @param busiest - Whether it is the day's busiest hour, whose column is darker.
+ * @param againstLabel - The day compared with, when there is one.
+ * @returns The card.
+ */
+function hourTip(h: BusyHour, busiest: boolean, againstLabel?: string): Tip {
+  const rows = [];
+  if (h.vehicles !== null) {
+    rows.push({
+      label: "Out at once",
+      value: formatCount(h.vehicles),
+      swatch: busiest ? "bg-at-ink" : "bg-at-shore",
+    });
+  }
+  if (againstLabel && h.against != null) {
+    rows.push({
+      label: againstLabel,
+      value: formatCount(h.against),
+      swatch: "bg-at-disruption",
+    });
+  }
+  if (h.vehicles !== null && h.onTimePct !== null) {
+    rows.push({ label: "Arrivals on time", value: formatPct(h.onTimePct) });
+  }
+  const note =
+    h.vehicles === null ? "Still to come" : busiest ? "The busiest hour of the day" : undefined;
+  return { title: nzHourLabel(h.hour), rows, note };
 }
 
 /**
@@ -87,14 +129,19 @@ export function BusyChart({
       <ol className="flex gap-0.5 sm:gap-1">
         {hours.map((h, i) => (
           // A 25-hour day repeats a clock hour, so the position is the key.
-          <li key={i} className="min-w-0 flex-1" title={hourText(h, againstLabel)}>
+          <li
+            key={i}
+            className="group min-w-0 flex-1"
+            {...hoverTip(hourTip(h, i === busiest, againstLabel))}
+          >
             <span className="sr-only">{hourText(h, againstLabel)}</span>
             <span
               aria-hidden
-              className="relative flex h-40 items-end border-b border-at-border sm:h-56"
+              className="relative flex h-40 items-end border-b border-at-border transition-colors group-hover:bg-at-shore-pale sm:h-56"
             >
               {h.vehicles !== null && h.vehicles > 0 && (
                 <span
+                  {...(!markIsHigher(h) && TIP_ANCHOR)}
                   className={cn("block w-full", i === busiest ? "bg-at-ink" : "bg-at-shore")}
                   style={{ height: `${barPct((h.vehicles / most) * 100, 1)}%` }}
                 />
@@ -102,6 +149,7 @@ export function BusyChart({
               {h.against != null && (
                 // The white edge keeps the line clear of the column it crosses.
                 <span
+                  {...(markIsHigher(h) && TIP_ANCHOR)}
                   className="absolute inset-x-0 h-1 translate-y-1/2 bg-at-disruption ring-1 ring-white"
                   style={{ bottom: `${(h.against / most) * 100}%` }}
                 />
@@ -125,8 +173,12 @@ export function BusyChart({
           <p className="mb-2 text-xs text-at-muted">Share of arrivals on time, 0 to 100%</p>
           <div className="flex gap-0.5 sm:gap-1">
             {hours.map((h, i) => (
-              <div key={i} className="min-w-0 flex-1" title={hourText(h, againstLabel)}>
-                <div className="flex h-12 items-end border-b border-at-border">
+              <div
+                key={i}
+                className="group min-w-0 flex-1"
+                {...hoverTip(hourTip(h, i === busiest, againstLabel))}
+              >
+                <div className="flex h-12 items-end border-b border-at-border transition-colors group-hover:bg-at-shore-pale">
                   {h.onTimePct !== null && (
                     <div
                       className="w-full bg-at-shore"

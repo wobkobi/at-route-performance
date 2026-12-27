@@ -14,6 +14,7 @@ import {
 import { getRouteModeMap } from "@/lib/data/routes";
 import { promoteScan, type ScanPriority, withScanSlot } from "@/lib/data/scan-gate";
 import { type ShameFilter, worstStopRouteIds } from "@/lib/data/shame-filter";
+import { getDayBusyness } from "@/lib/data/vehicle-rank";
 import { memCache, sharedInFlight, unstable_cache } from "@/lib/mem-cache";
 import type { Mode } from "@/lib/mode";
 import { DATA_START_DAY } from "@/lib/time/data-start";
@@ -332,8 +333,10 @@ export async function getVehicleCountsAllTime(
 /**
  * Distinct vehicles on each finished day on record, for ranking one day against the rest.
  * Stored days come from one read of the daily sets, cached under the days it covered as
- * {@link cachedStoredVehicles} is; a finished day without a set is scanned through its own day
- * entry, behind the shown window's scans. Today is left out, since its count is still rising.
+ * {@link cachedStoredVehicles} is; a finished day without a set takes its {@link getDayBusyness}
+ * count, the one the How busy page shows, behind the shown window's scans. Those are held once
+ * per process until the set of stored days changes, since that entry's short life would
+ * otherwise rescan a finished day all day. Today is left out, since its count is still rising.
  * @param filter - Mode/school filters.
  * @param revalidate - Passed to a day's own scan, in seconds.
  * @returns One total per finished day, unordered.
@@ -382,15 +385,18 @@ export async function getVehicleTotalsByDay(
           { revalidate: COMPLETED_DAY_REVALIDATE },
         )();
   const storedDays = new Set(marked.map((d) => nzServiceDayString(new Date(d))));
-  const scanned = await Promise.all(
-    serviceDatesInRange(history)
-      .filter((d) => d < today && !storedDays.has(d))
-      .map(async (date) => {
-        const c = countVehicles([
-          await cachedVehiclesOfDay(date, filter, revalidate, null, "back"),
-        ]);
-        return { date, vehicles: c.BUS + c.TRAIN + c.FERRY };
-      }),
+  const scanned = await memCache(
+    ["vehicle-totals-unstored", today, daysHash, ...filterKey(filter, null)].join(":"),
+    DAY_REVALIDATE,
+    () =>
+      Promise.all(
+        serviceDatesInRange(history)
+          .filter((d) => d < today && !storedDays.has(d))
+          .map(async (date) => ({
+            date,
+            vehicles: (await getDayBusyness(date, filter, revalidate, "back")).vehicles,
+          })),
+      ),
   );
   return [...stored, ...scanned];
 }

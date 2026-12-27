@@ -7,6 +7,7 @@ import { FooterNav } from "@/components/layout/FooterNav";
 import { SiteNav } from "@/components/layout/SiteNav";
 import { SiteSearchButton } from "@/components/layout/SiteSearch";
 import { LoadingLine } from "@/components/Loading";
+import { HoverCard } from "@/components/ui/HoverCard";
 import { cn } from "@/lib/cn";
 import { SERVICE_DAY_NOTE, SITE_DESCRIPTION, SITE_NAME } from "@/lib/copy";
 import { pageMetadata } from "@/lib/og";
@@ -155,6 +156,7 @@ export default function RootLayout({
             </div>
           </div>
         </footer>
+        <HoverCard />
       </body>
     </html>
   );

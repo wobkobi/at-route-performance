@@ -11,12 +11,13 @@ import Link from "next/link";
 import { Fragment, Suspense, type JSX } from "react";
 
 /**
- * A projected total rounded to the nearest ten, since it is only an estimate.
+ * A projected total to print. A large one is rounded, since it is only an estimate, and up,
+ * so it never reads as fewer vehicles than have already run.
  * @param projected - The projected vehicles.
  * @returns The figure to print.
  */
 function aboutCount(projected: number): string {
-  return formatCount(Math.round(projected / 10) * 10);
+  return formatCount(projected < 100 ? projected : Math.ceil(projected / 10) * 10);
 }
 
 /**
@@ -32,8 +33,8 @@ export async function BusyRating({
 }): Promise<JSX.Element | null> {
   const standing = await read;
   if (!standing) return null;
-  const { ranks, projected, live } = standing;
-  if (live && projected === null) {
+  const { ranks, projected, early } = standing;
+  if (early) {
     return <p className="text-sm text-at-muted">Too early to say how busy today will be.</p>;
   }
   if (ranks.length === 0) return null;
@@ -92,8 +93,8 @@ function BusyFigure({ value, notes }: { value: string; notes: readonly string[] 
 async function BusyPlace({ read }: Pick<BusyStatProps, "read">): Promise<JSX.Element> {
   const standing = await read;
   if (!standing) return <BusyFigure value={UNKNOWN_VALUE} notes={["Not available"]} />;
-  const { ranks, projected, live } = standing;
-  if (live && projected === null) {
+  const { ranks, projected, early } = standing;
+  if (early) {
     return <BusyFigure value={UNKNOWN_VALUE} notes={["Too early to say"]} />;
   }
   const first = headlineRank(ranks);

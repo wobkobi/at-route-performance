@@ -8,6 +8,7 @@
 import { ChevronDown } from "@/components/icons";
 import { PopoverPanel, usePopover } from "@/components/ui/Popover";
 import { cn } from "@/lib/cn";
+import { hoverTip } from "@/lib/hover-tip";
 import { useRef, type JSX, type ReactNode } from "react";
 
 /**
@@ -89,7 +90,7 @@ export function FilterMenu({
           type="button"
           onClick={onReset}
           aria-label={`Reset ${label.toLowerCase()}`}
-          title={`Reset ${label.toLowerCase()}`}
+          {...hoverTip(`Reset ${label.toLowerCase()}`)}
           className={cn(BOX, "border-l-0 px-2.5 font-semibold hover:opacity-70", activeClass)}
         >
           <span aria-hidden>×</span>

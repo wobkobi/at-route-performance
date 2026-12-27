@@ -25,6 +25,7 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { cn } from "@/lib/cn";
 import type { TripSort } from "@/lib/data";
 import { formatCount, formatDuration, plural } from "@/lib/format";
+import { hoverTip } from "@/lib/hover-tip";
 import { isMode, MODE_NOUN } from "@/lib/mode";
 import { tripHref } from "@/lib/page/hrefs";
 import {
@@ -340,7 +341,7 @@ export function WorstTripsBoard({
                           {c.scheduled_start && (
                             <span
                               className="font-semibold tabular-nums"
-                              title={lateNightTitle(c.scheduled_start, serviceDate)}
+                              {...hoverTip(lateNightTitle(c.scheduled_start, serviceDate))}
                             >
                               {nzClockTime(c.scheduled_start)}{" "}
                             </span>
@@ -351,7 +352,7 @@ export function WorstTripsBoard({
                       </span>
                       {row.waitSec !== undefined && (
                         <span
-                          title="A rider waited this long for the next trip"
+                          {...hoverTip("A rider waited this long for the next trip")}
                           className="shrink-0 font-semibold text-at-late tabular-nums"
                         >
                           {formatDuration(row.waitSec)} wait
@@ -375,7 +376,7 @@ export function WorstTripsBoard({
                       <span className={TRIP_NAME_CLASS}>
                         <span
                           className="font-semibold text-at-shore tabular-nums"
-                          title={lateNightTitle(t.scheduled_start, serviceDate)}
+                          {...hoverTip(lateNightTitle(t.scheduled_start, serviceDate))}
                         >
                           {nzClockTime(t.scheduled_start)}
                         </span>

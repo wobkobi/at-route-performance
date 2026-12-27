@@ -12,15 +12,15 @@ import {
   type BusyRank,
   type DayTotal,
 } from "@/lib/vehicle/busy-rank";
-import type { DayBusyness } from "@/lib/vehicle/concurrency";
+import type { CountedDay } from "@/lib/vehicle/concurrency";
 
 /** A day's ranking. */
 export interface BusyStanding {
   ranks: BusyRank[];
   /** The total a day under way is heading for; null for a finished day, or too early to say. */
   projected: number | null;
-  /** Whether the day is still under way. */
-  live: boolean;
+  /** Whether too little of a day under way has run to project it. */
+  early: boolean;
 }
 
 /**
@@ -38,7 +38,7 @@ export interface BusyStanding {
 export async function getBusyStanding(
   date: string,
   filter: ShameFilter,
-  reads: { busy: Promise<DayBusyness | null>; totals: Promise<DayTotal[] | null> },
+  reads: { busy: Promise<CountedDay | null>; totals: Promise<DayTotal[] | null> },
   now: Date,
   revalidate: number,
 ): Promise<BusyStanding | null> {
@@ -48,17 +48,19 @@ export async function getBusyStanding(
     return {
       ranks: busyRanks({ date, vehicles: busy.vehicles }, totals),
       projected: null,
-      live: false,
+      early: false,
     };
   }
   const past = await Promise.all(
-    referenceDays(date, totals).map((d) => getDayBusyness(d, filter, revalidate)),
+    referenceDays(date, totals).map((d) => getDayBusyness(d, filter, revalidate, "back")),
   );
-  const elapsed = Math.floor((now.getTime() - nzServiceDayRange(date).start.getTime()) / 60_000);
+  // Timed to the count rather than the clock: a stale count read as if it reached now would
+  // project far too low.
+  const elapsed = Math.floor((busy.asOf - nzServiceDayRange(date).start.getTime()) / 60_000);
   const projected = projectVehicles(busy, past, elapsed);
   return {
     ranks: projected === null ? [] : busyRanks({ date, vehicles: projected }, totals),
     projected,
-    live: true,
+    early: projected === null && past.length > 0,
   };
 }

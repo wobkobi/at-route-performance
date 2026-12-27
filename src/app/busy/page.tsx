@@ -58,7 +58,7 @@ import {
 import { parseSchoolFilter, schoolFilterParam, type SchoolFilter } from "@/lib/school-bus";
 import { DATA_START_DAY } from "@/lib/time/data-start";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
-import { nzClockTime } from "@/lib/time/format";
+import { nzClockTime, soFarPhrase } from "@/lib/time/format";
 import { requestNow } from "@/lib/time/request-now";
 import {
   MS_PER_HOUR,
@@ -71,7 +71,7 @@ import {
   type DateRange,
 } from "@/lib/time/service-day";
 import { buildHref, settleWithin, stripUnset } from "@/lib/utils";
-import type { DayBusyness, Peak } from "@/lib/vehicle/concurrency";
+import type { CountedDay, Peak } from "@/lib/vehicle/concurrency";
 import type { VehicleCounts } from "@/lib/vehicle/counts";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -197,12 +197,16 @@ export default async function BusyPage({
         />
         {!weekView && (
           <div className="flex items-center gap-1 text-sm">
-            <span className="text-at-muted">Compare with</span>
+            {/* Named again inside the button, which is read out on its own. */}
+            <span aria-hidden className="text-at-muted">
+              Compare with
+            </span>
             <DatePicker
               // Remounted on a new day, so the calendar opens on the date it names.
               key={against ?? shown.serviceDate}
               mode="day"
               dayParam="vs"
+              excludeDay={shown.serviceDate}
               calendar={{
                 ...nav.calendar,
                 from: against ?? shown.serviceDate,
@@ -213,6 +217,7 @@ export default async function BusyPage({
               hint="Choose a day to compare with"
               className="px-2 py-1 font-semibold tabular-nums"
             >
+              <span className="sr-only">Compare with </span>
               {against ? serviceDayLabel(against) : "another day"}
             </DatePicker>
             {against && (
@@ -352,6 +357,8 @@ async function BusyBody({ view }: { view: BusyView }): Promise<JSX.Element> {
    */
   const versus = (n: number | null | undefined): string | null =>
     againstLabel && n != null ? `${formatCount(n)} on ${againstLabel}` : null;
+  // Timed to the count, which can be behind the clock.
+  const soFar = nav.isToday ? soFarPhrase(range.end, new Date(busy.asOf)) : null;
   const chart = {
     againstLabel: other ? againstLabel : undefined,
     against: other && against ? chartHours(other, nzServiceDayRange(against), now, null) : null,
@@ -364,9 +371,9 @@ async function BusyBody({ view }: { view: BusyView }): Promise<JSX.Element> {
           label="Vehicles ran"
           note={
             againstLabel ? (
-              `${nav.isToday ? "so far, " : ""}${versus(other?.vehicles) ?? ""}`
-            ) : nav.isToday ? (
-              "so far"
+              [soFar, versus(other?.vehicles)].filter(Boolean).join(", ")
+            ) : soFar ? (
+              soFar
             ) : (
               <Suspense fallback={null}>
                 <WeekBefore read={beforeInTime} vehicles={busy.vehicles} />
@@ -531,7 +538,8 @@ function peakClock(range: DateRange, peak: Peak): string {
 }
 
 /**
- * The chart's hours, from the service day's start. Hours yet to start hold no figure.
+ * The chart's hours, from the service day's start. Hours yet to start hold no figure, nor do
+ * hours the vehicle count was taken too early to reach.
  * @param busy - The day's activity.
  * @param range - The service day's window.
  * @param now - The request's clock.
@@ -539,7 +547,7 @@ function peakClock(range: DateRange, peak: Peak): string {
  * @returns One entry per hour.
  */
 function chartHours(
-  busy: DayBusyness,
+  busy: CountedDay,
   range: DateRange,
   now: Date,
   onTime: readonly HourOnTime[] | null,
@@ -552,7 +560,7 @@ function chartHours(
     const row = byHour.get(hour);
     return {
       hour,
-      vehicles: started ? vehicles : null,
+      vehicles: start.getTime() <= busy.asOf ? vehicles : null,
       onTimePct: started && row && row.measured > 0 ? (row.onTime / row.measured) * 100 : null,
     };
   });
@@ -587,7 +595,7 @@ async function HourSection({
   against,
   againstLabel,
 }: {
-  busy: DayBusyness;
+  busy: CountedDay;
   range: DateRange;
   now: Date;
   read: Promise<HourOnTime[] | "failed" | null>;

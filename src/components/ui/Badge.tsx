@@ -1,4 +1,5 @@
 import { cn } from "@/lib/cn";
+import { hoverTip } from "@/lib/hover-tip";
 import {
   CANCELLATION_BADGE,
   CANCELLATION_BADGE_MEANING,
@@ -53,7 +54,7 @@ export interface BadgeProps {
  */
 export function Badge({ tone, label, shortLabel, title, className }: BadgeProps): JSX.Element {
   return (
-    <span title={title} className={cn(badgeClass(tone), className)}>
+    <span {...hoverTip(title)} className={cn(badgeClass(tone), className)}>
       <BadgeLabel label={label} shortLabel={shortLabel} />
     </span>
   );

@@ -6,7 +6,8 @@
 
 import { Panel } from "@/components/ui/Panel";
 import { cn } from "@/lib/cn";
-import { barPct, formatPct } from "@/lib/format";
+import { barPct, formatCount, formatPct } from "@/lib/format";
+import { hoverTip, TIP_ANCHOR, type Tip } from "@/lib/hover-tip";
 import type { DaySlot } from "@/lib/time/day-series";
 import { serviceDayLabel, weekdayShort } from "@/lib/time/service-day";
 import { VERDICT_BANDS } from "@/lib/verdict";
@@ -28,6 +29,31 @@ export const CHART_FLOOR = 40;
  */
 function plotHeight(pct: number): number {
   return barPct(((pct - CHART_FLOOR) / (100 - CHART_FLOOR)) * 100, 2);
+}
+
+/**
+ * A day's hover card: its verdict, how arrivals split, and what ran.
+ * @param slot - The day.
+ * @param today - Today's service date.
+ * @returns The card, or undefined for a day still to come.
+ */
+function dayTip(slot: DaySlot, today: string): Tip | undefined {
+  if (slot.kind === "future") return undefined;
+  const title = `${serviceDayLabel(slot.date)}${slot.date === today ? ", so far" : ""}`;
+  if (slot.kind === "empty") return { title, note: "No arrivals recorded" };
+  const { summary, verdict } = slot;
+  return {
+    title: verdict ? `${title}: ${verdict.label}` : title,
+    rows: [
+      { label: "On time", value: formatPct(summary.on_time_pct), swatch: "bg-at-ontime" },
+      { label: "Late", value: formatPct(summary.late_pct), swatch: "bg-at-late" },
+      { label: "Early", value: formatPct(summary.early_pct), swatch: "bg-at-early-strong" },
+      { label: "Arrivals", value: formatCount(summary.events) },
+      ...(summary.cancelled === null
+        ? []
+        : [{ label: "Flagged as cancelled", value: formatCount(summary.cancelled) }]),
+    ],
+  };
 }
 
 /**
@@ -125,12 +151,16 @@ export function DayChart({
             ))}
             <div className="absolute inset-0 flex items-end gap-px sm:gap-1">
               {slots.map((s) => (
-                <div key={s.date} className="flex h-full min-w-0 flex-1 items-end">
+                <div
+                  key={s.date}
+                  className="flex h-full min-w-0 flex-1 items-end"
+                  {...hoverTip(dayTip(s, today))}
+                >
                   {s.kind === "day" && s.summary.on_time_pct !== null && (
                     <Link
                       href={hrefFor(s.date)}
                       tabIndex={-1}
-                      title={`${serviceDayLabel(s.date)}${s.date === today ? " (so far)" : ""}: ${s.verdict?.label ?? ""}, ${formatPct(s.summary.on_time_pct)} on time`}
+                      {...TIP_ANCHOR}
                       className={cn(
                         "block w-full hover:opacity-80",
                         s.verdict?.barClass ?? "bg-at-border",
@@ -140,7 +170,10 @@ export function DayChart({
                     />
                   )}
                   {s.kind === "empty" && (
-                    <div className="h-1 w-full border-t border-dashed border-at-muted" />
+                    <div
+                      {...TIP_ANCHOR}
+                      className="h-1 w-full border-t border-dashed border-at-muted"
+                    />
                   )}
                 </div>
               ))}

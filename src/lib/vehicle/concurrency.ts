@@ -78,6 +78,12 @@ export interface DayBusyness {
   routes: RouteBusyness[];
 }
 
+/** A day's activity with the moment it was counted, which a cached count can be well behind. */
+export interface CountedDay extends DayBusyness {
+  /** When the count was taken, epoch ms. */
+  asOf: number;
+}
+
 /**
  * Vehicles on a trip in each minute of the day. A vehicle's trips are marked on its own
  * timeline first, so two trips that overlap or share a minute count it once. A span
