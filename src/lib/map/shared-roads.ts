@@ -79,6 +79,18 @@ const SNAP_JUMP_M = 20;
 const MAX_BRIDGE_STEPS = 12;
 
 /**
+ * Farthest a path is held onto a road running the other way through a break
+ * between two pulls, in metres. A road's two sides can swing apart past
+ * {@link SNAP_M} for a while, as the motorway's do by 59 m at Fanshawe Street.
+ * Only a path already on the road at both ends is held this far, since the same
+ * reach everywhere drags paths onto ramps and streets they never use.
+ */
+const HOLD_M = 62;
+
+/** The longest break a path is held through, in steps (360 m). */
+const MAX_HOLD_STEPS = 24;
+
+/**
  * Two headings count as one road's two directions when they are within 25
  * degrees of opposite: the dot product of their unit vectors is below this.
  */
@@ -277,6 +289,31 @@ function snapShared(lines: readonly LaneInput[], walks: Step[][], cosLat: number
     }
     return best;
   };
+  /**
+   * The anchor nearest a step on the other side of its road, within {@link HOLD_M}.
+   * @param s - The step.
+   * @param mode - The step's mode.
+   * @returns The anchor, or null when none is that near.
+   */
+  const acrossRoad = (s: Step, mode: string | undefined): Anchor | null => {
+    const [gx, gy] = snapCell(s.lat, s.lon);
+    let best: Anchor | null = null;
+    let bestM = HOLD_M;
+    // Two cells each way, since the reach is longer than a cell.
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dy = -2; dy <= 2; dy++) {
+        for (const a of anchors.get(`${gx + dx},${gy + dy}`) ?? []) {
+          if (a.mode !== mode || a.ux * s.ux + a.uy * s.uy >= OPPOSED_DOT) continue;
+          const m = Math.hypot((a.lon - s.lon) * M_PER_DEG * cosLat, (a.lat - s.lat) * M_PER_DEG);
+          if (m <= bestM) {
+            best = a;
+            bestM = m;
+          }
+        }
+      }
+    }
+    return best;
+  };
   lines.forEach((line, i) => {
     const steps = walks[i] ?? [];
     const targets = steps.map((s): Anchor | null => {
@@ -363,6 +400,9 @@ function snapShared(lines: readonly LaneInput[], walks: Step[][], cosLat: number
             mode: line.mode,
           };
         }
+      } else if (end < targets.length && end - k <= MAX_HOLD_STEPS) {
+        const held = steps.slice(k, end).map((s) => acrossRoad(s, line.mode));
+        if (held.every((a) => a !== null)) targets.splice(k, end - k, ...held);
       }
       k = end;
     }

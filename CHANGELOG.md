@@ -32,6 +32,14 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.78.9] - 2026-12-27
+
+### Fixed
+
+- The live map draws the two sides of a wide road as one line. Where the motorway meets Fanshawe
+  Street, buses leaving the city were drawn on a second road that listed only 4 of the 13 routes
+  using it. The new lines appear after the next nightly update.
+
 ## [2.78.8] - 2026-12-27
 
 ### Fixed
