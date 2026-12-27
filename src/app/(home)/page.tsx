@@ -39,7 +39,13 @@ import { SectionLink } from "@/components/SectionLink";
 import { ShameOfDay } from "@/components/shame/ShameOfDay";
 import { NoDataYet } from "@/components/ui/NoDataYet";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { startVehicleCounts, VehicleCards, VehiclesHeading } from "@/components/VehiclesSection";
+import {
+  startBusyReads,
+  startVehicleCounts,
+  VEHICLE_COUNT_WAIT_MS,
+  VehicleCards,
+  VehiclesHeading,
+} from "@/components/VehiclesSection";
 import { labelOf, labelsOf } from "@/lib/collections";
 import { OFF_SCHEDULE_CAPTION, ON_TIME_SHARE_CAPTION, SITE_DESCRIPTION } from "@/lib/copy";
 import {
@@ -122,7 +128,7 @@ import {
   type DateRange,
 } from "@/lib/time/service-day";
 import { hourRangeClock, isHourInRange, type HourRange } from "@/lib/time/time-of-day";
-import { buildHref, stripUnset } from "@/lib/utils";
+import { buildHref, settleWithin, stripUnset } from "@/lib/utils";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense, type JSX } from "react";
@@ -446,6 +452,11 @@ export default async function Home({
   // own calls join these reads while they are still running.
   preloadHomeShame(range, { mode, schools }, filters.hours);
   const vehicleCounts = startVehicleCounts(range, mode, schools, filters.hours);
+  const now = await requestNow();
+  // Ranked on whole days, so a part of the day goes without.
+  const busyReads = filters.hours ? null : startBusyReads(serviceDate, { mode, schools }, now);
+  // Timed from here, so the wait overlaps the reads below rather than following them.
+  const standingInTime = busyReads && settleWithin(busyReads.standing, VEHICLE_COUNT_WAIT_MS);
   // Kick the alerts fetch off early so it overlaps the queries below. Today's
   // alerts line streams it; a past day's banner awaits it at render.
   // Its 5-minute cache means only the first request in a window pays AT's
@@ -514,7 +525,6 @@ export default async function Home({
   });
   const routeParams = routeParamsWithHours(routeLinkParams("day", linkDay, null), filters.hours);
   // The hour under way today, so the time box can grey the hours still to come.
-  const now = await requestNow();
   const nowHour = linkDay === undefined ? nzLocalHour(now) : null;
   // A part of the day the clock is not in has either ended or not begun, so its
   // totals are not "so far" even on a day still running.
@@ -524,6 +534,11 @@ export default async function Home({
       : soFarPhrase(range.end, now);
 
   const nav = dayRangeNav(shown, earliestDay, today);
+  const busyHref = buildHref("/busy", {
+    day: linkDay,
+    mode: mode ?? undefined,
+    school: schoolFilterParam(schools),
+  });
 
   // Three bands: the day's verdict, its shame, and the route rankings. Mode and
   // school sit in the first band because they filter all three; the direction
@@ -601,6 +616,12 @@ export default async function Home({
             mode: mode ?? undefined,
             school: schoolFilterParam(schools),
           })}
+          // The strip is narrowed to the chosen areas and the ranking is not, so it is left out.
+          busy={
+            standingInTime && filters.areas.length === 0
+              ? { read: standingInTime, href: busyHref }
+              : null
+          }
         />
         <div className="empty:hidden max-sm:order-1">
           <RankingFiltersNote filters={filters} window="day" live={linkDay === undefined} />
@@ -712,6 +733,7 @@ export default async function Home({
             hours={filters.hours}
             live={linkDay === undefined}
             counts={vehicleCounts}
+            busyDay={{ date: serviceDate, href: busyHref, reads: busyReads }}
           />
         </Suspense>
       </section>

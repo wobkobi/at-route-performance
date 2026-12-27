@@ -32,6 +32,24 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.79.0] - 2026-12-27
+
+### Added
+
+- A new How busy page shows how busy the network was on a day: how many buses, trains and ferries
+  ran, the most out at one time and when, trips run and trips flagged as cancelled. A chart shows
+  each hour with its on-time share underneath, so busy hours and late hours line up. Below it are
+  the figures for each type of vehicle and the ten routes that used the most vehicles. A day can be
+  compared with another day, and a week view puts the seven days side by side. It is the Busy tab in
+  the menu.
+- The home page's headline figures say how busy the day was, such as "2nd busiest of 31 days in
+  December 2026". It picks the widest of all time, the year, the month, the weekday and the week
+  where the day is in the top three. A day still running is ranked on the number of vehicles it is
+  heading for, which is a rough guess in the morning and closer from about noon.
+- The home page's vehicles section gives the day's total, the most vehicles out at one time, and the
+  busiest full day on record.
+- The Days page has a Vehicles column, which can be sorted and links to each day's How busy page.
+
 ## [2.78.9] - 2026-12-27
 
 ### Fixed

@@ -50,6 +50,7 @@ describe("sitemap", () => {
       "/alerts",
       "/cancellations",
       "/days",
+      "/busy",
       "/vehicles",
       "/compare",
     ]) {

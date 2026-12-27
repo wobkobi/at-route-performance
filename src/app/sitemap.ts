@@ -29,6 +29,7 @@ const PRIORITY: Record<(typeof SITE_PAGES)[number]["href"], number> = {
   "/shame/route": 0.6,
   "/shame/stop": 0.6,
   "/days": 0.6,
+  "/busy": 0.5,
   "/vehicles": 0.5,
   "/operators": 0.5,
   "/compare": 0.4,

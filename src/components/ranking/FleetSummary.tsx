@@ -7,6 +7,7 @@
 // count is of flagged trips; their effect on the percentages is already in the
 // rows, as the wait for the next trip (lib/rider-wait.ts).
 
+import { BusyStat, type BusyStatProps } from "@/components/BusyRating";
 import { ChevronRight } from "@/components/icons";
 import {
   PunctualityInfo,
@@ -66,9 +67,31 @@ export interface FleetSummaryProps {
    * or null, where the figure stays plain.
    */
   cancelledHref?: string | null;
+  /**
+   * The day's place among the busiest on record, still loading (verdict strip only). Omitted,
+   * or null, where the view is not one whole day over every area.
+   */
+  busy?: Pick<BusyStatProps, "read" | "href"> | null;
 }
 
 const LABEL_CLASS = "at-eyebrow text-at-muted";
+
+/**
+ * The verdict strip's columns by how many figures it holds. Six are too narrow for their
+ * labels until `xl`, so they take two rows of three before it.
+ */
+const STRIP_COLUMNS = {
+  4: "lg:grid-cols-4",
+  5: "lg:grid-cols-5",
+  6: "lg:grid-cols-3 xl:grid-cols-6",
+} as const;
+
+/** How far the panel's sentence runs, from the third column to the last, per strip width. */
+const SENTENCE_SPAN = {
+  4: "lg:col-span-2",
+  5: "lg:col-span-3",
+  6: "lg:col-span-1 xl:col-span-4",
+} as const;
 
 /** The verdict scale as one line of prose, highest rung first: "Great 80%+, ..., Shit under 55%". */
 const VERDICT_SCALE_LINE = VERDICT_BANDS.map((b, i) =>
@@ -113,19 +136,19 @@ function VerdictScale(): JSX.Element {
  * @param props - Component props.
  * @param props.data - Aggregated totals for the window.
  * @param props.breakdown - The on-time split behind the popover.
- * @param props.five - Whether the strip below has five columns.
+ * @param props.columns - How many columns the strip below has.
  * @param props.soFar - "so far, to 12:02 pm" while the window runs, or null.
  * @returns The panel.
  */
 function VerdictPanel({
   data,
   breakdown,
-  five,
+  columns,
   soFar,
 }: {
   data: FleetSummaryData;
   breakdown: PunctualityBreakdown;
-  five: boolean;
+  columns: keyof typeof STRIP_COLUMNS;
   soFar: string | null;
 }): JSX.Element {
   const band = dayVerdict(data.on_time_pct);
@@ -138,12 +161,7 @@ function VerdictPanel({
       ? { onTime: data.on_time_pct, late: data.late_pct, early: data.early_pct }
       : null;
   return (
-    <div
-      className={cn(
-        "grid gap-x-6 gap-y-5 pb-6 lg:items-end",
-        five ? "lg:grid-cols-5" : "lg:grid-cols-4",
-      )}
-    >
+    <div className={cn("grid gap-x-6 gap-y-5 pb-6 lg:items-end", STRIP_COLUMNS[columns])}>
       <div className="min-w-0 lg:col-span-2">
         {/* Positioned, so the on-time popover drops from this row rather than from
             the foot of the whole panel. */}
@@ -192,7 +210,7 @@ function VerdictPanel({
           </p>
         )}
       </div>
-      <div className={cn("lg:max-w-sm", five ? "lg:col-span-3" : "lg:col-span-2")}>
+      <div className={cn("lg:max-w-sm", SENTENCE_SPAN[columns])}>
         {/* The arrivals count and the shares below have different denominators on
             purpose: the count is the readings measured, while every share also
             counts each stop a cancelled trip missed as a wait. "X% of N arrivals"
@@ -232,6 +250,7 @@ function VerdictPanel({
  * @param props.tripPunctualityNote - Why trip punctuality is left out, shown in its place.
  * @param props.soFar - "so far, to 12:02 pm" while the window runs (optional).
  * @param props.cancelledHref - The Cancellations page for the same window, linking that figure.
+ * @param props.busy - The day's place among the busiest on record (verdict strip only).
  * @returns The KPI strip element.
  */
 export function FleetSummary({
@@ -242,6 +261,7 @@ export function FleetSummary({
   tripPunctualityNote = null,
   soFar = null,
   cancelledHref = null,
+  busy = null,
 }: FleetSummaryProps): JSX.Element {
   const breakdown: PunctualityBreakdown = {
     on_time_pct: data.on_time_pct,
@@ -261,8 +281,13 @@ export function FleetSummary({
   // The home figures grow with the box gone; a bordered strip keeps its own
   // scale so its cells stay level with PunctualityStat's `sm` siblings.
   const valueClass = cn("at-figure", verdict ? "text-2xl sm:text-3xl" : "text-xl");
-  const five = verdict && tripPunctuality !== null;
-  const withheldNote = verdict && !five ? tripPunctualityNote : null;
+  const tripCell = verdict && tripPunctuality !== null;
+  const withheldNote = verdict && !tripCell ? tripPunctualityNote : null;
+  const busyCell = verdict ? busy : null;
+  const extraCells = (tripCell || withheldNote ? 1 : 0) + (busyCell ? 1 : 0);
+  const columns = extraCells === 2 ? 6 : extraCells === 1 ? 5 : 4;
+  // On a phone an odd last figure takes the whole row; an even one pairs with its neighbour.
+  const lastSpan = columns === 5 ? "col-span-2 lg:col-span-1" : undefined;
   const measured = measuredArrivals(data);
   // The verdict sentence already says "so far", so the strip under it does not repeat it.
   const arrivalNotes = [
@@ -272,15 +297,14 @@ export function FleetSummary({
   ].filter((n): n is string => n !== null);
   return (
     <div className={verdict ? undefined : "at-card"}>
-      {verdict && <VerdictPanel data={data} breakdown={breakdown} five={five} soFar={soFar} />}
+      {verdict && (
+        <VerdictPanel data={data} breakdown={breakdown} columns={columns} soFar={soFar} />
+      )}
       <div
         className={cn(
           "grid grid-cols-2",
           verdict
-            ? cn(
-                "gap-x-6 gap-y-5 border-t border-at-border pt-5",
-                five || withheldNote ? "lg:grid-cols-5" : "lg:grid-cols-4",
-              )
+            ? cn("gap-x-6 gap-y-5 border-t border-at-border pt-5", STRIP_COLUMNS[columns])
             : "sm:grid-cols-4",
         )}
       >
@@ -358,16 +382,17 @@ export function FleetSummary({
             </div>
           </div>
         )}
-        {five && tripPunctuality && (
+        {busyCell && <BusyStat {...busyCell} className={lastSpan} />}
+        {tripCell && tripPunctuality && (
           <TripPunctualityStatStreamed
             counts={tripPunctuality}
             size="md"
-            className="col-span-2 lg:col-span-1"
-            align="end-lg"
+            className={lastSpan}
+            align={columns === 6 ? "end" : "end-lg"}
           />
         )}
         {withheldNote && (
-          <div className="col-span-2 lg:col-span-1">
+          <div className={lastSpan}>
             <div className={LABEL_CLASS}>{PUNCTUAL_LABEL}</div>
             <p className="mt-1 text-xs text-at-muted">{withheldNote}</p>
           </div>

@@ -184,6 +184,8 @@ const STEP =
  * @param props.basePath - Page path the picks navigate to.
  * @param props.preservedParams - The page's other params, carried on every pick; the
  *   picker sets `day`, `window` and `period` itself.
+ * @param props.dayParam - The param a day pick sets. Only the page's own `day` is dropped for
+ *   today, since a missing second date means none was chosen.
  * @param props.hint - What the label covers, as hover text and the button's description.
  * @param props.className - Classes for the label button.
  * @param props.children - The label.
@@ -194,6 +196,7 @@ export function DatePicker({
   calendar,
   basePath,
   preservedParams,
+  dayParam = "day",
   hint,
   className,
   children,
@@ -202,6 +205,7 @@ export function DatePicker({
   calendar: PickerState;
   basePath: string;
   preservedParams: Record<string, string>;
+  dayParam?: string;
   hint?: string;
   className?: string;
   children: ReactNode;
@@ -416,7 +420,9 @@ export function DatePicker({
                         aria-label={
                           d === today ? `${serviceDayLabel(d)}, today` : serviceDayLabel(d)
                         }
-                        onClick={() => go({ day: d === today ? undefined : d })}
+                        onClick={() =>
+                          go({ [dayParam]: dayParam === "day" && d === today ? undefined : d })
+                        }
                         className={cn(
                           "h-11 text-sm tabular-nums",
                           cellClass(on),

@@ -4,18 +4,31 @@
 
 import { ModeIcon } from "@/components/ModeIcon";
 import { SectionLink } from "@/components/SectionLink";
-import { getVehicleCounts, getVehicleCountsAllTime, TODAY_REVALIDATE } from "@/lib/data";
+import { MoreLink } from "@/components/ui/MoreLink";
+import {
+  getBusyStanding,
+  getDayBusyness,
+  getVehicleCounts,
+  getVehicleCountsAllTime,
+  getVehicleTotalsByDay,
+  TODAY_REVALIDATE,
+  type BusyStanding,
+} from "@/lib/data";
 import { readFallback } from "@/lib/db";
 import { formatCount } from "@/lib/format";
 import { MODES, modeWord, type Mode } from "@/lib/mode";
-import { type SchoolFilter } from "@/lib/school-bus";
+import { schoolFilterParam, type SchoolFilter } from "@/lib/school-bus";
 import { DATA_START_SHORT } from "@/lib/time/data-start";
-import type { DateRange } from "@/lib/time/service-day";
+import { nzClockTime } from "@/lib/time/format";
+import { nzServiceDayRange, serviceDayLabel, type DateRange } from "@/lib/time/service-day";
 import { hourRangeClock, type HourRange } from "@/lib/time/time-of-day";
-import { settleWithin } from "@/lib/utils";
+import { buildHref, settleWithin } from "@/lib/utils";
+import type { DayTotal } from "@/lib/vehicle/busy-rank";
+import type { DayBusyness } from "@/lib/vehicle/concurrency";
 import type { VehicleCounts } from "@/lib/vehicle/counts";
+import Link from "next/link";
 import { after } from "next/server";
-import type { JSX } from "react";
+import { Suspense, type JSX, type ReactNode } from "react";
 
 /**
  * The modes a filtered page shows: just the chosen one, or all three.
@@ -52,16 +65,19 @@ export const STILL_COUNTING = "Still counting. The figures show on a later visit
  * @param props.eyebrow - The span the figures cover.
  * @param props.counts - Distinct vehicles per mode, or null while still being counted.
  * @param props.modes - Which modes to show.
+ * @param props.children - A line under the figures.
  * @returns The column.
  */
 function VehicleCard({
   eyebrow,
   counts,
   modes,
+  children,
 }: {
   eyebrow: string;
   counts: VehicleCounts | null;
   modes: readonly Mode[];
+  children?: ReactNode;
 }): JSX.Element {
   return (
     <div className="flex flex-col gap-4 border-t border-at-border pt-4">
@@ -71,6 +87,7 @@ function VehicleCard({
       ) : (
         <p className="text-sm text-at-muted">{STILL_COUNTING}</p>
       )}
+      {children}
     </div>
   );
 }
@@ -103,6 +120,117 @@ function VehicleFigures({
         </div>
       ))}
     </dl>
+  );
+}
+
+/** The day a card sums up, for its line on how busy it was. */
+export interface BusyDay {
+  /** Service date (`YYYY-MM-DD`). */
+  date: string;
+  /** The How busy page for the day, carrying the filters. */
+  href: string;
+  /** The day's reads, already running; null with a part of the day set. */
+  reads: BusyReads | null;
+}
+
+/** What a day's ranking is made from, as running reads; null when one failed. */
+export interface BusyReads {
+  busy: Promise<DayBusyness | null>;
+  totals: Promise<DayTotal[] | null>;
+  standing: Promise<BusyStanding | null>;
+}
+
+/**
+ * Start the read of each finished day's vehicles.
+ * @param filter - The page's mode and school filter.
+ * @param filter.mode - Mode filter, or null for every mode.
+ * @param filter.schools - Which school services count.
+ * @returns The running read, null when it failed.
+ */
+function startVehicleTotals(filter: {
+  mode: Mode | null;
+  schools: SchoolFilter;
+}): Promise<DayTotal[] | null> {
+  return getVehicleTotalsByDay(filter, TODAY_REVALIDATE).catch(
+    readFallback("vehicle-totals-by-day", null),
+  );
+}
+
+/**
+ * Start a day's activity and ranking, so the headline strip and {@link VehicleCards} share
+ * one set of reads. The cards keep them alive past the response.
+ * @param date - Service date (`YYYY-MM-DD`).
+ * @param filter - The page's mode and school filter.
+ * @param filter.mode - Mode filter, or null for every mode.
+ * @param filter.schools - Which school services count.
+ * @param now - The request's clock.
+ * @returns The running reads.
+ */
+export function startBusyReads(
+  date: string,
+  filter: { mode: Mode | null; schools: SchoolFilter },
+  now: Date,
+): BusyReads {
+  const busy = getDayBusyness(date, filter, TODAY_REVALIDATE).catch(
+    readFallback("day-busyness", null),
+  );
+  const totals = startVehicleTotals(filter);
+  const standing = getBusyStanding(date, filter, { busy, totals }, now, TODAY_REVALIDATE).catch(
+    readFallback("busy-standing", null),
+  );
+  return { busy, totals, standing };
+}
+
+/**
+ * The most vehicles out at once on a day, with the time, for the end of a card's line.
+ * @param props - Component props.
+ * @param props.date - Service date (`YYYY-MM-DD`).
+ * @param props.read - The day's activity, already given its limited wait.
+ * @returns The phrase, or null when the count failed, is still running or found nothing.
+ */
+async function MostAtOnce({
+  date,
+  read,
+}: {
+  date: string;
+  read: Promise<DayBusyness | null>;
+}): Promise<JSX.Element | null> {
+  const peak = (await read)?.peak;
+  if (!peak) return null;
+  const at = new Date(nzServiceDayRange(date).start.getTime() + peak.minute * 60_000);
+  return (
+    <>
+      , with <strong className="text-at-ink">{formatCount(peak.count)}</strong> out at once at{" "}
+      {nzClockTime(at)}
+    </>
+  );
+}
+
+/**
+ * The finished day that ran the most vehicles on record, for the all-time card.
+ * @param props - Component props.
+ * @param props.read - Each finished day's vehicles, already given its limited wait.
+ * @param props.hrefFor - The How busy page for a day, carrying the filters.
+ * @returns The line, or null with no day read in time.
+ */
+async function BusiestDay({
+  read,
+  hrefFor,
+}: {
+  read: Promise<DayTotal[] | null>;
+  hrefFor: (date: string) => string;
+}): Promise<JSX.Element | null> {
+  const days = ((await read) ?? []).filter((d) => d.vehicles > 0);
+  if (days.length === 0) return null;
+  const top = days.reduce((a, b) => (b.vehicles > a.vehicles ? b : a));
+  return (
+    <p className="text-sm text-at-muted">
+      Busiest full day:{" "}
+      <Link href={hrefFor(top.date)} className="at-link">
+        {serviceDayLabel(top.date)}
+      </Link>
+      , with <strong className="text-at-ink">{formatCount(top.vehicles)}</strong> in all
+    </p>
   );
 }
 
@@ -155,6 +283,8 @@ export function startVehicleCounts(
  *   running to the day's end reads "to now".
  * @param props.counts - The counts, already started by the page ({@link startVehicleCounts});
  *   started here when absent.
+ * @param props.busyDay - The day the window is, to add its total and most at once with a link
+ *   to the How busy page. Left out with a part of the day set, which that page cannot show.
  * @returns The cards.
  */
 export async function VehicleCards({
@@ -165,6 +295,7 @@ export async function VehicleCards({
   hours = null,
   live = false,
   counts,
+  busyDay,
 }: {
   range: DateRange;
   label: string;
@@ -173,11 +304,19 @@ export async function VehicleCards({
   hours?: HourRange | null;
   live?: boolean;
   counts?: VehicleCountReads;
+  busyDay?: BusyDay;
 }): Promise<JSX.Element> {
   const { windowCount, allTimeCount } = counts ?? startVehicleCounts(range, mode, schools, hours);
-  // Keep the function alive past the response until both counts land, so a count
+  const busyRead = busyDay?.reads?.busy ?? null;
+  // Whole days only, so the busiest day is not named beside a part of the day.
+  const totalsRead = hours
+    ? null
+    : (busyDay?.reads?.totals ?? startVehicleTotals({ mode, schools }));
+  const busyInTime = busyRead && settleWithin(busyRead, VEHICLE_COUNT_WAIT_MS);
+  const totalsInTime = totalsRead && settleWithin(totalsRead, VEHICLE_COUNT_WAIT_MS);
+  // Keep the function alive past the response until every count lands, so a count
   // cut off by the wait still fills the day caches for the next visit.
-  after(() => Promise.all([windowCount, allTimeCount]));
+  after(() => Promise.all([windowCount, allTimeCount, totalsRead, busyDay?.reads?.standing]));
   const [inWindow, allTime] = await Promise.all([
     settleWithin(windowCount, VEHICLE_COUNT_WAIT_MS),
     settleWithin(allTimeCount, VEHICLE_COUNT_WAIT_MS),
@@ -194,12 +333,44 @@ export async function VehicleCards({
   return (
     <>
       <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
-        <VehicleCard eyebrow={`${label}${within(live)}`} counts={inWindow} modes={modes} />
+        <VehicleCard eyebrow={`${label}${within(live)}`} counts={inWindow} modes={modes}>
+          {busyDay && !hours && inWindow && (
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p className="text-sm text-at-muted">
+                <strong className="text-at-ink">
+                  {formatCount(modes.reduce((n, m) => n + inWindow[m], 0))}
+                </strong>{" "}
+                in all
+                {busyInTime && (
+                  <Suspense fallback={null}>
+                    <MostAtOnce date={busyDay.date} read={busyInTime} />
+                  </Suspense>
+                )}
+              </p>
+              <MoreLink href={busyDay.href}>How busy it was</MoreLink>
+            </div>
+          )}
+        </VehicleCard>
         <VehicleCard
           eyebrow={`All time, since ${DATA_START_SHORT}${within(false)}`}
           counts={allTime}
           modes={modes}
-        />
+        >
+          {totalsInTime && (
+            <Suspense fallback={null}>
+              <BusiestDay
+                read={totalsInTime}
+                hrefFor={(day) =>
+                  buildHref("/busy", {
+                    day,
+                    mode: mode ?? undefined,
+                    school: schoolFilterParam(schools),
+                  })
+                }
+              />
+            </Suspense>
+          )}
+        </VehicleCard>
       </div>
       {modes.includes("TRAIN") && <p className="text-xs text-at-muted">{TRAIN_COUNT_NOTE}</p>}
     </>

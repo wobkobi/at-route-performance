@@ -3,6 +3,7 @@
 import { cachedForDay, scheduledAtWindow } from "@/lib/data/cache";
 import { aggregateRows } from "@/lib/data/raw";
 import { getRouteModeMap } from "@/lib/data/routes";
+import { withScanSlot } from "@/lib/data/scan-gate";
 import { type ShameFilter, worstStopRouteIds } from "@/lib/data/shame-filter";
 import { prisma } from "@/lib/db";
 import {
@@ -17,8 +18,9 @@ import {
   nzServiceDayString,
   serviceDatesInRange,
 } from "@/lib/time/service-day";
+import { type DayBusyness, summariseDay, type TripSpan } from "@/lib/vehicle/concurrency";
 import type { VehicleRunRow } from "@/lib/vehicle/detail";
-import { type VehicleDayRow, type VehicleTotal, mergeVehicleDays } from "@/lib/vehicle/rank";
+import { mergeVehicleDays, type VehicleDayRow, type VehicleTotal } from "@/lib/vehicle/rank";
 
 /** A vehicle's row straight from the pipeline, before its mode is looked up. */
 type RawVehicleDay = Omit<VehicleDayRow, "m">;
@@ -136,6 +138,90 @@ export async function getVehicleWorkByDay(
   const days = serviceDatesInRange(range).filter((d) => d <= today);
   const rows = await Promise.all(days.map((d) => cachedVehicleWorkOfDay(d, filter, revalidate)));
   return days.map((date, i) => ({ date, rows: rows[i] ?? [] }));
+}
+
+/**
+ * How busy one service day was: vehicles, trips and how many were out at once, hour by
+ * hour. It reads the same arrivals as {@link getVehicleWork}, so the two count the same
+ * vehicles. Until the nightly pass has checked a day, `getVehicleCounts` can count a few more,
+ * since it keeps vehicles whose only readings sit far off their run. This read keeps its own scan and entry: a change to that read's callback would drop
+ * every past day it has cached. Only the folded day is cached, not its thousands of trips.
+ * @param date - Service date (`YYYY-MM-DD`).
+ * @param filter - Mode/school filters, as the boards take them.
+ * @param filter.mode - Restrict to this mode; null for every mode.
+ * @param filter.schools - Which school services count (default leave them out).
+ * @param revalidate - TTL for the live day, in seconds.
+ * @returns The day's activity.
+ */
+export function getDayBusyness(
+  date: string,
+  { mode = null, schools = "exclude" }: ShameFilter,
+  revalidate: number,
+): Promise<DayBusyness> {
+  const key = ["day-activity-v2", date, mode ?? "all", schools];
+  return cachedForDay(
+    async (classified) => {
+      const range = nzServiceDayRange(date);
+      const [routeIds, modeOf] = await Promise.all([
+        worstStopRouteIds(mode, schools),
+        getRouteModeMap(),
+      ]);
+      const match: Record<string, unknown> = {
+        scheduledAt: scheduledAtWindow(range),
+        ...realDeviationMatchFor(classified, { departures: true }),
+        vehicleId: { $regex: "^[0-9]+$" },
+      };
+      if (routeIds) match.routeId = { $in: routeIds };
+      /**
+       * An instant as whole minutes from the day's start. A run ahead of its timetable can
+       * reach its first stop before 4am, so the minute is held at zero.
+       * @param field - The instant's field path.
+       * @returns The expression.
+       */
+      const minuteOf = (field: string): object => ({
+        $max: [
+          0,
+          {
+            $floor: {
+              $divide: [{ $subtract: [field, { $date: range.start.toISOString() }] }, 60_000],
+            },
+          },
+        ],
+      });
+      const spans = await withScanSlot(key.join(":"), "front", () =>
+        aggregateRows<TripSpan>("ArrivalEvent", [
+          { $match: match },
+          ...unclassifiedRunLevelStages(classified, ["vehicleId", "actualAt"]),
+          {
+            $group: {
+              _id: { v: "$vehicleId", t: "$tripId" },
+              r: { $first: "$routeId" },
+              first: { $min: "$actualAt" },
+              last: { $max: "$actualAt" },
+            },
+          },
+          {
+            $project: {
+              _id: 0,
+              v: "$_id.v",
+              t: "$_id.t",
+              r: 1,
+              s: minuteOf("$first"),
+              e: minuteOf("$last"),
+            },
+          },
+        ]),
+      );
+      return summariseDay(
+        spans,
+        modeOf,
+        Math.round((range.end.getTime() - range.start.getTime()) / 60_000),
+      );
+    },
+    key,
+    date,
+    revalidate,
+  );
 }
 
 /**

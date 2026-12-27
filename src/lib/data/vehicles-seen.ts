@@ -26,6 +26,7 @@ import {
   shiftDays,
 } from "@/lib/time/service-day";
 import { type HourRange, hourRangeParam, hoursInRange } from "@/lib/time/time-of-day";
+import type { DayTotal } from "@/lib/vehicle/busy-rank";
 import {
   countVehicles,
   mergeVehicles,
@@ -326,4 +327,70 @@ export async function getVehicleCountsAllTime(
     cachedVehiclesOfDay(today, filter, revalidate, hours, "front"),
   ]);
   return countVehicles([past, current]);
+}
+
+/**
+ * Distinct vehicles on each finished day on record, for ranking one day against the rest.
+ * Stored days come from one read of the daily sets, cached under the days it covered as
+ * {@link cachedStoredVehicles} is; a finished day without a set is scanned through its own day
+ * entry, behind the shown window's scans. Today is left out, since its count is still rising.
+ * @param filter - Mode/school filters.
+ * @param revalidate - Passed to a day's own scan, in seconds.
+ * @returns One total per finished day, unordered.
+ */
+export async function getVehicleTotalsByDay(
+  filter: ShameFilter,
+  revalidate: number,
+): Promise<DayTotal[]> {
+  const today = nzServiceDayString(new Date());
+  const history = {
+    start: nzServiceDayRange(DATA_START_DAY).start,
+    end: nzServiceDayRange(today).start,
+  };
+  if (history.end <= history.start) return [];
+  const lookups = startLookups(filter);
+  const marked = await markedDays(history);
+  const daysHash = createHash("sha1").update(marked.join(",")).digest("base64url");
+  const stored =
+    marked.length === 0
+      ? []
+      : await unstable_cache(
+          async () => {
+            const [routeIds, modeOf] = await lookups;
+            const rows = await aggregateRows<{ date: BsonDate; vehicles: number }>(
+              "DailyVehicleSet",
+              [
+                {
+                  $match: {
+                    date: { $in: marked.map(($date) => ({ $date })) },
+                    // Every known route when unfiltered, which leaves the marker rows out too.
+                    routeId: { $in: routeIds ?? [...modeOf.keys()] },
+                  },
+                },
+                { $unwind: "$vs" },
+                { $group: { _id: { d: "$date", v: "$vs.v" } } },
+                { $group: { _id: "$_id.d", vehicles: { $sum: 1 } } },
+                { $project: { _id: 0, date: "$_id", vehicles: 1 } },
+              ],
+            );
+            return rows.map((r) => ({
+              date: nzServiceDayString(new Date(toIso(r.date))),
+              vehicles: r.vehicles,
+            }));
+          },
+          cacheKey(["vehicle-totals-by-day", daysHash, ...filterKey(filter, null)], "final"),
+          { revalidate: COMPLETED_DAY_REVALIDATE },
+        )();
+  const storedDays = new Set(marked.map((d) => nzServiceDayString(new Date(d))));
+  const scanned = await Promise.all(
+    serviceDatesInRange(history)
+      .filter((d) => d < today && !storedDays.has(d))
+      .map(async (date) => {
+        const c = countVehicles([
+          await cachedVehiclesOfDay(date, filter, revalidate, null, "back"),
+        ]);
+        return { date, vehicles: c.BUS + c.TRAIN + c.FERRY };
+      }),
+  );
+  return [...stored, ...scanned];
 }

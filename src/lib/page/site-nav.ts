@@ -11,6 +11,7 @@ export interface NavSection {
   href:
     | "/"
     | "/days"
+    | "/busy"
     | "/routes"
     | "/operators"
     | "/vehicles"
@@ -40,6 +41,7 @@ export const NAV_GROUPS: readonly (readonly NavSection[])[] = [
   [
     { href: "/", label: "Overview", under: [], primary: true },
     { href: "/days", label: "Days", under: [] },
+    { href: "/busy", label: "Busy", under: [] },
     { href: "/live", label: "Live", under: [], carries: ["mode"], primary: true },
     { href: "/alerts", label: "Alerts", under: [], carries: ["mode"] },
   ],
@@ -76,11 +78,12 @@ export interface SitePage {
  * Every page a reader can go to, in top-bar order: the footer's Explore list,
  * the 404 page's directory, the sitemap's sections and the nightly warm's pages. It differs from {@link NAV_SECTIONS} only in giving
  * the three worst-of boards one entry each where the top bar has a single Shame
- * tab, and in spelling out the three short tab labels.
+ * tab, and in spelling out the short tab labels.
  */
 export const SITE_PAGES = [
   { href: "/", label: "Overview", takesDay: true },
   { href: "/days", label: "Day by day" },
+  { href: "/busy", label: "How busy", takesDay: true },
   { href: "/live", label: "Live now", carries: ["mode"] },
   { href: "/alerts", label: "Service alerts", carries: ["mode"] },
   { href: "/routes", label: "Routes", takesDay: true },

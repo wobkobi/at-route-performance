@@ -17,6 +17,7 @@ describe("pageWarmPaths", () => {
     // Every page with a day stepper belongs here, and nothing without one.
     expect(paths).toContain("/vehicles?day=2027-01-02");
     expect(paths).toContain("/operators?day=2027-01-02");
+    expect(paths).toContain("/busy?day=2027-01-02");
     expect(paths.some((p) => p.startsWith("/days?") || p.startsWith("/live?"))).toBe(false);
   });
 
