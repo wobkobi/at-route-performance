@@ -15,7 +15,9 @@ import { getRecentStopIds, routeIdsForSlug } from "@/lib/data";
 import { DAY_REVALIDATE, HOUR_REVALIDATE, TEN_MINUTE_REVALIDATE } from "@/lib/data/revalidate";
 import { prisma } from "@/lib/db";
 import { offsetPath } from "@/lib/map/route-geo";
+import { uncoveredStretches } from "@/lib/map/straight-hops";
 import { memCache, unstable_cache } from "@/lib/mem-cache";
+import type { Mode } from "@/lib/mode";
 import { getRoutePattern } from "@/lib/route/pattern";
 import { normaliseHeadsign, stationId, stationName } from "@/lib/stop/station";
 import { DATA_START_DAY } from "@/lib/time/data-start";
@@ -102,6 +104,8 @@ export interface MapStop {
   on_time_pct: number | null;
   /** Average absolute deviation (off-by); when set, the popup shows it too. */
   avg_abs_delay_sec?: number | null;
+  /** The stop's own mode, for its on-time limits on a map that mixes modes. */
+  mode?: Mode;
   /** The routes calling there, for the popup on a stop's own page. */
   routes?: string[];
   /** Arrivals recorded there, for the same popup. */
@@ -527,8 +531,8 @@ async function queryRouteShape(
   const nameByStop = new Map(usedStations.map((cid) => [cid, canonName.get(cid) ?? cid]));
 
   // Road geometry: load the merged variants' GTFS shapes; draw each direction's
-  // real road path offset to its own side. Fall back to a straight station-to-
-  // station line when a shape is missing.
+  // real road path offset to its own side. A variant with no shape falls back to
+  // straight station-to-station lines, only where no other path joins the stations.
   const shapeIds = [
     ...new Set(mergedVariants.map((v) => v.shapeId).filter((s): s is string => !!s)),
   ];
@@ -547,22 +551,38 @@ async function queryRouteShape(
     shapeDocs.map((s) => [s.id, s.points as unknown as [number, number][]]),
   );
 
+  /**
+   * A variant's stored road path, when it has a usable one.
+   * @param v - The variant.
+   * @returns The path as `[lon, lat]` pairs, or undefined.
+   */
+  const pathOf = (v: RouteVariant): [number, number][] | undefined => {
+    const shape = v.shapeId ? shapeById.get(v.shapeId) : undefined;
+    return shape && shape.length > 1 ? shape : undefined;
+  };
   const routeLines: RouteLine[] = mergedVariants
-    .map((v) => {
-      const shape = v.shapeId ? shapeById.get(v.shapeId) : undefined;
-      const points =
-        shape && shape.length > 1
-          ? // Shapes store [lon, lat]; the map wants [lat, lon]. Offset by direction.
-            offsetPath(
-              shape.map(([lon, lat]) => [lat, lon] as [number, number]),
-              ROAD_OFFSET_M,
-              v.directionId === 1 ? -1 : 1,
-            )
-          : v.stopIds
-              .map((id) => canonCoord.get(id))
-              .filter((s): s is NonNullable<typeof s> => Boolean(s))
-              .map((s) => [s.lat, s.lon] as [number, number]);
-      return { directionId: v.directionId, points };
+    .flatMap((v): RouteLine[] => {
+      const shape = pathOf(v);
+      if (shape) {
+        // Shapes store [lon, lat]; the map wants [lat, lon]. Offset by direction.
+        const points = offsetPath(
+          shape.map(([lon, lat]) => [lat, lon] as [number, number]),
+          ROAD_OFFSET_M,
+          v.directionId === 1 ? -1 : 1,
+        );
+        return [{ directionId: v.directionId, points }];
+      }
+      // Only within the direction, so the direction filter leaves no gap.
+      const drawn = mergedVariants
+        .filter((o) => o.directionId === v.directionId && pathOf(o))
+        .map((o) => o.stopIds);
+      return uncoveredStretches(v.stopIds, drawn).map((ids) => ({
+        directionId: v.directionId,
+        points: ids
+          .map((id) => canonCoord.get(id))
+          .filter((s): s is NonNullable<typeof s> => Boolean(s))
+          .map((s) => [s.lat, s.lon] as [number, number]),
+      }));
     })
     .filter((line) => line.points.length > 1);
 
@@ -598,7 +618,7 @@ async function loadRouteShape(
   try {
     const stored = await unstable_cache(
       async () => toStored(await queryRouteShape(routeId, mode, directionsRaw, filterRecent)),
-      ["route-shape-v2", routeId, latestId, mode, filterRecent ? "recent" : "all"],
+      ["route-shape-v4", routeId, latestId, mode, filterRecent ? "recent" : "all"],
       { revalidate: filterRecent ? DAY_REVALIDATE : HOUR_REVALIDATE },
     )();
     return fromStored(stored);
@@ -632,7 +652,7 @@ export async function buildRouteView(
     // every request. An empty shape is held briefly, so a route whose stops sync
     // later in the day draws soon after.
     shape = await memCache(
-      `route-shape|${latestId}|${mode}`,
+      `route-shape-v4|${latestId}|${mode}`,
       (s) => (s.staticStops.length > 0 ? HOUR_REVALIDATE : TEN_MINUTE_REVALIDATE),
       () => loadRouteShape(routeId, latestId, mode),
     );

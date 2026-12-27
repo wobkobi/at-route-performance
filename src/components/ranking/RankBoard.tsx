@@ -94,22 +94,13 @@ function rowMagnitude(row: RouteRow): number {
   return Math.abs(row.avg_abs_delay_sec ?? row.avg_delay_sec ?? 0);
 }
 
-/**
- * The off-schedule key's entries, one per tone a row can take. Rows are toned by
- * direction (see {@link offScheduleValue}), so "on time" only marks a row whose
- * average rounds to 0s and needs no swatch of its own.
- */
+/** The off-schedule key's entries, one per tone a row can take. */
 const DELAY_KEYS: ReadonlyArray<{ tone: OffScheduleTone; swatch: string; label: string }> = [
   { tone: "late", swatch: "bg-at-late", label: "Late" },
   { tone: "early", swatch: "bg-at-early-strong", label: "Early" },
   { tone: "mixed", swatch: "bg-at-cosmic", label: "Mixed" },
+  { tone: "ontime", swatch: "bg-at-ontime", label: "On time" },
 ];
-
-/**
- * Tone a ranked row by the way it leaned, not by the on-time band: a board of
- * the routes furthest off the timetable never colours one "on time".
- */
-const BY_DIRECTION = { toneBy: "direction" } as const;
 
 /**
  * Key for the off-schedule board's value and bar colours. Each value already
@@ -117,7 +108,7 @@ const BY_DIRECTION = { toneBy: "direction" } as const;
  * on a week view ten green rows under a heading reading "Most off-schedule" look
  * like good news until something says what the green means.
  * @param props - Component props.
- * @param props.tones - Key only these tones; every tone when omitted.
+ * @param props.tones - Key only these tones; every one when omitted.
  * @returns The key row.
  */
 function DelayColourKey({ tones }: { tones?: ReadonlySet<OffScheduleTone> }): JSX.Element {
@@ -226,10 +217,7 @@ export function RankBoard({
   const tones = compactKey
     ? new Set(
         rows
-          .map(
-            (r) =>
-              offScheduleValue(r.avg_delay_sec, r.avg_abs_delay_sec, r.mode, BY_DIRECTION).tone,
-          )
+          .map((r) => offScheduleValue(r.avg_delay_sec, r.avg_abs_delay_sec, r.mode).tone)
           .filter((t) => t !== "none"),
       )
     : undefined;
@@ -277,12 +265,7 @@ export function RankBoard({
           {rows.map((r, i) => {
             // Ranked by abs deviation, so the value always names a distance and
             // the column reads in descending order.
-            const off = offScheduleValue(
-              r.avg_delay_sec,
-              r.avg_abs_delay_sec,
-              r.mode,
-              BY_DIRECTION,
-            );
+            const off = offScheduleValue(r.avg_delay_sec, r.avg_abs_delay_sec, r.mode);
             // An unknown share is the placeholder alone: a percent sign welded to
             // it read "—%", which looks like a measured figure that failed to print.
             const value = metric === "delay" ? off.text : formatPct(r.on_time_pct);

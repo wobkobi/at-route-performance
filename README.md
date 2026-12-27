@@ -10,8 +10,9 @@ the Routes list, the per-route and per-stop pages - is built from those two coll
 
 ## What it measures
 
-- **On time** means 1 minute early to 5 minutes late for buses and trains, 5 minutes either side for
-  ferries. That window is a project choice, not AT's.
+- **On time** means less than 1 minute early to less than 5 minutes late for buses and trains, less
+  than 5 minutes either side for ferries. Exactly on a limit is early or late. That window is a
+  project choice, not AT's.
 - **Arrivals** counts stop visits, not trips: one run of a 30-stop route contributes 30.
 - **Cancellations** count as the wait a rider had. A cancelled trip records no arrival, so on
   arrivals alone cancelling a service would improve a route's figures. Instead every stop it failed

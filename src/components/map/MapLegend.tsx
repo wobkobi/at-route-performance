@@ -77,7 +77,7 @@ export function MapMarkKey({
     items.push({
       key: "live",
       swatch: (
-        <svg viewBox="0 0 40 40" className="-mt-1 h-8 w-8 shrink-0" aria-hidden>
+        <svg viewBox="0 0 40 40" className="-mt-1 h-8 w-8 shrink-0 overflow-visible" aria-hidden>
           <circle
             cx="20"
             cy="20"

@@ -20,7 +20,7 @@ const LOG_FROM_MS = 250;
  */
 export async function timedRead<T>(label: string, fn: () => Promise<T>): Promise<T> {
   if (!READ_TIMING) return fn();
-  const startedAt = Date.now();
+  const startedAt = performance.now();
   let failed = false;
   try {
     return await fn();
@@ -28,7 +28,7 @@ export async function timedRead<T>(label: string, fn: () => Promise<T>): Promise
     failed = true;
     throw err;
   } finally {
-    const ms = Date.now() - startedAt;
+    const ms = Math.round(performance.now() - startedAt);
     if (ms >= LOG_FROM_MS) {
       console.log(`[READ-TIMING] ${label} ${ms}ms${failed ? " (failed)" : ""}`);
     }

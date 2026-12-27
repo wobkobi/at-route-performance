@@ -4,7 +4,9 @@
 // stretches of line no run uses, and the announced detours no run has shown yet (rule 28). Pure and
 // client-safe; lib/strip/view.ts words the notes.
 import { pushTo } from "@/lib/collections";
-import { bypassSpan, closedRuns, type RouteStrip, type StripSide } from "@/lib/strip/route-strip";
+import { bypassSpan } from "@/lib/strip/geometry";
+import { closedRuns } from "@/lib/strip/route-strip";
+import type { RouteStrip, StripSide } from "@/lib/strip/types";
 import type { RouteVariant } from "@/types/api";
 
 /** A recorded closure or detour as the diagram reads it, instants in epoch ms. */

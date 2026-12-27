@@ -53,6 +53,24 @@ describe("routePaths", () => {
     expect(pathLength(branch)).toBeLessThan(900);
   });
 
+  it.each([
+    [55, 1],
+    [75, 2],
+  ])("draws a road running %i m beside the main one as %i path(s)", (apart, count) => {
+    // The way back on a divided road can sit past the covering distance; a
+    // street further off is a road of its own.
+    const out = { points: line([0, 0], [2000, 0]), trips: 116 };
+    const back = {
+      points: [
+        ...line([1500, 0], [1400, apart]),
+        ...line([1400, apart], [600, apart]).slice(1),
+        ...line([600, apart], [500, 0]).slice(1),
+      ],
+      trips: 110,
+    };
+    expect(routePaths([out, back])).toHaveLength(count);
+  });
+
   it("runs a branch that leaves at an angle all the way onto the road it leaves and rejoins", () => {
     // A 3 km trunk east, and a shorter pattern that bows north off it at 30
     // degrees between 500 m and 1.5 km. Ending where the bow first comes within

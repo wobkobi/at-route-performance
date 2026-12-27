@@ -2,7 +2,7 @@
 // src/components/route/RouteStrip.tsx
 // The route diagram as a strip map: one line down the page carrying both directions, each stop a
 // ring split between them, with its name and a figure column per direction beside it. The line
-// and rings are one svg behind each column, drawn 1:1 from lib/strip/route-strip.ts; the names and
+// and rings are one svg behind each column, drawn 1:1 from lib/strip/geometry.ts; the names and
 // figures are the rows of a list on the same 32px pitch, so CSS wraps or cuts a name to fit and
 // the figure columns size to their widest figure.
 
@@ -17,20 +17,18 @@ import { midSentence } from "@/lib/format";
 import { stopHref } from "@/lib/page/hrefs";
 import { useUrlParam } from "@/lib/page/use-url-param";
 import { DETOUR_STROKE, ROUTE_LINE_STROKE } from "@/lib/route/colour";
+import { bypassSpan, layoutStrip, pickBreaks } from "@/lib/strip/geometry";
 import type { StripMarks } from "@/lib/strip/marks";
+import type { StopSplit } from "@/lib/strip/stop-split";
 import {
   BYPASS_OFF,
-  bypassSpan,
-  layoutStrip,
-  pickBreaks,
   STRIP_LANE,
   STRIP_ROW,
   type SegmentMark,
   type StripColumn,
   type RouteStrip as StripData,
   type StripSide,
-} from "@/lib/strip/route-strip";
-import type { StopSplit } from "@/lib/strip/stop-split";
+} from "@/lib/strip/types";
 import { stripView, type HalfTone, type StripView } from "@/lib/strip/view";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -159,11 +157,15 @@ export function RouteStrip({
   // Seeded from the live URL, since Back restores a page rendered before `ver` was written.
   // Only a key with a chip on screen counts: a minor version has none, and neither does a route
   // with a single version.
-  const [version, setVersion] = useState<string | null>(() => {
+  const [picked, setVersion] = useState<string | null>(() => {
     const ver = searchParams.get("ver");
     const majors = strip.versions.filter((v) => !v.minor);
     return majors.length > 1 && majors.some((v) => v.key === ver) ? ver : null;
   });
+  // Checked on every render: a refresh can drop the picked version once it is no longer running,
+  // and with its chip gone nothing on screen could clear it, leaving the whole line grey.
+  const chips = strip.versions.filter((v) => !v.minor);
+  const version = chips.length > 1 && chips.some((v) => v.key === picked) ? picked : null;
   useUrlParam("ver", version);
   // The rows whose stop has a page, the only ones focus can rest on.
   const linked = useMemo(() => strip.rows.flatMap((r, i) => (r.stopIds[0] ? [i] : [])), [strip]);
@@ -207,7 +209,6 @@ export function RouteStrip({
     );
   }
 
-  const chips = strip.versions.filter((v) => !v.minor);
   const minor = strip.versions.filter((v) => v.minor);
   const twoWay = strip.down.length > 0 && strip.up.length > 0;
   // A strand for the second column runs out right of its lane, so the names start clear of it too.

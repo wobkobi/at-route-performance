@@ -456,7 +456,7 @@ function nothingStoodOut(noun: string): SubjectBodyProps {
     name: null,
     subname: null,
     hero: { text: "No shame", toneClass: "text-at-ink" },
-    lines: [`No ${noun} averaged more than ${formatDuration(ON_TIME_LATE_SEC)} off schedule`],
+    lines: [`No ${noun} averaged ${formatDuration(ON_TIME_LATE_SEC)} or more off schedule`],
   };
 }
 

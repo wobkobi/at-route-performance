@@ -26,7 +26,7 @@ import {
  * `unstable_cache` entries outlive deploys. A re-run of the aggregate needs no
  * bump: it moves the day's stamp ({@link summaryStampFor}).
  */
-const PASS_VERSION = "g4";
+const PASS_VERSION = "g5";
 
 /** How long a day's summary stamp is held in process before it is asked again. */
 const MINUTE_SEC = 60;

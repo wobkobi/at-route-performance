@@ -38,9 +38,11 @@ export function readGlyphs(container: HTMLElement | null): Map<string, MarkerGly
 
 /**
  * The heading chevron, in the marker's 40x40 box: the route arrows' shape, its
- * tip on the ring's top edge. The map key draws the same path.
+ * wings on the ring's outer edge and its tip well clear of it, so the heading
+ * reads at a glance. The tip is outside the box, so any svg drawing this path
+ * needs visible overflow. The map key draws the same path.
  */
-export const VEHICLE_CHEVRON = "M20 0.75 L27.5 10 L20 7 L12.5 10 Z";
+export const VEHICLE_CHEVRON = "M20 -5 L31 9 L20 5 L9 9 Z";
 
 /** What a vehicle marker shows. */
 export interface VehicleMarkerOptions {
@@ -78,7 +80,7 @@ export function vehicleMarkerHtml(o: VehicleMarkerOptions): string {
         `<path d="${VEHICLE_CHEVRON}" fill="${o.ring}" stroke="#fff" ` +
         `stroke-width="1.5" stroke-linejoin="round" paint-order="stroke"/></g>`;
   return (
-    `<svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">` +
+    `<svg viewBox="0 0 40 40" width="40" height="40" overflow="visible" aria-hidden="true">` +
     halo +
     `<circle cx="20" cy="20" r="14" fill="#fff" stroke="${o.ring}" stroke-width="3"/>` +
     glyph +
@@ -88,9 +90,9 @@ export function vehicleMarkerHtml(o: VehicleMarkerOptions): string {
 }
 
 /**
- * A vehicle marker as a Leaflet `divIcon`. The tooltip anchor sits just past the
- * ring (radius 14 plus half the 3px stroke), so a label bound to the right starts
- * beside the disc rather than over it.
+ * A vehicle marker as a Leaflet `divIcon`. The tooltip anchor plus
+ * Leaflet's own 6px margin starts a label bound to the right just past the
+ * chevron's tip (25px from the centre), so it never covers an eastward heading.
  * @param L - The Leaflet module.
  * @param o - Marker options.
  * @returns The icon.
@@ -101,9 +103,22 @@ export function vehicleIcon(L: typeof Leaflet, o: VehicleMarkerOptions): Leaflet
     html: vehicleMarkerHtml(o),
     iconSize: [40, 40],
     iconAnchor: [20, 20],
-    tooltipAnchor: [16, 0],
+    tooltipAnchor: [20, 0],
   });
 }
+
+/**
+ * From this zoom a map of many routes draws its vehicles as the full marker: the
+ * mode's icon in a delay-coloured ring, with a heading chevron. At street level a
+ * screen holds a few dozen, where wider views would pile them up.
+ */
+export const ICON_ZOOM = 15;
+
+/**
+ * From this zoom up to {@link ICON_ZOOM} such a map draws its vehicles as filled
+ * dots with the mode's glyph in white, and below it as plain dots.
+ */
+export const DOT_ICON_ZOOM = 13;
 
 /** What a filled vehicle dot shows. */
 export interface VehicleDotOptions {

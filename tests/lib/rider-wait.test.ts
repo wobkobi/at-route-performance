@@ -52,10 +52,11 @@ describe("riderWaitPenalties", () => {
   it("charges a trip that never ran every stop at the wait for the next run", () => {
     const { routes, trips } = riderWaitPenalties(runs, [flag("x", 5)]);
     expect(trips.x).toMatchObject({ waitSec: 300, events: 20 });
-    expect(routes.R).toEqual({ events: 20, delaySec: 6000, lateEvents: 0 });
+    expect(routes.R).toEqual({ events: 20, delaySec: 6000, lateEvents: 20 });
   });
 
-  it("counts a wait past the late bound as late", () => {
+  it("counts a wait at or past the late bound as late, and a shorter one as on time", () => {
+    expect(riderWaitPenalties(runs, [flag("x", 6)]).routes.R?.lateEvents).toBe(0);
     const { routes } = riderWaitPenalties([run("a", 0), run("b", 30)], [flag("x", 1)]);
     expect(routes.R?.lateEvents).toBe(20);
   });
@@ -131,7 +132,7 @@ describe("penaltiesInHours", () => {
       R: { events: 20, delaySec: 20 * WAIT_CAP_SEC, lateEvents: 20 },
     });
     expect(penaltiesInHours(trips, { from: 8, to: 9 })).toEqual({
-      R: { events: 40, delaySec: 20 * 300 + 20 * 1500, lateEvents: 20 },
+      R: { events: 40, delaySec: 20 * 300 + 20 * 1500, lateEvents: 40 },
     });
     expect(penaltiesInHours(trips, { from: 12, to: 15 })).toEqual({});
   });

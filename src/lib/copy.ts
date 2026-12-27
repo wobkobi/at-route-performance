@@ -29,7 +29,7 @@ export const ON_TIME_WINDOW_NOTE = "That window is this site's choice, not AT's.
 /**
  * The on-time window's edges in whole minutes.
  * @param mode - The mode whose window applies; omitted, the bus and train window.
- * @returns How early and how late a run can be and still count as on time.
+ * @returns How early and how late a run counts as early or late rather than on time.
  */
 export function onTimeWindowMinutes(mode?: string): { early: number; late: number } {
   return {
@@ -42,12 +42,14 @@ export function onTimeWindowMinutes(mode?: string): { early: number; late: numbe
  * The on-time window as words.
  * @param mode - The mode whose window applies. Omit it on a surface that mixes
  *   modes: it then takes the bus and train window, which is the tighter one.
- * @returns "1 min early to 5 min late", or "5 min either way" when the mode's
- *   window is symmetric.
+ * @returns "less than 1 min early to less than 5 min late", or "less than 5 min
+ *   either way" when the mode's window is symmetric.
  */
 export function onTimeWindowPhrase(mode?: string): string {
   const { early, late } = onTimeWindowMinutes(mode);
-  return early === late ? `${late} min either way` : `${early} min early to ${late} min late`;
+  return early === late
+    ? `less than ${late} min either way`
+    : `less than ${early} min early to less than ${late} min late`;
 }
 
 /**
@@ -65,11 +67,11 @@ export function onTimeWindowSentence(mode?: string): string {
 }
 
 /**
- * The caption under a board ranked on how far off schedule a route ran. Its
- * colours report direction only, so it says so before naming the window the
- * reliable board beside it counts against.
+ * The caption under a board ranked on how far off schedule a route ran. It
+ * says what the colours mean before naming the window they, and the reliable
+ * board beside it, count against.
  */
-export const OFF_SCHEDULE_CAPTION = `Ranked by average time off the timetable, either way; the colour shows which way. ${onTimeWindowSentence()}`;
+export const OFF_SCHEDULE_CAPTION = `Ranked by average time off the timetable, either way; the colour shows on time, late or early. ${onTimeWindowSentence()}`;
 
 /**
  * Caption for the reliable board, whose column is the on-time share itself.

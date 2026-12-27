@@ -110,6 +110,16 @@ describe("boundFor", () => {
     );
   });
 
+  it("drops a train's via when it only names platforms by code", () => {
+    expect(boundFor("Pukekohe 3 Clockwise To Newmarket 2 Via NKT1, PPK 3", "TRAIN")).toBe(
+      "to Newmarket",
+    );
+    expect(boundFor("Newmarket 2 Anti Clockwise To Puhinui 2 Via NKT 4", "TRAIN")).toBe(
+      "to Puhinui",
+    );
+    expect(boundFor("Newmarket 2 To Manukau 1 Via CRL", "TRAIN")).toBe("to Manukau via Crl");
+  });
+
   it("keeps a headsign with no origin whole", () => {
     expect(boundFor("Freemans Bay Loop", "BUS")).toBe("to Freemans Bay Loop");
   });

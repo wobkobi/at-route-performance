@@ -13,8 +13,9 @@
 import { AlertBanner } from "@/components/AlertBanner";
 import { RangeControls } from "@/components/date/RangeControls";
 import { LoadingBlock } from "@/components/Loading";
-import { StopDotKey } from "@/components/map/MapLegend";
+import { MapMarkKey, StopDotKey } from "@/components/map/MapLegend";
 import StopMapWrapper from "@/components/map/StopMapWrapper";
+import { ModeIcon } from "@/components/ModeIcon";
 import { PunctualityStat, StatCell, type PunctualityBreakdown } from "@/components/PunctualityStat";
 import { RankBoard } from "@/components/ranking/RankBoard";
 import { NextDepartures } from "@/components/stop/NextDepartures";
@@ -41,6 +42,7 @@ import {
   getStopLiveStatus,
   getStopStats,
   getStopSurroundings,
+  getTimetabledStops,
   LIVE_DAY_REVALIDATE,
   NO_SURROUNDINGS,
   revalidateFor,
@@ -57,7 +59,7 @@ import { getStopDepartures, type StopDepartures } from "@/lib/feed/at-stop-trips
 import { formatCount, formatDuration, formatPct, UNKNOWN_VALUE } from "@/lib/format";
 import { fareZonesOf } from "@/lib/geo/fare-zone-geo";
 import { FARE_ZONE_LABEL } from "@/lib/geo/fare-zones";
-import { parseMode, type Mode } from "@/lib/mode";
+import { modeOrBus, parseMode, type Mode } from "@/lib/mode";
 import { cardPath, cardWhenSuffix, pageMetadata, parseStopCard } from "@/lib/og";
 import { parseStopHour, routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
 import { resolveRequestedDay, resolveShownDay } from "@/lib/page/nav";
@@ -82,7 +84,8 @@ import {
   MIN_PLATFORM_EVENTS,
   platformNoun,
   platformsDiffer,
-  type PlatformRow,
+  unusedPlatformsNote,
+  type PlatformStats,
 } from "@/lib/stop/station-platforms";
 import type { NearbyFigures } from "@/lib/stop/surroundings";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
@@ -276,6 +279,14 @@ export default async function StopPage({
   );
   const noun = platformNoun(stats.platform_labels.map((label) => ({ label })));
   const board = loadStopBoard(stats.schedule_stop_id, stats.platform_ids, scheduleDate);
+  const idle = stats.platforms.length > 0 ? stats.idle_platforms : [];
+  const timetabled =
+    idle.length > 0
+      ? await getTimetabledStops(
+          stop.stop_id,
+          idle.map((p) => p.stop_id),
+        ).catch(readFallback("timetabled-stops", null))
+      : null;
   const nextRows = nextDeparturesCount(routes.length);
   // Net-average wording stays mode-less: a stop mixes modes, so no single window.
   const punctuality: PunctualityBreakdown = {
@@ -430,6 +441,7 @@ export default async function StopPage({
         <PlatformTable
           stopName={stop.name}
           rows={stats.platforms}
+          unused={unusedPlatformsNote(idle, timetabled, stats.platforms)}
           stopParams={stopParams}
           routeParams={routeParams}
           phrase={phrase}
@@ -482,6 +494,8 @@ export default async function StopPage({
               revalidate={revalidate}
               stopParams={rangeParams}
               phrase={phrase}
+              live={!pastWindow}
+              mode={modeOrBus(dominantStopMode(stats.routes))}
             />
           </Suspense>
         </Panel>
@@ -533,6 +547,8 @@ const MAP_HEIGHT = "h-[min(25rem,60svh)] lg:h-auto lg:min-h-80 lg:flex-1";
  * @param root0.revalidate - Cache lifetime of those figures, in seconds.
  * @param root0.stopParams - The window the nearby stops' links open on.
  * @param root0.phrase - The window as words ("today", "over the last 7 days").
+ * @param root0.live - Whether the window reaches now, so the map shows the routes' vehicles.
+ * @param root0.mode - The stop's main mode, for the vehicle in the map's key.
  * @returns The heading, map and caption.
  */
 async function StopLocation({
@@ -543,6 +559,8 @@ async function StopLocation({
   revalidate,
   stopParams,
   phrase,
+  live,
+  mode,
 }: {
   stop: StopStats["stop"];
   summary: StopStats["summary"];
@@ -551,6 +569,8 @@ async function StopLocation({
   revalidate: number;
   stopParams: ReturnType<typeof rangeViewParams>;
   phrase: string;
+  live: boolean;
+  mode: Mode;
 }): Promise<JSX.Element> {
   const { lines, routes, nearby } = await getStopSurroundings(
     stop.stop_id,
@@ -567,7 +587,8 @@ async function StopLocation({
       ? `The named dot is this stop and the smaller ones are other stops nearby, each coloured by how early or late arrivals there were on average ${phrase}.`
       : `The named dot is this stop, coloured by how early or late arrivals here were on average ${phrase}.`,
     "Early and late cancel out in that average, so a stop with plenty of both can still show as on time.",
-    routes.length > 0 && `${linesWords(routes)}, with arrows showing which way they run.`,
+    routes.length > 0 &&
+      `${linesWords(routes)}, with arrows showing which way ${routes.length === 1 ? "it runs" : "they run"}. Coloured lines are routes with an AT colour of their own. Pick a line to see every route on that road.`,
     nearby.length > 0 && "Pick a dot for its figures.",
   ].filter(Boolean);
   return (
@@ -590,6 +611,7 @@ async function StopLocation({
             on_time_pct: summary?.on_time_pct ?? null,
             avg_abs_delay_sec: summary?.avg_abs_delay_sec ?? null,
             events: summary?.events,
+            mode,
             routes,
           },
           ...nearby.map((s) => ({
@@ -601,10 +623,13 @@ async function StopLocation({
             on_time_pct: figures[s.id]?.on_time_pct ?? null,
             avg_abs_delay_sec: figures[s.id]?.avg_abs_delay_sec ?? null,
             events: figures[s.id]?.events,
+            mode: s.mode,
             routes: s.routes,
           })),
         ]}
-        routeLines={lines}
+        roads={lines}
+        live={live && lines.length > 0}
+        vehicleLabels="hover"
         homeStopId={stop.stop_id}
         stopLinks
         stopDay={stopParams.day}
@@ -612,6 +637,7 @@ async function StopLocation({
         stopPeriod={stopParams.period}
         className={MAP_HEIGHT}
       />
+      <MapMarkKey live={live && lines.length > 0} mode={mode} labelsOnDemand />
       <p className="mt-2 text-xs text-at-muted">{caption.join(" ")}</p>
     </>
   );
@@ -624,6 +650,7 @@ async function StopLocation({
  * @param root0 - Props.
  * @param root0.stopName - The station's name, for the sentence above the table.
  * @param root0.rows - The platforms to list.
+ * @param root0.unused - A sentence naming the platforms no timetabled trip uses, or null.
  * @param root0.stopParams - Params each platform link carries (the window and mode).
  * @param root0.routeParams - Params each route link carries.
  * @param root0.phrase - The window as words ("today", "over the last 7 days").
@@ -632,12 +659,14 @@ async function StopLocation({
 function PlatformTable({
   stopName,
   rows,
+  unused,
   stopParams,
   routeParams,
   phrase,
 }: {
   stopName: string;
-  rows: PlatformRow[];
+  rows: PlatformStats[];
+  unused: string | null;
   stopParams: LinkQuery;
   routeParams: LinkQuery;
   phrase: string;
@@ -678,7 +707,7 @@ function PlatformTable({
               Early or late
             </th>
             <th scope="col" className={CELL_CLASS}>
-              Only from here
+              Leaves from here
             </th>
           </tr>
         </thead>
@@ -718,25 +747,31 @@ function PlatformTable({
                     mode={p.mode}
                   />
                 </td>
-                {/* Blank rather than a dash: no route being exclusive to a
-                      platform is a fact about it, where the dash elsewhere on the
-                      site means a figure the site does not have. */}
                 <td className={CELL_CLASS}>
-                  {p.only_routes.map((name, i) => {
-                    const slug = p.route_slugs?.[name];
-                    return (
-                      <Fragment key={name}>
-                        {i > 0 && ", "}
-                        {slug ? (
-                          <Link href={routeHref(slug, routeParams)} className="at-link">
-                            {name}
-                          </Link>
-                        ) : (
-                          name
-                        )}
-                      </Fragment>
-                    );
-                  })}
+                  {p.routes.length === 0 && <span className="text-at-muted">Drop-off only</span>}
+                  <ul className="flex flex-wrap gap-x-3 gap-y-1">
+                    {p.routes.map((name) => {
+                      const slug = p.route_slugs?.[name];
+                      return (
+                        <li key={name} className="inline-flex items-center gap-1 whitespace-nowrap">
+                          <ModeIcon
+                            mode={p.mode}
+                            shortName={name}
+                            colour={p.route_colours?.[name]}
+                            className="h-4 w-4"
+                            decorative
+                          />
+                          {slug ? (
+                            <Link href={routeHref(slug, routeParams)} className="at-link">
+                              {name}
+                            </Link>
+                          ) : (
+                            name
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </td>
               </tr>
             );
@@ -744,7 +779,8 @@ function PlatformTable({
         </tbody>
       </DataTable>
       <p className="border-t border-at-border px-4 py-3 text-xs text-at-muted">
-        {`${MIN_PLATFORM_EVENTS} arrivals needed to be listed, so a ${noun} used only a handful of times ${phrase} is not shown.`}
+        {unused && <span className="mb-1 block">{unused}</span>}
+        {`A ${noun} used only a handful of times ${phrase} is not listed. One with fewer than ${MIN_PLATFORM_EVENTS} arrivals shows no figures: a trip starting there has no arrival to measure.`}
       </p>
     </Panel>
   );

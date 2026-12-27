@@ -17,11 +17,11 @@ import { LoadingBlock } from "@/components/Loading";
 import { RouteMapDiagram } from "@/components/map/RouteMapDiagram";
 import { ModeIcon } from "@/components/ModeIcon";
 import { PunctualityStat, StatCell, type PunctualityBreakdown } from "@/components/PunctualityStat";
-import { RouteAlerts } from "@/components/route/RouteAlerts";
-import { RouteStrip } from "@/components/route/RouteStrip";
+import { RouteAlertsSection } from "@/components/route/RouteAlerts";
+import { RouteDiagramSection } from "@/components/route/RouteDiagramSection";
+import { TripBoardSection, type TripBoardSectionProps } from "@/components/route/RouteTripBoard";
 import { RouteWeekSummary } from "@/components/route/RouteWeekSummary";
 import { SortHeader } from "@/components/SortHeader";
-import { WorstTripsBoard } from "@/components/trip/WorstTripsBoard";
 import { TripPunctualityStatStreamed } from "@/components/TripPunctualityStat";
 import { CELL_CLASS, DataTable, ROW_CLASS } from "@/components/ui/DataTable";
 import { NoRecords } from "@/components/ui/EmptyState";
@@ -41,12 +41,9 @@ import {
   getDetouredTripIds,
   getEarliestDataDay,
   getOperatorDirectory,
-  getRouteClosures,
   getRouteDailyStats,
   getRouteLabel,
-  getRouteNames,
   getRouteStats,
-  getRouteStopSplit,
   getRouteTripStats,
   getTripPunctualityOf,
   getTripRiderWait,
@@ -54,21 +51,9 @@ import {
   revalidateFor,
 } from "@/lib/data";
 import { readFallback } from "@/lib/db";
-import {
-  alertsForRoute,
-  getServiceAlerts,
-  getUpcomingAlerts,
-  type ServiceAlert,
-} from "@/lib/feed/at-alerts";
+import { getServiceAlerts, type ServiceAlert } from "@/lib/feed/at-alerts";
 import { getLiveVehicles, type LiveVehicle } from "@/lib/feed/vehicles";
-import {
-  formatCount,
-  formatDuration,
-  formatPct,
-  plural,
-  sentenceStart,
-  UNKNOWN_VALUE,
-} from "@/lib/format";
+import { formatCount, formatDuration, formatPct, plural, UNKNOWN_VALUE } from "@/lib/format";
 import { cardPath, cardWhenSuffix, pageMetadata, parseRouteCard } from "@/lib/og";
 import { operatorHref, operatorOf } from "@/lib/operators";
 import { redirectKeepingQuery, routeHref, stopHref, type LinkQuery } from "@/lib/page/hrefs";
@@ -77,20 +62,17 @@ import { dayRangeNav, periodRangeNav, type PeriodWindow } from "@/lib/page/range
 import { resolveRange } from "@/lib/page/rankings";
 import { sortRows, tableSort, type SortColumn, type SortParamNames } from "@/lib/page/table-sort";
 import { measuredArrivals, withTripPenalty } from "@/lib/rider-wait";
+import { directionLabel, shortDirectionLabel } from "@/lib/route/direction-label";
 import { routeEnds } from "@/lib/route/ends";
 import { lineName } from "@/lib/route/line-name";
 import { routeDisplayName, routeSlug, routeSubtitle } from "@/lib/route/slug";
-import { buildRouteView, type RouteView } from "@/lib/route/view";
+import { buildRouteView } from "@/lib/route/view";
 import { aggregateWeek } from "@/lib/route/week";
 import { isSchoolBus } from "@/lib/school-bus";
-import { getFleet, type FleetVehicle } from "@/lib/store/fleet";
-import { stripMarks } from "@/lib/strip/marks";
-import { buildStrip, type StripSide } from "@/lib/strip/route-strip";
-import { splitStopFigures } from "@/lib/strip/stop-split";
 import { clampDayParam, dayLinkParam, dropTodayParam } from "@/lib/time/day-url";
 import { soFarPhrase } from "@/lib/time/format";
 import { requestNow } from "@/lib/time/request-now";
-import { nzLocalHour, nzServiceDayString, type DateRange } from "@/lib/time/service-day";
+import { nzLocalHour, nzServiceDayString } from "@/lib/time/service-day";
 import {
   hourRangeLabel,
   hourRangeParam,
@@ -102,18 +84,14 @@ import {
   CANCELLED_ONLY_PARAM,
   isCancelledRow,
   LIVE_ONLY_PARAM,
-  parseTripPage,
   sortRuns,
-  TRIP_PAGE_SIZE,
-  type TripBoardRow,
 } from "@/lib/trip/board";
-import { boundFor } from "@/lib/trip/departure-label";
 import { buildHref } from "@/lib/utils";
 import type { RouteByStop, RouteVariant } from "@/types/api";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense, type ComponentProps, type JSX } from "react";
+import { Suspense, type JSX } from "react";
 
 // Not yet converted to a prerendered shell: this segment still reads its
 // search params and its data above any Suspense boundary, so it is allowed to
@@ -229,36 +207,6 @@ const STOP_COLUMNS: SortColumn<RouteByStop>[] = [
 
 /** The Stops table's own names: `tsort` and `trev` belong to the trips board. */
 const STOP_SORT: SortParamNames = { sort: "ssort", rev: "srev" };
-
-/**
- * A direction chip's label, from the busiest variant's headsign read the way
- * every trip row reads one ({@link boundFor}): origin dropped, shouting undone,
- * "To Lincoln Rd via Henderson".
- * @param variants - The direction's variants.
- * @param dirId - The direction id (for the fallback label).
- * @param mode - The route's mode; a train's platform numbers are dropped.
- * @returns The label, or `Direction N` when no headsign names a place.
- */
-function directionLabel(variants: RouteVariant[], dirId: number, mode: string): string {
-  const busiest = variants.reduce<RouteVariant | undefined>(
-    (a, b) => (a === undefined || b.tripCount > a.tripCount ? b : a),
-    undefined,
-  );
-  const bound = boundFor(busiest?.headsign, mode);
-  return bound ? sentenceStart(bound) : `Direction ${dirId + 1}`;
-}
-
-/**
- * A direction chip's label cut to its destination: "To Lincoln Rd via
- * Henderson" reads "To Lincoln Rd", so two chips fit a phone's row. The full
- * label stays on the chip's title and accessible name.
- * @param label - The full label, from {@link directionLabel}.
- * @returns The label without its "via ..." tail, or the label unchanged.
- */
-function shortDirectionLabel(label: string): string {
-  const short = label.replace(/\s+via\s+.*$/i, "");
-  return short.length > 0 ? short : label;
-}
 
 /**
  * Per-route page title, so a tab and a shared link name the line rather than
@@ -1142,230 +1090,5 @@ export default async function RoutePage({
         </>
       )}
     </main>
-  );
-}
-
-/**
- * The route's alerts row: awaits the shared alerts feed, keeps the alerts
- * informing this route and resolves the names of other routes they mention. On
- * the current day the next week's alerts join them. Awaited rather than
- * streamed, since it sits above the page body and streaming it shoved
- * everything below it down.
- * @param root0 - Props.
- * @param root0.alertsPromise - The in-flight network-wide service-alerts fetch.
- * @param root0.slug - This route's slug, to filter the alerts.
- * @param root0.live - Whether the page is showing the current day or window.
- * @param root0.linkQuery - Params the alerts' route and stop chips carry.
- * @returns The alerts row, or null when there are none.
- */
-async function RouteAlertsSection({
-  alertsPromise,
-  slug,
-  live,
-  linkQuery,
-}: {
-  alertsPromise: Promise<ServiceAlert[]>;
-  slug: string;
-  live: boolean;
-  linkQuery: LinkQuery;
-}): Promise<JSX.Element | null> {
-  const routeAlerts = alertsForRoute(await alertsPromise, [slug]);
-  const upcoming = live
-    ? alertsForRoute(await getUpcomingAlerts().catch((): ServiceAlert[] => []), [slug])
-    : [];
-  const alertRouteIds = [
-    ...new Set(
-      [...routeAlerts, ...upcoming].flatMap((a) =>
-        a.informed_entity.map((e) => e.route_id).filter((id): id is string => !!id),
-      ),
-    ),
-  ];
-  const routeNames = await getRouteNames(alertRouteIds);
-  return (
-    <RouteAlerts
-      running={routeAlerts}
-      upcoming={upcoming}
-      routeNames={routeNames}
-      pastWindow={!live}
-      linkQuery={linkQuery}
-    />
-  );
-}
-
-/**
- * Streamed line diagram: lays the route out as one strip, and awaits the day's
- * figures per stop, its closures and detours, and the shared alerts feed off
- * the critical path, so none of them holds up the shell. The strip always carries both directions; the page's
- * direction chip dims the other one rather than dropping it, so no stop moves.
- * @param root0 - Props.
- * @param root0.alertsPromise - The in-flight network-wide service-alerts fetch.
- * @param root0.slug - This route's slug, to filter the alerts and read its figures.
- * @param root0.view - The route's directions, stop names and positions.
- * @param root0.range - The day to read figures, closures and detours per stop for, or null for the
- *   week, which has none.
- * @param root0.mode - The route's mode.
- * @param root0.activeDir - The direction the page's chip picked, or null for both.
- * @param root0.live - Whether the page is showing the current day or window.
- * @param root0.stopDay - The day each stop's link opens on.
- * @param root0.stopWindow - The week or month window each stop's link opens on.
- * @param root0.stopPeriod - The period each stop's link opens on.
- * @param root0.narrow - Drawn in a half-width column, so one column of stops at every width.
- * @returns The route line diagram.
- */
-async function RouteDiagramSection({
-  alertsPromise,
-  slug,
-  view,
-  range,
-  mode,
-  activeDir,
-  live,
-  stopDay,
-  stopWindow,
-  stopPeriod,
-  narrow = false,
-}: {
-  alertsPromise: Promise<ServiceAlert[]>;
-  slug: string;
-  view: RouteView;
-  range: DateRange | null;
-  mode: string;
-  activeDir: number | null;
-  live: boolean;
-  stopDay?: string;
-  stopWindow?: string;
-  stopPeriod?: string;
-  narrow?: boolean;
-}): Promise<JSX.Element> {
-  const strip = buildStrip({
-    directions: view.directions,
-    names: view.nameByStop,
-    coords: new Map(view.stops.map((s) => [s.stop_id, [s.lat, s.lon] as const])),
-  });
-  // The alerts feed is a snapshot of right now, with no history, so its stop
-  // rings describe today whatever day the page is showing. The banner can say
-  // so in words; a ring on a stop cannot, so on an archived day the diagram
-  // simply goes unmarked. The closures recorded as they happened carry their
-  // own alerts, so those mark any day.
-  const [routeAlerts, splitRows, closures] = await Promise.all([
-    live ? alertsPromise.then((a) => alertsForRoute(a, [slug])) : Promise.resolve([]),
-    range ? getRouteStopSplit(slug, range, mode, view.rawToCanon) : Promise.resolve(null),
-    range ? getRouteClosures(slug, range) : Promise.resolve(null),
-  ]);
-  const marks =
-    range && closures && closures.length > 0
-      ? stripMarks({
-          strip,
-          directions: view.directions,
-          closures,
-          rawToCanon: view.rawToCanon,
-          directionIdAliases: view.directionIdAliases,
-          day: { start: range.start.getTime(), end: range.end.getTime() },
-        })
-      : null;
-  const split = splitRows
-    ? splitStopFigures(splitRows, {
-        versions: strip.versions,
-        directionIdAliases: view.directionIdAliases,
-        rawToCanon: view.rawToCanon,
-      })
-    : null;
-  const alertStops = new Set(
-    routeAlerts.flatMap((a) =>
-      a.informed_entity
-        .filter((e) => e.stop_id)
-        .map((e) => view.rawToCanon.get(e.stop_id!) ?? e.stop_id!),
-    ),
-  );
-  const alertRows = strip.rows
-    .filter((r) => r.stopIds.some((id) => alertStops.has(id)))
-    .map((r) => r.key);
-  const side: StripSide | null =
-    activeDir == null
-      ? null
-      : strip.down.includes(activeDir)
-        ? "down"
-        : strip.up.includes(activeDir)
-          ? "up"
-          : null;
-  return (
-    <RouteStrip
-      strip={strip}
-      split={split}
-      mode={mode}
-      side={side}
-      alertRows={alertRows}
-      marks={marks}
-      stopDay={stopDay}
-      stopWindow={stopWindow}
-      stopPeriod={stopPeriod}
-      narrow={narrow}
-    />
-  );
-}
-
-/** Props for {@link TripBoardSection}. */
-interface TripBoardSectionProps {
-  /** Every row of the day's board, in display order. */
-  rows: TripBoardRow[];
-  /** List only the trips running now. */
-  liveOnly: boolean;
-  /** List only the trips AT flagged as cancelled. */
-  cancelledOnly: boolean;
-  /** Trip ids running now, from AT's realtime feed. */
-  liveTripIds: Promise<ReadonlySet<string>>;
-  /** The raw `tpage` param. */
-  page: string | undefined;
-  /** Everything else the board takes. */
-  board: Omit<
-    ComponentProps<typeof WorstTripsBoard>,
-    "rows" | "total" | "page" | "liveOnly" | "cancelledOnly" | "fleet"
-  >;
-}
-
-/**
- * One page of the trip board: narrowed to the trips running now and to the
- * cancelled trips when asked, then cut to the page, with the page's vehicles
- * named from the fleet register.
- * @param props - See {@link TripBoardSectionProps}.
- * @param props.rows - Every row of the day's board.
- * @param props.liveOnly - List only the trips running now.
- * @param props.cancelledOnly - List only the trips flagged as cancelled.
- * @param props.liveTripIds - Trip ids running now.
- * @param props.page - The raw page param.
- * @param props.board - The board's other props.
- * @returns The board.
- */
-async function TripBoardSection({
-  rows,
-  liveOnly,
-  cancelledOnly,
-  liveTripIds,
-  page: rawPage,
-  board,
-}: TripBoardSectionProps): Promise<JSX.Element> {
-  const live = liveOnly ? await liveTripIds : null;
-  const flagged = cancelledOnly ? rows.filter(isCancelledRow) : rows;
-  const listed = live
-    ? flagged.filter((r) => r.kind === "run" && live.has(r.trip.trip_id))
-    : flagged;
-  const page = parseTripPage(rawPage, Math.ceil(listed.length / TRIP_PAGE_SIZE));
-  const pageRows = listed.slice((page - 1) * TRIP_PAGE_SIZE, page * TRIP_PAGE_SIZE);
-  // The page's fleet labels, so a row names a vehicle as its own page does.
-  const fleet = await getFleet([
-    ...new Set(
-      pageRows.flatMap((r) => (r.kind === "run" && r.trip.vehicle_id ? [r.trip.vehicle_id] : [])),
-    ),
-  ]).catch(readFallback("route-fleet", new Map<string, FleetVehicle>()));
-  return (
-    <WorstTripsBoard
-      {...board}
-      rows={pageRows}
-      total={listed.length}
-      page={page}
-      liveOnly={liveOnly}
-      cancelledOnly={cancelledOnly}
-      fleet={fleet}
-    />
   );
 }

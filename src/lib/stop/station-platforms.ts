@@ -1,4 +1,5 @@
 import { addTo } from "@/lib/collections";
+import { sentenceStart } from "@/lib/format";
 // src/lib/stop/station-platforms.ts
 // Whether a station page should break its figures down per platform, and in
 // what order. Collapsing a parent's platforms into one stop fixed the navigation
@@ -15,27 +16,40 @@ export interface PlatformStats {
   stop_id: string;
   /** AT's label for it: "Bay 8", "Stop C", "Pier 2", or a bare platform number. */
   label: string;
+  /** Arrivals measured here; 0 at a platform trips only start from. */
   events: number;
+  /** Visits by trips that carried on from here: every one but a trip's last stop. */
+  departures: number;
   avg_delay_sec: number | null;
   avg_abs_delay_sec: number | null;
   on_time_pct: number | null;
-  /** Every route that called here, by the name a rider uses for it. */
+  /** Every route a rider can board here, by the name they use for it; empty where trips only end. */
   routes: string[];
   /** Route name to its page slug, where the name picks out one route; for linking only. */
   route_slugs?: Record<string, string>;
+  /** Route name to AT's colour for it, hex without `#`, where AT gives one. */
+  route_colours?: Record<string, string>;
   /** The platform's mode, which decides the early tolerance behind its colour. */
   mode: string;
 }
 
-/** A platform row on the page, with what only it serves worked out. */
-export interface PlatformRow extends PlatformStats {
-  /** Routes that called at no other platform of this station, sorted. */
-  only_routes: string[];
+/** A platform by its id and AT's label for it. */
+export type PlatformRef = Pick<PlatformStats, "stop_id" | "label">;
+
+/**
+ * Compare two platform labels, numbers by value.
+ * @param a - One label.
+ * @param b - The other.
+ * @returns Negative when `a` comes first.
+ */
+function compareLabels(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true });
 }
 
 /**
  * Fewest arrivals a platform needs in the window before its figures are shown, so a bay with a
- * handful of arrivals does not read 75% or 100% on nothing. The exact value is not load-bearing; it
+ * handful of arrivals does not read 75% or 100% on nothing. A platform with this many departures is
+ * still listed without figures: trips starting there leave no arrival to measure. The exact value is not load-bearing; it
  * is set where it stops reading noise as a figure.
  */
 export const MIN_PLATFORM_EVENTS = 10;
@@ -90,39 +104,63 @@ export function platformsDiffer(rows: readonly { on_time_pct: number | null }[])
 /**
  * Decide whether a station's platforms earn a breakdown, and return the rows if they do. Either
  * reason is enough: the platforms differ by at least {@link PLATFORM_SPREAD_PCT}, so the station's
- * single figure averages unlike things; or a route calls at one platform only, so a rider needs the
- * bay rather than the station average.
- * @param stats - Every platform of the station that recorded arrivals.
- * @returns The rows to show, worst off schedule first, or empty to show none.
+ * single figure averages unlike things; or a route leaves from one platform only, so a rider needs
+ * the bay rather than the station average.
+ * @param stats - Every platform of the station that recorded a visit.
+ * @returns The rows to show, in label order, or empty to show none.
  */
-export function platformBreakdown(stats: readonly PlatformStats[]): PlatformRow[] {
-  const kept = stats.filter((p) => p.events >= MIN_PLATFORM_EVENTS);
-  if (kept.length < 2) return [];
+export function platformBreakdown(stats: readonly PlatformStats[]): PlatformStats[] {
+  const rows = stats
+    .filter((p) => p.events >= MIN_PLATFORM_EVENTS || p.departures >= MIN_PLATFORM_EVENTS)
+    .map((p) => ({
+      ...p,
+      routes: [...new Set(p.routes)].sort((a, b) =>
+        a.localeCompare(b, undefined, { numeric: true }),
+      ),
+      ...(p.events < MIN_PLATFORM_EVENTS && {
+        avg_delay_sec: null,
+        avg_abs_delay_sec: null,
+        on_time_pct: null,
+      }),
+    }));
+  if (rows.length < 2) return [];
 
-  // A route counted once across the kept platforms calls at only one of them.
   const platformsPerRoute = new Map<string, number>();
-  for (const p of kept) {
-    for (const route of new Set(p.routes)) {
-      addTo(platformsPerRoute, route);
-    }
-  }
+  for (const route of rows.flatMap((p) => p.routes)) addTo(platformsPerRoute, route);
+  if (!platformsDiffer(rows) && ![...platformsPerRoute.values()].includes(1)) return [];
 
-  const rows: PlatformRow[] = kept.map((p) => ({
-    ...p,
-    only_routes: [...new Set(p.routes)]
-      .filter((r) => platformsPerRoute.get(r) === 1)
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
-  }));
+  // In label order, since a rider looks for the stop they are standing at. Numeric, so 10 follows 9;
+  // the stop id settles two platforms AT gives one label.
+  return rows.sort((a, b) => compareLabels(a.label, b.label) || a.stop_id.localeCompare(b.stop_id));
+}
 
-  if (!platformsDiffer(kept) && !rows.some((r) => r.only_routes.length > 0)) return [];
-
-  // Worst off schedule first, as every other board at a stop is ordered. A
-  // platform with no average sorts last rather than as zero; ties fall back to
-  // the busier platform, then the label, so the order cannot move per request.
-  return rows.sort(
-    (a, b) =>
-      (b.avg_abs_delay_sec ?? -1) - (a.avg_abs_delay_sec ?? -1) ||
-      b.events - a.events ||
-      a.label.localeCompare(b.label, undefined, { numeric: true }),
-  );
+/**
+ * Say which of a station's platforms no timetabled trip uses, so one missing from the table is
+ * explained. A label a listed platform also carries is left out, as it would contradict the table.
+ * @param idle - Platforms that recorded no visit in the window.
+ * @param timetabled - Raw stop ids the current timetable calls at, or null when it cannot say.
+ * @param rows - The platforms the table lists.
+ * @returns The sentence, or null when there is nothing to say.
+ */
+export function unusedPlatformsNote(
+  idle: readonly PlatformRef[],
+  timetabled: readonly string[] | null,
+  rows: readonly { label: string }[],
+): string | null {
+  if (timetabled === null) return null;
+  const listed = new Set(rows.map((r) => r.label));
+  const labels = [
+    ...new Set(idle.filter((p) => !timetabled.includes(p.stop_id)).map((p) => p.label)),
+  ]
+    .filter((label) => !listed.has(label))
+    .sort(compareLabels);
+  if (labels.length === 0) return null;
+  // One word for the lot ("Bays 1, 2 and 7"), since a big interchange can have a dozen.
+  const own = poleWord(labels);
+  const word = own || (labels.every((label) => /^\d/.test(label)) ? "platform" : "");
+  const names = own ? labels.map((label) => label.slice(own.length + 1)) : labels;
+  const many = names.length > 1;
+  const list = many ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  const subject = word ? sentenceStart(`${word}${many ? "s" : ""} ${list}`) : list;
+  return `${subject} ${many ? "aren't" : "isn't"} in AT's current timetable.`;
 }

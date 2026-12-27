@@ -1,6 +1,11 @@
 // tests/lib/data/timetable.test.ts
 // Tests turning a stored trip into a stop's departures.
-import { departuresOf, gtfsTime, readStoredDepartures } from "@/lib/data/timetable";
+import {
+  departuresOf,
+  gtfsTime,
+  readStoredDepartures,
+  readTimetabledStops,
+} from "@/lib/data/timetable";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getStoredTimetable, aggregateRows, services } = vi.hoisted(() => ({
@@ -95,5 +100,31 @@ describe("readStoredDepartures", () => {
   it("does not answer for a date the timetable does not cover", async () => {
     expect(await readStoredDepartures("b", "2026-12-09")).toBeNull();
     expect(aggregateRows).not.toHaveBeenCalled();
+  });
+});
+
+describe("readTimetabledStops", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    getStoredTimetable.mockResolvedValue({ feed: "new", missingRoutes: [] });
+  });
+
+  it("keeps the stops a trip or a school route calls at, in the order asked", async () => {
+    aggregateRows.mockImplementation((collection: string) =>
+      Promise.resolve([{ _id: collection === "TripTimetable" ? "c" : "a" }]),
+    );
+    expect(await readTimetabledStops(["a", "b", "c"])).toEqual(["a", "c"]);
+  });
+
+  it("cannot say when no timetable is stored", async () => {
+    getStoredTimetable.mockResolvedValue(null);
+    expect(await readTimetabledStops(["a"])).toBeNull();
+    expect(aggregateRows).not.toHaveBeenCalled();
+  });
+
+  it("cannot say when the timetable is swapped partway through", async () => {
+    getStoredTimetable.mockResolvedValueOnce({ feed: "old", missingRoutes: [] });
+    aggregateRows.mockResolvedValue([]);
+    expect(await readTimetabledStops(["a"])).toBeNull();
   });
 });

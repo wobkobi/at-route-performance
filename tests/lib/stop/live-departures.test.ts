@@ -75,8 +75,21 @@ describe("liveStatusText", () => {
     expect(liveStatusText({ kind: "delay", delaySec: -120 }, "BUS").text).toBe("2 min early");
   });
 
-  it("colours a delay inside the on-time window as plain ink", () => {
-    expect(liveStatusText({ kind: "delay", delaySec: 180 }, "BUS").tone).toBe("ink");
+  it("never words an on-time run as reaching the limit", () => {
+    /**
+     * The words and colour for a bus this far off.
+     * @param delaySec - Seconds late, negative for early.
+     * @returns The text and tone.
+     */
+    const at = (delaySec: number): object => liveStatusText({ kind: "delay", delaySec }, "BUS");
+    expect(at(299)).toEqual({ text: "4 min late", tone: "ontime" });
+    expect(at(300)).toEqual({ text: "5 min late", tone: "late" });
+    expect(at(-59)).toEqual({ text: "On time", tone: "ontime" });
+    expect(at(-60)).toEqual({ text: "1 min early", tone: "early" });
+  });
+
+  it("colours a delay inside the on-time window as on time", () => {
+    expect(liveStatusText({ kind: "delay", delaySec: 180 }, "BUS").tone).toBe("ontime");
     expect(liveStatusText({ kind: "delay", delaySec: 600 }, "BUS").tone).toBe("late");
   });
 });

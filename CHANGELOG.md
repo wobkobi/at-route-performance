@@ -16,8 +16,8 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Service day** - a transport day, which runs 4am to 4am rather than midnight to midnight, so a
   bus leaving at 11:30pm and finishing at 12:40am counts under the day it left. (Before 1.27.0 the
   day ran 5am to 5am.)
-- **On-time window** - how early or late an arrival can be and still count as on time: up to 5
-  minutes late, and up to 1 minute early (5 minutes early for ferries).
+- **On-time window** - how early or late an arrival can be and still count as on time: less than 5
+  minutes late, and less than 1 minute early (5 minutes early for ferries).
 - **Off schedule** / **off by** - how far an arrival was from its timetable, early or late alike.
 - **Flagged cancelled** - a trip AT's feed marked as cancelled. Some of these never run, some are
   cut short part way, and some are reinstated and run anyway.
@@ -31,6 +31,175 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Card** - the preview image a chat app or social site shows when someone shares a link.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
+
+## [2.78.9] - 2026-12-27
+
+### Fixed
+
+- The live map draws the two sides of a wide road as one line. Where the motorway meets Fanshawe
+  Street, buses leaving the city were drawn on a second road that listed only 4 of the 13 routes
+  using it. The new lines appear after the next nightly update.
+
+## [2.78.8] - 2026-12-27
+
+### Fixed
+
+- Ferry stops on a stop page's map are now coloured by the ferry limits, which allow 5 minutes
+  early. They used the bus limits, so a pier could look early there and on time elsewhere.
+
+## [2.78.7] - 2026-12-27
+
+### Fixed
+
+- The line diagram no longer drops a version of a route that is still to run today because its trips
+  use a platform they don't usually use.
+
+## [2.78.6] - 2026-12-27
+
+### Fixed
+
+- Upcoming departures now count full minutes. A bus 4 minutes 40 seconds late used to read "5 min
+  late" in the blue that means on time.
+
+## [2.78.5] - 2026-12-27
+
+### Fixed
+
+- A stop's map no longer redraws every line and stop when you start to drag it.
+
+## [2.78.4] - 2026-12-27
+
+### Fixed
+
+- The note naming stops that aren't in AT's timetable now checks every trip. It used to check only
+  each route's most common ones, so a platform used by a few trains, such as Pukekohe platform 1,
+  could be named by mistake on a quiet day.
+
+## [2.78.3] - 2026-12-27
+
+### Fixed
+
+- Past days are worked out again now that exactly 5 minutes late counts as late. Without this, a
+  stop page and a route page could disagree about the same day for up to a week.
+
+## [2.78.2] - 2026-12-27
+
+### Fixed
+
+- The live and route pages no longer log an error about the time the first time they load on a
+  development server. Nothing on the site looks or works differently.
+
+## [2.78.1] - 2026-12-27
+
+### Fixed
+
+- Early buses, trains and ferries on the maps now have the same dark green ring as the key and the
+  stops. They used to be a bright lime that matched nothing else.
+
+## [2.78.0] - 2026-12-27
+
+### Added
+
+- A station's page now names any of its stops that no route in AT's current timetable uses, such as
+  Stop A at Auckland Universities. They used to be missing from the table with no explanation.
+
+## [2.77.4] - 2026-12-27
+
+### Fixed
+
+- The table of stops or platforms on a station's page is now in order: A, B, C or 1, 2, 3. It used
+  to put the ones furthest off schedule first, so Auckland Universities read E, C, B.
+
+## [2.77.3] - 2026-12-27
+
+### Changed
+
+- Split the code behind the route page into smaller files, so it is easier to work on. Nothing on
+  the site looks or works differently.
+
+## [2.77.2] - 2026-12-27
+
+### Changed
+
+- Split the code behind the line diagram into smaller files, so it is easier to work on. Nothing on
+  the site looks or works differently.
+
+## [2.77.1] - 2026-12-27
+
+### Changed
+
+- Split the code behind the route and stop maps into smaller files, so it is easier to work on.
+  Nothing on the site looks or works differently.
+
+## [2.77.0] - 2026-12-27
+
+### Added
+
+- The map on a stop's page now works like a small live map. Tap a line to see which routes run along
+  it, and see the buses, trains and ferries on those routes as they move.
+
+### Changed
+
+- On that map, routes with an AT colour of their own keep it and the rest are grey, so the stops
+  stand out from the lines.
+- The arrows showing which way a route runs are now solid arrowheads, all the same width, with fewer
+  of them when you zoom in.
+
+## [2.76.0] - 2026-12-27
+
+### Added
+
+- Tapping a road on the live map now lists every route that runs along it. It used to list only a
+  few of them on a busy road.
+
+### Changed
+
+- The pointer showing which way a vehicle is heading is bigger, on every map.
+- Route lines on the live map are thinner when you zoom in.
+
+## [2.75.0] - 2026-12-27
+
+### Added
+
+- The table of stops or platforms on a station's page now lists every route that leaves from each
+  one, with its icon and colour. It used to name only the routes found nowhere else in the station,
+  so many rows were blank.
+
+### Fixed
+
+- Stops where trips only start are now in that table. They were missing because a trip's first stop
+  has no arrival to count. Stops where trips only end say "Drop-off only".
+
+## [2.74.8] - 2026-12-27
+
+### Fixed
+
+- The South City line's map no longer has straight lines cutting across it. They were drawn between
+  stations when AT gave no path for a version of the route, even where the real track was already on
+  the map.
+
+## [2.74.7] - 2026-12-27
+
+### Fixed
+
+- The line diagram on a route's page only draws the versions of the route that run that day. The
+  South City line showed branches with no trains on them, which made it hard to follow.
+- If you had picked one version of a route and it stopped running for the day, the whole diagram
+  could be left grey with no way to clear it.
+- Stops on a train line's diagram no longer all say "Train Station", as every one of them is.
+- Train destinations no longer end in platform codes such as "Via NKT1, PPK 3".
+
+## [2.74.6] - 2026-12-27
+
+### Changed
+
+- Exactly 5 minutes late now counts as late, and exactly 1 minute early (5 for ferries) counts as
+  early. On time means less than that. Before, an arrival right on the limit still counted as on
+  time.
+- Blue means on time everywhere. "Most off-schedule" lists coloured every route by whether it ran
+  early or late, even one inside the on-time limits, and live departures a few minutes behind but
+  still on time were plain black.
+- Updated one of the tools that checks the code before release (`eslint-plugin-jsdoc`).
 
 ## [2.74.5] - 2026-12-26
 

@@ -1,14 +1,14 @@
 // tests/lib/strip/marks.test.ts
+import { stripSegments } from "@/lib/strip/geometry";
 import { stripMarks, type DayClosure, type StripMarks } from "@/lib/strip/marks";
+import { buildStrip } from "@/lib/strip/route-strip";
 import {
-  buildStrip,
   BYPASS_OFF,
   STRIP_LANE,
   STRIP_ROW,
-  stripSegments,
   type RouteStrip,
   type StripSegment,
-} from "@/lib/strip/route-strip";
+} from "@/lib/strip/types";
 import type { RouteVariant } from "@/types/api";
 import { describe, expect, it } from "vitest";
 import rawViews from "../fixtures/route-views.json";

@@ -11,10 +11,10 @@ import {
 import { describe, expect, it } from "vitest";
 
 describe("the on-time window", () => {
-  it("allows up to five minutes late for every mode", () => {
+  it("allows under five minutes late for every mode", () => {
     for (const mode of MODES) {
-      expect(isOnTime(ON_TIME_LATE_SEC, mode)).toBe(true);
-      expect(isOnTime(ON_TIME_LATE_SEC + 1, mode)).toBe(false);
+      expect(isOnTime(ON_TIME_LATE_SEC - 1, mode)).toBe(true);
+      expect(isOnTime(ON_TIME_LATE_SEC, mode)).toBe(false);
     }
   });
 
@@ -22,10 +22,10 @@ describe("the on-time window", () => {
     expect(earlyToleranceFor("BUS")).toBe(60);
     expect(earlyToleranceFor("TRAIN")).toBe(60);
     expect(earlyToleranceFor("FERRY")).toBe(ON_TIME_LATE_SEC);
-    expect(isOnTime(-60, "BUS")).toBe(true);
-    expect(isOnTime(-61, "BUS")).toBe(false);
-    expect(isOnTime(-300, "FERRY")).toBe(true);
-    expect(isOnTime(-301, "FERRY")).toBe(false);
+    expect(isOnTime(-59, "BUS")).toBe(true);
+    expect(isOnTime(-60, "BUS")).toBe(false);
+    expect(isOnTime(-299, "FERRY")).toBe(true);
+    expect(isOnTime(-300, "FERRY")).toBe(false);
   });
 
   it("treats an unknown mode like a bus", () => {
@@ -36,10 +36,10 @@ describe("the on-time window", () => {
 
 describe("delayBand", () => {
   it("rounds before banding so the colour matches the displayed delay", () => {
-    expect(delayBand(300.4, "BUS")).toBe("ontime");
-    expect(delayBand(300.6, "BUS")).toBe("late");
-    expect(delayBand(-60.4, "TRAIN")).toBe("ontime");
-    expect(delayBand(-60.6, "TRAIN")).toBe("early");
+    expect(delayBand(299.4, "BUS")).toBe("ontime");
+    expect(delayBand(299.6, "BUS")).toBe("late");
+    expect(delayBand(-59.4, "TRAIN")).toBe("ontime");
+    expect(delayBand(-59.6, "TRAIN")).toBe("early");
   });
 });
 

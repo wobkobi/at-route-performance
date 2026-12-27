@@ -28,6 +28,14 @@ const BRANCH_SHARE = 0.1;
  */
 const COVER_M = 40;
 
+/**
+ * How far from the drawn road a branch must get somewhere, in metres. One that
+ * never does is the same road's other carriageway, as where Fanshawe Street
+ * meets the motorway: drawn for the few routes whose shapes sit just past
+ * {@link COVER_M}, it looks like a second road only they use.
+ */
+const APART_M = 60;
+
 /** Spacing a branch candidate is read at, in metres. */
 const STEP_M = 20;
 
@@ -104,9 +112,9 @@ function densify(points: readonly [number, number][]): [number, number][] {
  * {@link MAIN_SHARE} of the busiest shape's trips), then, busiest first, every
  * stretch of at least {@link MIN_BRANCH_M} of another shape carrying at least
  * {@link BRANCH_SHARE} that lies beyond {@link COVER_M} of everything drawn so
- * far. Each branch end follows its shape back to the road it leaves and
- * finishes on it, so it joins the drawn line. A branch's return direction is
- * covered by the first direction drawn.
+ * far and gets {@link APART_M} from it somewhere. Each branch end follows its
+ * shape back to the road it leaves and finishes on it, so it joins the drawn
+ * line. A branch's return direction is covered by the first direction drawn.
  * @param shapes - The route's shapes, each with two or more points.
  * @returns The paths, main shape first; empty when no shape has two points.
  */
@@ -238,7 +246,9 @@ export function routePaths(shapes: readonly RouteShape[]): [number, number][][] 
       }
       let to = from;
       while (to + 1 < pts.length && open[to + 1]) to++;
-      if (pathLength(pts.slice(from, to + 1)) >= MIN_BRANCH_M) {
+      const stretch = pts.slice(from, to + 1);
+      const apart = stretch.some((p) => nearest(p).d > APART_M);
+      if (apart && pathLength(stretch) >= MIN_BRANCH_M) {
         const start = from > 0 ? join(pts, from - 1, -1) : null;
         const end = to + 1 < pts.length ? join(pts, to + 1, 1) : null;
         const branch: [number, number][] = [

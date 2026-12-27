@@ -276,17 +276,25 @@ export function stationPartsOf(row: StationRow): StationParts {
 const HEADSIGN_CONNECTIVES = new Set(["to", "via", "from", "at", "and", "&", "-"]);
 
 /**
+ * A closing "via" that names only platforms by AT's station codes ("Via NKT1,
+ * PPK 3": Newmarket platform 1, Papakura platform 3). The digit is required, so
+ * a real place or "Via CRL" stays.
+ */
+const PLATFORM_VIA_RE = /\s+[Vv][Ii][Aa]\s+[A-Z]{3}\s?\d{1,2}(?:\s*,\s*[A-Z]{3}\s?\d{1,2})*\s*$/;
+
+/**
  * Strip platform numbers from a train trip headsign so direction labels read cleanly once platform
  * variants are merged ("Swanson 1 To Brit 2 Via Newmarket 2" > "Swanson To Brit Via Newmarket").
  * Only meaningful for trains. Only a short number directly after a place name is dropped, since
- * stripping every digit run also ate figures that were part of a destination.
+ * stripping every digit run also ate figures that were part of a destination. A "via" made up of
+ * platform codes goes whole, as it names nothing a rider knows.
  * @param headsign - The raw GTFS trip headsign, or null.
  * @returns The headsign without station platform numbers, or null.
  */
 export function normaliseHeadsign(headsign: string | null): string | null {
   if (!headsign) return headsign;
   const kept: string[] = [];
-  for (const token of headsign.split(/\s+/)) {
+  for (const token of headsign.replace(PLATFORM_VIA_RE, "").split(/\s+/)) {
     const prev = kept[kept.length - 1];
     const followsName =
       prev !== undefined && /\p{L}/u.test(prev) && !HEADSIGN_CONNECTIVES.has(prev.toLowerCase());

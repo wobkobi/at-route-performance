@@ -1,6 +1,6 @@
 // tests/lib/map/line-arrows.test.ts
 // Direction arrows along a route line, spaced in screen pixels.
-import { arrowPlacements, dropRepeatArrows } from "@/lib/map/line-arrows";
+import { arrowPlacements, dropRepeatArrows, markTwoWay } from "@/lib/map/line-arrows";
 import { describe, expect, it } from "vitest";
 
 const straightRight = [
@@ -87,5 +87,38 @@ describe("dropRepeatArrows", () => {
         80,
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe("markTwoWay", () => {
+  const arrow = { x: 100, y: 0, angle: 90 };
+
+  it("marks an arrow whose road is also drawn the other way", () => {
+    const back = [
+      { x: 500, y: 3 },
+      { x: 0, y: 3 },
+    ];
+    expect(markTwoWay([arrow], [straightRight, back], 6)[0]!.twoWay).toBe(true);
+  });
+
+  it("leaves it one-way beside a same-way, crossing or distant opposed line", () => {
+    const crossing = [
+      { x: 100, y: 50 },
+      { x: 100, y: -50 },
+    ];
+    const nextStreet = [
+      { x: 500, y: 20 },
+      { x: 0, y: 20 },
+    ];
+    const [a] = markTwoWay([arrow], [straightRight, crossing, nextStreet], 6);
+    expect(a!.twoWay).toBeUndefined();
+  });
+
+  it("lets one two-way marker stand for both directions", () => {
+    const pair = [
+      { x: 0, y: 0, angle: 90, twoWay: true },
+      { x: 10, y: 0, angle: 270, twoWay: true },
+    ];
+    expect(dropRepeatArrows(pair, 80)).toEqual([pair[0]]);
   });
 });

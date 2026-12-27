@@ -2,10 +2,11 @@
 // src/components/map/StopMapWrapper.tsx
 // Client wrapper that lazy-loads the Leaflet stop map with a skeleton placeholder.
 
-import type { FocusVehicle, OffRoutePoint, VehicleLabels } from "@/components/map/StopMap";
+import type { FocusVehicle, OffRoutePoint, VehicleLabels } from "@/lib/map/stop-map-state";
 import { TILE_ORIGINS } from "@/lib/map/tiles";
 import type { Mode } from "@/lib/mode";
 import type { MapStop } from "@/lib/route/view";
+import type { NetworkLine } from "@/types/api";
 import dynamic from "next/dynamic";
 import type { JSX } from "react";
 import { preconnect } from "react-dom";
@@ -37,6 +38,12 @@ interface StopMapWrapperProps {
   stops: MapStop[];
   /** Per-variant stop-coordinate sequences drawn as the route path. */
   routeLines?: Array<Array<[number, number]>>;
+  /**
+   * The routes through a stop, for its own page: drawn in their colours as on the
+   * live map, with every route on a road listed when it is tapped, and with their
+   * vehicles while `live`. Used in place of `routeLines`.
+   */
+  roads?: NetworkLine[];
   /** Route id, keying the saved viewport and the live-vehicle poll. */
   routeId?: string;
   /** Poll and plot the route's live vehicles; set only when the view covers now. */

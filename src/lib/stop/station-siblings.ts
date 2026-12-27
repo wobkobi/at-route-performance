@@ -112,3 +112,20 @@ export function siblingsByStation(places: readonly StationPlace[]): Map<string, 
   }
   return out;
 }
+
+/**
+ * Stop names for a list where every stop is the same kind of place, with that
+ * kind dropped: on a train line "Train Station" tells no stop from another. A
+ * route that mixes kinds, such as a bus calling at a station, keeps every name whole.
+ * @param names - Stop id > name.
+ * @returns The names to show, by the same ids.
+ */
+export function dropSharedFacility(
+  names: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
+  const kinds = new Set(
+    [...names.values()].map((n) => FACILITY_RE.exec(n)?.[0].trim().toLowerCase()),
+  );
+  if (kinds.size !== 1 || kinds.has(undefined)) return names;
+  return new Map([...names].map(([id, name]) => [id, name.replace(FACILITY_RE, "")]));
+}

@@ -227,6 +227,29 @@ describe("laneRuns on a divided road", () => {
     expect(Math.max(...norths(b).map(Math.abs))).toBeLessThanOrEqual(5);
   });
 
+  it("holds a path on a road whose two sides swing further apart, only between pulls", () => {
+    // Fanshawe Street: 45 m between the sides, then out to 58 m for about 300 m.
+    const main = { colour: "#aaaaaa", mode: "BUS", points: eastWest(0, 1000) };
+    const [, between] = laneRuns(
+      [
+        main,
+        {
+          colour: "#bbbbbb",
+          mode: "BUS",
+          points: [...eastWest(1000, 660, 45), ...eastWest(600, 400, 58), ...eastWest(340, 0, 45)],
+        },
+      ],
+      2,
+    );
+    expect(Math.max(...norths(between).map(Math.abs))).toBeLessThanOrEqual(5);
+    // Never on the main road, so 58 m off is a road of its own.
+    const [, apart] = laneRuns(
+      [main, { colour: "#bbbbbb", mode: "BUS", points: eastWest(640, 340, 58) }],
+      2,
+    );
+    expect(new Set(norths(apart))).toEqual(new Set([58]));
+  });
+
   it("does not bridge a long stretch where the roads part", () => {
     const [, b] = laneRuns(
       [

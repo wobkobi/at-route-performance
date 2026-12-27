@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 describe("memCache", () => {
   it("drops an expired entry when another is written, so dated keys do not pile up", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["performance"] });
     try {
       const store = (globalThis as { __memStore?: Map<string, unknown> }).__memStore;
       await memCache("k-day-1", 60, () => Promise.resolve("first day"));
@@ -20,7 +20,7 @@ describe("memCache", () => {
   });
 
   it("holds each value for the time its TTL function gives it", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["performance"] });
     try {
       /**
        * Hold an empty value for less time than a full one.
