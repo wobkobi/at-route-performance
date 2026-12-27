@@ -32,6 +32,12 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.78.5] - 2026-12-27
+
+### Fixed
+
+- A stop's map no longer redraws every line and stop when you start to drag it.
+
 ## [2.78.4] - 2026-12-27
 
 ### Fixed

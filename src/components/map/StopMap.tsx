@@ -54,6 +54,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 /** Stable empty default for `offRoute`, so the redraw effect does not rerun on every render. */
 const NO_OFF_ROUTE: OffRoutePoint[] = [];
 
+/** The same for `routeLines`, which a stop's page leaves out. */
+const NO_LINES: RouteLine[] = [];
+
 /**
  * Leaflet route map: the route's path as offset coloured polylines, stop circles
  * coloured by average delay, and live vehicles as mode-glyph markers with a
@@ -89,7 +92,7 @@ const NO_OFF_ROUTE: OffRoutePoint[] = [];
  */
 export default function StopMap({
   stops,
-  routeLines = [],
+  routeLines = NO_LINES,
   roads,
   routeId,
   live = false,
