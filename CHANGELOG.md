@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.78.6] - 2026-12-27
+
+### Fixed
+
+- Upcoming departures now count full minutes. A bus 4 minutes 40 seconds late used to read "5 min
+  late" in the blue that means on time.
+
 ## [2.78.5] - 2026-12-27
 
 ### Fixed

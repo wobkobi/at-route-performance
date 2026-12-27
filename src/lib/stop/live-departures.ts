@@ -89,8 +89,8 @@ export function mergeLiveStatus(
 
 /**
  * A live status as a rider reads it: "Cancelled", "On time", "3 min late" or
- * "2 min early". The words count whole minutes, so anything under half a minute
- * either way reads "On time"; the colour follows the mode's on-time window, so a
+ * "2 min early". The words count minutes fully passed, so "5 min late" only ever
+ * means late and anything under a minute reads "On time"; the colour follows the mode's on-time window, so a
  * run three minutes behind inside that window takes the on-time blue, as it does
  * on every other list.
  * @param status - The departure's status.
@@ -102,7 +102,7 @@ export function liveStatusText(
   mode: string,
 ): { text: string; tone: LiveTone } {
   if (status.kind === "cancelled") return { text: "Cancelled", tone: "cancelled" };
-  const mins = Math.round(Math.abs(status.delaySec) / 60);
+  const mins = Math.floor(Math.abs(status.delaySec) / 60);
   const band = delayBand(status.delaySec, mode);
   if (mins === 0) return { text: "On time", tone: band };
   const text = `${mins} min ${status.delaySec < 0 ? "early" : "late"}`;
