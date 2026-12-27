@@ -109,11 +109,11 @@ function placeNote(rank: BusyRank, rough = false): string {
 async function DayPlace({ read }: { read: Promise<BusyStanding | null> }): Promise<JSX.Element> {
   const standing = await read;
   if (!standing) return <BusyFigure value={UNKNOWN_VALUE} notes={["Not available"]} />;
-  const { ranks, projected, early } = standing;
+  const { ranks, projected, early, tooFew } = standing;
   if (early) {
     return <BusyFigure value={UNKNOWN_VALUE} notes={["Too early to say"]} />;
   }
-  const first = headlineRank(ranks);
+  const first = tooFew ? null : headlineRank(ranks);
   if (!first) return <BusyFigure value={UNKNOWN_VALUE} notes={["Too few days to compare"]} />;
   const notes = [placeNote(first, projected !== null)];
   if (projected !== null) notes.push(`Projected, about ${aboutCount(projected)} vehicles`);

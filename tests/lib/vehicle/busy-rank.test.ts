@@ -10,6 +10,7 @@ import {
   placeText,
   projectVehicles,
   referenceDays,
+  tooFewDays,
   type BusyRank,
   type DayTotal,
 } from "@/lib/vehicle/busy-rank";
@@ -48,12 +49,13 @@ describe("busyRanks", () => {
     expect(busyRanks(day, [{ ...day, vehicles: 1 }])).toEqual([]);
   });
 
-  it("gives nothing under a week on record, the ranked day included", () => {
+  it("ranks among all days on record however few, and calls under a week too few", () => {
     const day = { date: "2026-12-30", vehicles: 930 };
-    expect(busyRanks(day, run("2026-12-25", 5))).toEqual([]);
-    expect(busyRanks(day, run("2026-12-24", 6))).toEqual([
-      { place: 7, tied: false, of: 7, group: "days on record" },
+    expect(busyRanks(day, run("2026-12-24", 1))).toEqual([
+      { place: 2, tied: false, of: 2, group: "days on record" },
     ]);
+    expect(tooFewDays(day.date, run("2026-12-25", 5))).toBe(true);
+    expect(tooFewDays(day.date, run("2026-12-24", 6))).toBe(false);
   });
 
   it("adds a narrower group once it covers fewer days and at least four", () => {

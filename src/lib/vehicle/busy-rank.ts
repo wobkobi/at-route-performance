@@ -37,7 +37,7 @@ export interface BusyRank {
   group: string;
 }
 
-/** Fewest days on record before a day is ranked at all, the ranked one included. */
+/** Fewest days on record before a day's place is worth a headline, the ranked one included. */
 const MIN_DAYS = 7;
 
 /** Fewest days in a narrower group, such as Sundays, the ranked one included. */
@@ -87,7 +87,7 @@ function otherDays(date: string, totals: readonly DayTotal[]): DayTotal[] {
 }
 
 /**
- * Whether too few days are on record to rank a day.
+ * Whether too few days are on record for a day's place to be a headline.
  * @param date - The day to rank.
  * @param totals - Each day's vehicles; an entry for the ranked day is ignored.
  * @returns True under a week, the ranked day included.
@@ -97,7 +97,7 @@ export function tooFewDays(date: string, totals: readonly DayTotal[]): boolean {
 }
 
 /**
- * Whether the calendar alone allows a day to be ranked, so a page can leave its place out before
+ * Whether the calendar alone allows a day's place to be a headline, so a page can leave its place out before
  * counting anything. Today is ranked beside the finished days, a past day is one of them.
  * @param date - The day to rank.
  * @param today - Today's service date.
@@ -109,16 +109,16 @@ export function canRankDay(date: string, today: string): boolean {
 }
 
 /**
- * Rank a day by the vehicles it ran. A small group says little, and a group holding the
- * same days as an earlier one repeats its place, so both are left out: a young archive gives
- * nothing, then one rank, and gains the others as it grows.
+ * Rank a day by the vehicles it ran, among all days on record however few. A small narrower
+ * group says little, and one holding the same days as an earlier one repeats its place, so both
+ * are left out: a young archive gives one rank and gains the others as it grows.
  * @param day - The day to rank.
  * @param others - The other days; an entry for the ranked day is ignored.
  * @returns The ranks: all time, year, month, weekday, then week.
  */
 export function busyRanks(day: DayTotal, others: readonly DayTotal[]): BusyRank[] {
-  if (tooFewDays(day.date, others)) return [];
   const rest = otherDays(day.date, others);
+  if (rest.length === 0) return [];
   const year = day.date.slice(0, 4);
   const month = monthOf(day.date);
   const weekday = weekdayShort(day.date);
@@ -138,7 +138,7 @@ export function busyRanks(day: DayTotal, others: readonly DayTotal[]): BusyRank[
   return groups
     .filter(({ days }) => {
       const key = days.map((d) => d.date).join();
-      if (days.length + 1 < MIN_GROUP_DAYS || seen.has(key)) return false;
+      if ((days !== rest && days.length + 1 < MIN_GROUP_DAYS) || seen.has(key)) return false;
       seen.add(key);
       return true;
     })

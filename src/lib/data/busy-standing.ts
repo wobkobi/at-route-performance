@@ -22,7 +22,7 @@ export interface BusyStanding {
   projected: number | null;
   /** Whether too little of a day under way has run to project it. */
   early: boolean;
-  /** Whether too few days are on record to rank any. */
+  /** Whether too few days are on record for the place to be a headline. */
   tooFew: boolean;
 }
 
@@ -47,15 +47,13 @@ export async function getBusyStanding(
 ): Promise<BusyStanding | null> {
   const [busy, totals] = await Promise.all([reads.busy, reads.totals]);
   if (!busy || !totals || busy.vehicles === 0) return null;
-  if (tooFewDays(date, totals)) {
-    return { ranks: [], projected: null, early: false, tooFew: true };
-  }
+  const tooFew = tooFewDays(date, totals);
   if (date !== nzServiceDayString(now)) {
     return {
       ranks: busyRanks({ date, vehicles: busy.vehicles }, totals),
       projected: null,
       early: false,
-      tooFew: false,
+      tooFew,
     };
   }
   const past = await Promise.all(
@@ -69,6 +67,6 @@ export async function getBusyStanding(
     ranks: projected === null ? [] : busyRanks({ date, vehicles: projected }, totals),
     projected,
     early: projected === null && past.length > 0,
-    tooFew: false,
+    tooFew,
   };
 }

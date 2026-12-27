@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.83.1] - 2026-12-28
+
+### Fixed
+
+- How busy says where a day ranks again, such as "3rd busiest of 4 days on record". 2.83.0 hid the
+  sentence there until 7 days were on record. Only the home page's figure waits now.
+
 ## [2.83.0] - 2026-12-28
 
 ### Added

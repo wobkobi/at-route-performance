@@ -55,13 +55,16 @@ describe("getBusyStanding", () => {
     expect(getDayBusyness).toHaveBeenCalledWith("2027-02-02", FILTER, 120, "back");
   });
 
-  it("tells too early apart from too few days on record, and scans none for the latter", async () => {
+  it("tells too early apart from having no day to judge by", async () => {
     const early = await rankAtTwo(day(50, START + HOUR), totals);
-    expect(early).toMatchObject({ projected: null, early: true, ranks: [] });
-    expect(early?.tooFew).toBe(false);
-    getDayBusyness.mockClear();
-    const young = await rankAtTwo(day(480, START + 9 * HOUR), totals.slice(1));
-    expect(young).toEqual({ ranks: [], projected: null, early: false, tooFew: true });
-    expect(getDayBusyness).not.toHaveBeenCalled();
+    expect(early).toMatchObject({ projected: null, early: true, tooFew: false, ranks: [] });
+    const alone = await rankAtTwo(day(480, START + 9 * HOUR), []);
+    expect(alone).toMatchObject({ projected: null, early: false, ranks: [] });
+  });
+
+  it("still ranks on a young archive, and says the days are few", async () => {
+    const young = await rankAtTwo(day(480, START + 4 * HOUR), totals.slice(3));
+    expect(young).toMatchObject({ tooFew: true, projected: 1200 });
+    expect(young?.ranks).toEqual([{ place: 1, tied: false, of: 4, group: "days on record" }]);
   });
 });
