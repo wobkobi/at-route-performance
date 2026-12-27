@@ -32,6 +32,13 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.78.3] - 2026-12-27
+
+### Fixed
+
+- Past days are worked out again now that exactly 5 minutes late counts as late. Without this, a
+  stop page and a route page could disagree about the same day for up to a week.
+
 ## [2.78.2] - 2026-12-27
 
 ### Fixed
