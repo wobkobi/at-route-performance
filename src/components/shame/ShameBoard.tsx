@@ -546,21 +546,25 @@ async function StreamedDayFlame({
  * qualified, else a {@link ShameEmptyHourRow} saying what fell short, so every
  * board covers the whole day the same way.
  * @param renderRow - Renders an hour that has a row.
- * @param empty - What an empty hour shows.
- * @param empty.serviceDate - The shown service date (`YYYY-MM-DD`).
- * @param empty.title - What did not fit, e.g. "No route fits this hour".
- * @param empty.reason - The minimum it missed.
+ * @param serviceDate - The shown service date (`YYYY-MM-DD`).
+ * @param emptyText - What an empty hour says: what did not fit, and the minimum it missed.
  * @returns The board's `renderRow`.
  */
 export function hourSlotRenderer<H>(
   renderRow: (row: H, ctx: ShameRowContext) => JSX.Element,
-  empty: { serviceDate: string; title: string; reason: string },
+  serviceDate: string,
+  emptyText: (hour: number) => { title: string; reason: string },
 ): (slot: HourSlot<H>, ctx: ShameRowContext) => JSX.Element {
   return function renderHourSlot(slot, ctx) {
     return slot.row ? (
       renderRow(slot.row, ctx)
     ) : (
-      <ShameEmptyHourRow hour={slot.hour} {...empty} ctx={ctx} />
+      <ShameEmptyHourRow
+        hour={slot.hour}
+        serviceDate={serviceDate}
+        {...emptyText(slot.hour)}
+        ctx={ctx}
+      />
     );
   };
 }

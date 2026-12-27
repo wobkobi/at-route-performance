@@ -30,9 +30,9 @@ import {
   getRouteBoardOfDay,
   getRouteBoardOfWeek,
   getShameDayHours,
-  MIN_ROUTE_EVENTS_HOUR,
-  MIN_ROUTE_TRIPS_HOUR,
+  isNightOnly,
   PERIOD_REVALIDATE,
+  routeHourMinimum,
   SHAME_RANKED_LIMIT,
   TODAY_REVALIDATE,
 } from "@/lib/data";
@@ -59,6 +59,7 @@ import {
   buildShameHref,
   hoursNoun,
   isCrownable,
+  isNotablyOff,
   isWholeDay,
   notStartedMessage,
   parseShameParams,
@@ -263,6 +264,28 @@ async function RouteRangeBoard({
 }
 
 /**
+ * The minimum no route met, for hours without a row.
+ * @param hours - The Auckland clock hours looked at.
+ * @param when - Those hours in words, e.g. "this hour".
+ * @returns The sentence, without its full stop.
+ */
+function missedMinimum(hours: readonly number[], when: string): string {
+  const { events, trips } = routeHourMinimum(hours);
+  const over = trips > 1 ? `over ${trips} trips` : "on trips";
+  return `No route had ${events} arrivals ${over} starting ${when}`;
+}
+
+/**
+ * A route row's sample. An overnight row can rest on a single trip, so it says how many.
+ * @param r - The row.
+ * @returns E.g. "25 arrivals on 1 trip".
+ */
+function sampleText(r: ShameRouteRow): string {
+  const arrivals = plural(r.events, "arrival");
+  return r.night && r.trips ? `${arrivals} on ${plural(r.trips, "trip")}` : arrivals;
+}
+
+/**
  * Day board body: the day's hourly rows, awaited behind the header's Suspense
  * boundary so the window controls and filters are on screen while the route
  * queries run.
@@ -299,7 +322,7 @@ async function RouteDayBoard({
 
   const worst = pickWorst(visibleHours);
   const worstKey = worst && isCrownable(worst) ? `${worst.hour}-${worst.routeId}` : null;
-  const noneNotablyBad = visibleHours.length > 0 && worstKey === null;
+  const noneNotablyBad = visibleHours.length > 0 && !visibleHours.some(isNotablyOff);
 
   /**
    * Render one day-view hour row.
@@ -351,18 +374,23 @@ async function RouteDayBoard({
               }
             />
           }
-          detail={plural(r.events, "arrival")}
+          detail={sampleText(r)}
           figures={r}
         />
       </ShameSplitRow>
     );
   };
 
-  const renderHourSlot = hourSlotRenderer(renderDayRow, {
-    serviceDate,
-    title: "No route fits this hour",
-    reason: `No route had ${MIN_ROUTE_EVENTS_HOUR} arrivals over ${MIN_ROUTE_TRIPS_HOUR} trips starting this hour`,
-  });
+  // Trips the filters leave out may still have run.
+  const narrowed = filter.mode !== null || filter.schools === "only";
+  const renderHourSlot = hourSlotRenderer(renderDayRow, serviceDate, (hour) =>
+    isNightOnly([hour]) && !shame.thinNightHours.includes(hour)
+      ? {
+          title: narrowed ? "No matching trips this hour" : "No trips recorded this hour",
+          reason: `No ${narrowed ? "matching trip" : "trip"} was recorded starting this hour`,
+        }
+      : { title: "No route fits this hour", reason: missedMinimum([hour], "this hour") },
+  );
 
   return (
     <ShameBoard
@@ -426,7 +454,7 @@ async function RouteHoursBoard({
           subject={<span className="font-semibold text-at-ink">{routeDisplayName(r)}</span>}
           subtitle={routeSubtitle(r)}
           worst={isWorst}
-          detail={plural(r.events, "arrival")}
+          detail={sampleText(r)}
           figures={r}
         />
       </Link>
@@ -440,7 +468,7 @@ async function RouteHoursBoard({
       emptyMessage={
         noHourStarted(hoursInRange(hours), serviceDate)
           ? notStartedMessage(hours)
-          : `No route had ${MIN_ROUTE_EVENTS_HOUR} arrivals over ${MIN_ROUTE_TRIPS_HOUR} trips starting ${hoursNoun(hours)}.`
+          : `${missedMinimum(hoursInRange(hours), hoursNoun(hours))}.`
       }
       footerMessage={`Showing the worst ${SHAME_RANKED_LIMIT} of ${formatCount(total)} routes.`}
       showFooter={total > rows.length}

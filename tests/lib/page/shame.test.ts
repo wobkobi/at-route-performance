@@ -3,9 +3,12 @@
 // on, what it says it filtered on, and what its links keep.
 import {
   buildShameHref,
+  crownedRow,
   crownedTop,
   hoursNoun,
+  isCrownable,
   parseShameParams,
+  pickWorst,
   SHAME_PARAMS,
   shameDayListHref,
   shameHourHref,
@@ -162,5 +165,21 @@ describe("crownedTop", () => {
 
   it("reports an empty board as unranked", () => {
     expect(crownedTop([])).toEqual({ row: null, ranked: false });
+  });
+});
+
+describe("overnight rows", () => {
+  const night = { id: "n", avg_abs_delay_sec: 1500, night: true };
+  const day = { id: "d", avg_abs_delay_sec: 600 };
+
+  it("never crowns one, however late it ran", () => {
+    expect(isCrownable(night)).toBe(false);
+    expect(pickWorst([night, day])).toBe(day);
+    expect(crownedRow([night, day])).toEqual({ row: day, ranked: true });
+  });
+
+  it("does not call a view of them alone clear", () => {
+    expect(crownedTop([night])).toEqual({ row: null, ranked: false });
+    expect(crownedRow([night])).toEqual({ row: null, ranked: false });
   });
 });

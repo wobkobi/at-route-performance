@@ -264,27 +264,43 @@ export function shameDayListHref(
 }
 
 /**
- * The most off-schedule entry of a list (highest average absolute deviation).
+ * The most off-schedule entry of a list (highest average absolute deviation). A row ranked on the
+ * overnight minimum can rest on one trip, so it is passed over.
  * @param rows - The candidate rows (hours or days).
- * @returns The worst row, or null when the list is empty.
+ * @returns The worst row, or null when the list has none to pick from.
  */
-export function pickWorst<H extends { avg_abs_delay_sec: number }>(rows: H[]): H | null {
-  return rows.reduce<H | null>(
-    (worst, row) =>
-      worst == null || row.avg_abs_delay_sec > worst.avg_abs_delay_sec ? row : worst,
-    null,
-  );
+export function pickWorst<H extends { avg_abs_delay_sec: number; night?: boolean }>(
+  rows: H[],
+): H | null {
+  return rows
+    .filter((r) => !r.night)
+    .reduce<H | null>(
+      (worst, row) =>
+        worst == null || row.avg_abs_delay_sec > worst.avg_abs_delay_sec ? row : worst,
+      null,
+    );
+}
+
+/**
+ * Whether a row's average is off schedule by at least the on-time late bound, on the rounded
+ * seconds the page prints.
+ * @param row - The row.
+ * @param row.avg_abs_delay_sec - Its average absolute deviation, seconds.
+ * @returns True when the row clears the bound.
+ */
+export function isNotablyOff(row: { avg_abs_delay_sec: number }): boolean {
+  return Math.round(row.avg_abs_delay_sec) >= ON_TIME_LATE_SEC;
 }
 
 /**
  * Whether the worst row is bad enough to crown - its average absolute deviation
  * reaches the on-time late bound, on the rounded seconds the page prints. On quiet days every entry is within the
- * on-time window, so nothing is crowned.
+ * on-time window, so nothing is crowned. A row ranked on the overnight minimum never is.
  * @param worst - The worst row, or null.
  * @returns True when the row clears the on-time late threshold.
  */
-export function isCrownable(worst: { avg_abs_delay_sec: number } | null): boolean {
-  return worst != null && Math.round(worst.avg_abs_delay_sec) >= ON_TIME_LATE_SEC;
+export function isCrownable(worst: { avg_abs_delay_sec: number; night?: boolean } | null): boolean {
+  return worst != null && !worst.night && isNotablyOff(worst);
 }
 
 /** What a board crowns, for the home card that names the same thing. */
@@ -292,8 +308,9 @@ export interface CrownedRow<T> {
   /** The crowned row, or null when nothing was bad enough to crown. */
   row: T | null;
   /**
-   * Whether the board ranked anything at all, which keeps "nothing was bad" and
-   * "nothing recorded" apart on the card.
+   * Whether the board ranked anything it could crown, which keeps "nothing was bad" and
+   * "nothing recorded" apart on the card. Overnight rows cannot be crowned, so a view of them
+   * alone is not called clear, however late they ran.
    */
   ranked: boolean;
 }
@@ -306,9 +323,11 @@ export interface CrownedRow<T> {
  * @param rows - The rows the board shows (past `filterLiveHours` on a live day).
  * @returns The crowned row and whether anything ranked.
  */
-export function crownedRow<T extends { avg_abs_delay_sec: number }>(rows: T[]): CrownedRow<T> {
+export function crownedRow<T extends { avg_abs_delay_sec: number; night?: boolean }>(
+  rows: T[],
+): CrownedRow<T> {
   const worst = pickWorst(rows);
-  return { row: isCrownable(worst) ? worst : null, ranked: rows.length > 0 };
+  return { row: isCrownable(worst) ? worst : null, ranked: rows.some((r) => !r.night) };
 }
 
 /**
@@ -319,7 +338,9 @@ export function crownedRow<T extends { avg_abs_delay_sec: number }>(rows: T[]): 
  * @param rows - The board's ranked rows, worst first.
  * @returns The crowned row and whether anything ranked.
  */
-export function crownedTop<T extends { avg_abs_delay_sec: number }>(rows: T[]): CrownedRow<T> {
+export function crownedTop<T extends { avg_abs_delay_sec: number; night?: boolean }>(
+  rows: T[],
+): CrownedRow<T> {
   const top = rows[0] ?? null;
-  return { row: isCrownable(top) ? top : null, ranked: rows.length > 0 };
+  return { row: isCrownable(top) ? top : null, ranked: rows.some((r) => !r.night) };
 }

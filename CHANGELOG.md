@@ -32,12 +32,21 @@ needed. Where an entry has to use one of the terms below, this is what it means.
 - **Smoke test** - an automated check that opens every page in a real browser and fails if one
   errors or shows broken text.
 
+## [2.82.0] - 2026-12-28
+
+### Added
+
+- The worst routes board now names a route for 1am, 2am and 3am. Night buses run about once an hour,
+  so none could reach the usual minimum of 30 arrivals over 3 trips and those hours looked empty.
+  They now need 10 arrivals on 1 trip, and each row says how many trips it rests on. A night hour
+  cannot be the day's worst, and an hour when nothing ran says so.
+
 ## [2.81.2] - 2026-12-28
 
 ### Fixed
 
-- **Trips that visit a stop twice show the right time at each visit.** Some trips start and end at
-  the same stop, such as the AirportLink from Manukau Bus Station. The trip page matched arrivals to
+- Trips that visit a stop twice show the right time at each visit. Some trips start and end at the
+  same stop, such as the AirportLink from Manukau Bus Station. The trip page matched arrivals to
   stops by name alone, so the last stop could show the time the bus left the first one, and a
   finished trip lost one of the two times. Each arrival now goes with the visit it was closest to in
   the timetable. The maps on the trip and vehicle pages use the same matching.

@@ -73,12 +73,12 @@ export { getShameDayHours } from "@/lib/data/shame-day-hours";
 export { worstStopRouteIds } from "@/lib/data/shame-filter";
 export type { ShameFilter } from "@/lib/data/shame-filter";
 export {
-  MIN_ROUTE_EVENTS_HOUR,
-  MIN_ROUTE_TRIPS_HOUR,
   cachedRouteBoardOfDay,
   getRouteBoardInHours,
   getRouteBoardOfDay,
   getRouteBoardOfWeek,
+  isNightOnly,
+  routeHourMinimum,
 } from "@/lib/data/shame-routes";
 export {
   MIN_STOP_EVENTS_HOUR,

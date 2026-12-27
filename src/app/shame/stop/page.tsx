@@ -292,11 +292,10 @@ async function StopDayBoard({
     );
   };
 
-  const renderHourSlot = hourSlotRenderer(renderDayRow, {
-    serviceDate,
+  const renderHourSlot = hourSlotRenderer(renderDayRow, serviceDate, () => ({
     title: "No stop fits this hour",
     reason: emptyHourReason(filter.direction),
-  });
+  }));
 
   return (
     <ShameBoard
